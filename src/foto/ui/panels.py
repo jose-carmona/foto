@@ -8,7 +8,7 @@ zona de estado: la línea de comandos ``:`` con historial y completado de
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QIcon, QPainter, QPalette
 from PySide6.QtWidgets import (
     QApplication,
@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from foto.ui.activity import activity_phase
 from foto.ui.chips import TagChipFlow
 from foto.ui.commands import COMMANDS
 from foto.ui.keybindings import PANEL, event_modifiers, key_action
@@ -37,14 +38,21 @@ from foto.ui.theme import (
     COMPLETION_QSS,
     PANEL_SCROLL_QSS,
     PROMPT_QSS,
+    accent_color,
     app_palette,
     error_color,
     reapply_style,
+    reduced_motion_enabled,
     set_muted,
     ui_font,
 )
 
 BAR_H = 28
+SQUARES = 5
+SQUARE_PX = 6
+GAP_PX = 4
+TICK_MS = 110
+INDICATOR_W = 48
 
 
 class PanelScroll(QScrollArea):
@@ -458,6 +466,81 @@ class CompletionPopup(QFrame):
         self.setFixedHeight(len(matches) * 28 + 10)
 
 
+class ActivityIndicator(QWidget):
+    """Indicador de actividad: cinco cuadrados con barrido ping-pong.
+
+    Vive en la barra de estado y no pinta nada cuando está libre. La anchura
+    reservada es fija para que el recuento no se desplace al encenderse.
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setAccessibleName("trabajando")
+        self.setToolTip("trabajando")
+        self.setFixedWidth(INDICATOR_W)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+
+        self._busy = False
+        self._reduced_motion = False
+        self._tick = 0
+        self._timer = QTimer(self)
+        self._timer.setInterval(TICK_MS)
+        self._timer.timeout.connect(self._advance)
+
+    def _advance(self) -> None:
+        """Avanza el barrido con periodo ocho y pide un repintado."""
+        self._tick = (self._tick + 1) % (2 * (SQUARES - 1))
+        self.update()
+
+    def sizeHint(self) -> QSize:
+        """Anchura reservada fija y altura de la barra para el layout."""
+        return QSize(INDICATOR_W, BAR_H)
+
+    def paintEvent(self, event):
+        if not self._busy:
+            return
+        phase = (
+            activity_phase(0) if self._reduced_motion else activity_phase(self._tick)
+        )
+        background = self.palette().color(QPalette.Window)
+        accent = accent_color(self, background)
+        off = self.palette().color(QPalette.Mid)
+        painter = QPainter(self)
+        painter.setPen(Qt.NoPen)
+        y = (BAR_H - SQUARE_PX) // 2
+        for index in range(SQUARES):
+            painter.setBrush(accent if index == phase else off)
+            painter.drawRect(
+                QRect(index * (SQUARE_PX + GAP_PX), y, SQUARE_PX, SQUARE_PX)
+            )
+
+    def set_busy(self, busy: bool) -> None:
+        """Enciende o apaga el indicador; el temporizador corre solo con movimiento."""
+        self._busy = busy
+        self._sync_timer()
+        self.update()
+
+    def set_reduced_motion(self, reduced: bool) -> None:
+        """Fija el modo de movimiento reducido: glifo estático y timer detenido."""
+        self._reduced_motion = reduced
+        self._sync_timer()
+        self.update()
+
+    def retheme(self) -> None:
+        """Fuerza el repintado: los colores salen de la paleta en cada pintada."""
+        self.update()
+
+    def _sync_timer(self) -> None:
+        """Arranca o detiene el timer; al detenerlo reinicia el tick a cero."""
+        if self._busy and not self._reduced_motion:
+            if not self._timer.isActive():
+                self._timer.start()
+            return
+        if self._timer.isActive():
+            self._timer.stop()
+        self._tick = 0
+
+
 class StatusBar(QWidget):
     command_submitted = Signal(str)
     search_changed = Signal(str)
@@ -527,12 +610,20 @@ class StatusBar(QWidget):
         set_muted(self.right_label)
         self.right_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
+        self.activity = ActivityIndicator(self)
+        self.activity.set_reduced_motion(reduced_motion_enabled())
+
         layout.addWidget(self.mode_label)
         layout.addWidget(self.message_label, 1)
         layout.addWidget(self.prompt, 1)
         layout.addWidget(self.right_label)
+        layout.addWidget(self.activity)
 
         self.popup = CompletionPopup(self.window())
+
+    def set_busy(self, busy: bool) -> None:
+        """Delega en el indicador: canal visual paralelo a los textos."""
+        self.activity.set_busy(busy)
 
     def retheme(self) -> None:
         palette = app_palette()
@@ -540,6 +631,7 @@ class StatusBar(QWidget):
         self.setPalette(palette)
         self.prompt.setPalette(palette)
         self.popup.retheme()
+        self.activity.retheme()
         self.mode_label.setStyleSheet(
             "color: palette(highlight);" if self.prompt_active else ""
         )

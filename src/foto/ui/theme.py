@@ -13,6 +13,8 @@ estilo: consumen esta capa.
 
 from __future__ import annotations
 
+import os
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QFontInfo, QGuiApplication, QPalette
 from PySide6.QtWidgets import QApplication, QLabel, QWidget
@@ -124,6 +126,27 @@ def accent_color(widget: QWidget, background: QColor) -> QColor:
     decisiones de tema: el lienzo pasa su propio fondo y recibe el acento.
     """
     return _accent_for(widget.palette(), background)
+
+
+def reduced_motion_enabled() -> bool:
+    """Consulta la preferencia de movimiento reducido (decisión D10).
+
+    Se usa la pista de Qt solo si la versión instalada la expone; Qt 6.12.0
+    no ofrece ``reducedMotion`` en ``QStyleHints``, así que la reserva es la
+    variable de entorno ``FOTO_REDUCED_MOTION`` (``1``, ``true``, ``yes``,
+    ``si``, ``sí`` → ``True``; cualquier otro valor o ausencia → ``False``).
+    No se lee ``config.toml`` (ADR 0001), no se usa ``QSettings`` y no se
+    añaden dependencias: ``os`` es stdlib. Sin aplicación también rige la
+    reserva. Nunca lanza excepciones ni escribe en el entorno.
+    """
+    app = QGuiApplication.instance()
+    if app is not None:
+        hints = app.styleHints()
+        hint = getattr(hints, "reducedMotion", None)
+        if isinstance(hint, bool):
+            return hint
+    value = os.environ.get("FOTO_REDUCED_MOTION", "").strip().lower()
+    return value in {"1", "true", "yes", "si", "sí"}
 
 
 def app_palette() -> QPalette:
