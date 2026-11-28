@@ -532,7 +532,7 @@ Reglas de la anatomía:
 - El espacio en blanco separa; las líneas solo cuando aportan estructura.
 - Iconos monocromos de 16 o 20 px, siempre con nombre accesible y tooltip. Un
   icono nunca es la única etiqueta de una acción principal.
-- Nada de animaciones en el cambio de foto. Los overlays y el panel pueden
+- Nada de animaciones en el cambio de foto, salvo el indicador de actividad de la barra de estado, que es continuo y no bloqueante. Los overlays y el panel pueden
   animarse 120–160 ms con `ease-out`; se respeta la preferencia de movimiento
   reducido.
 - Los estados vacíos explican qué hacer y ofrecen el atajo correspondiente
@@ -645,8 +645,7 @@ fotos, rutas y etiquetas (ADR 0010). Cuatro estados de arranque:
 El arranque es progresivo ([ADR
 0011](adr/0011-arranque-progresivo.md)): la ventana aparece de inmediato y,
 mientras el catálogo carga en un hilo worker, la rejilla muestra el texto
-discreto «Cargando el catálogo…» en el estado vacío (sin spinner ni
-animación) y la barra lo repite como texto fijado; en cuanto el primer lote
+discreto «Cargando el catálogo…» en el estado vacío (ver «Indicador de actividad») y la barra lo repite como texto fijado; en cuanto el primer lote
 deja ítems visibles, la rejilla manda. Durante el populate por lotes la
 búsqueda, los favoritos y la navegación funcionan sobre lo ya insertado, y
 los recuentos reflejan el avance. Un error fatal de arranque (catálogo
@@ -657,6 +656,26 @@ Una ubicación declarada pero ausente nunca bloquea la apertura: la sesión
 arranca y la ausencia se avisa con el banner y el panel de ubicaciones. La
 metainformación es el único error duro: sin ella no hay sesión; cualquier
 otra ubicación ausente degrada sin bloquear (ADR 0010, Decisión 6).
+
+### Indicador de actividad
+
+A la derecha de la barra de estado, junto a los recuentos, se reserva un grupo
+de cinco cuadrados pequeños con un barrido de ida y vuelta continuo e
+indeterminado («coche fantástico»). El indicador se enciende mientras exista
+trabajo en segundo plano y se apaga en cuanto cese, también en error y en
+cancelación. No añade texto visible, no desplaza los recuentos ni altera la
+prioridad de mensajes prompt > error > ayuda > recuento; la anchura reservada
+es fija para que nada se mueva al aparecer o desaparecer.
+
+Las fuentes acordadas que lo encienden son el worker del catálogo, el populate
+de la rejilla por lotes, la generación de miniaturas, la decodificación del
+visor y, por contrato, la futura recarga por filtro. Un token por fuente —no un
+booleano por subsistema— evita fugas en solapamientos, errores y cancelaciones.
+
+Con movimiento reducido se muestra solo el glifo estático: el estado no depende
+de la animación. El estado agregado vive en `src/foto/ui/activity.py`
+(`ActivityTracker`); el widget de la barra y la conexión de las fuentes se
+describen en las fases B y C.
 
 ### Panel de ubicaciones
 
@@ -720,7 +739,7 @@ Presupuestos orientativos en una biblioteca local:
   fila; el lienzo de la foto grande no recibe foco.
 - Nombres accesibles en widgets propios y en las miniaturas.
 - Texto escalable hasta el 200 % sin recortes ni solapamientos.
-- Sin dependencia de animación, `hover` ni gestos.
+- Sin dependencia de animación para entender un estado: con movimiento reducido, el indicador queda como glifo estático. Sin dependencia de `hover` ni gestos.
 - El zoom del visor no puede ser la única forma de leer un metadato: el panel
   debe ser texto seleccionable y escalable.
 
@@ -739,7 +758,7 @@ Una pantalla o funcionalidad de UI no se considera terminada hasta que:
 - [ ] Se ve correctamente en tema claro y oscuro.
 - [ ] El foco es visible y el contraste cumple.
 - [ ] No hay diálogos modales para acciones rutinarias.
-- [ ] No se bloquea el hilo de UI ni se muestra un spinner bloqueante.
+- [ ] No se bloquea el hilo de UI ni se muestra un spinner bloqueante; el indicador de actividad de la barra es indeterminado y no bloqueante.
 - [ ] Los errores se muestran y el estado queda consistente.
 - [ ] La UI no contiene lógica de negocio. El acceso directo a disco se limita a
       la decodificación de originales del visor y a la caché de miniaturas.
@@ -760,8 +779,7 @@ Una pantalla o funcionalidad de UI no se considera terminada hasta que:
   o de forma global, y definir su sección `[ui]` en `config.toml`.
 - Definir los campos exactos del panel cuando esté cerrado el modelo de
   metadatos.
-- Elegir el mecanismo de movimiento reducido (preferencia de la app, del sistema
-  o ambos) al implementar la capa de tema.
+- ~~Elegir el mecanismo de movimiento reducido (preferencia de la app, del sistema o ambos) al implementar la capa de tema.~~ (cerrado en D2: glifo estático; el mecanismo de detección se cierra en la Fase B, D10, § 6 del informe).
 - Definir el modo visual y el uso de `Espacio` cuando se diseñe la selección
   múltiple de la fase 2.
 - Validar RAW/HEIC mediante miniaturas embebidas y medir la memoria de la caché
