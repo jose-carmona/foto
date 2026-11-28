@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 import pytest
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
 from foto.core.library import LibraryLoadCancelled, load_from_catalog
@@ -753,5 +754,66 @@ def test_banner_uses_full_library_after_phase_two(qapp, tmp_path):
         degradadas = [photo for photo in window.photos.values() if not photo.available]
         assert len(degradadas) == 2
         assert all(photo.canonical_location == "usb" for photo in degradadas)
+    finally:
+        window.close()
+
+
+# ----------------------------------------------------------------------
+# Fase C — el indicador no parpadea al encadenar las dos fases
+# ----------------------------------------------------------------------
+def test_indicator_stays_on_across_both_phases(progresivo, tmp_path, monkeypatch):
+    """``populate`` entra y sale con ``catalog`` activo: una subida y una bajada."""
+    qapp = progresivo
+    root = tmp_path / "biblioteca"
+    hashes = _hashes(8)
+    metadata = _seed(root, hashes, favorites=(0, 1, 2, 3))
+    compuerta = _pausar_entre_fases(monkeypatch)
+
+    window = app_module.MainWindow(root, _config(root), metadata)
+    bajadas: list[bool] = []
+    window.activity.busy_changed.connect(bajadas.append)
+    try:
+        window.show()
+        assert _bombear(
+            qapp, lambda: window._has_more and len(window.photos) == 4
+        ), "no llegó la fase 1"
+        assert "catalog" in window.activity.active
+        assert window.activity.transition_count == 1
+
+        # La fase 1 populate por lotes entra y sale sin apagar el indicador.
+        if window._populate_active:
+            assert "populate" in window.activity.active
+            assert _bombear(qapp, lambda: not window._populate_active)
+        assert window.activity.active == frozenset({"catalog"})
+        assert bajadas == [], "busy_changed pasó por False entre fases"
+
+        compuerta.set()
+        assert _bombear(
+            qapp, lambda: len(window.photos) == 8 and not window._populate_active
+        ), "la fase 2 no terminó"
+        assert window.activity.active == frozenset()
+        assert window.activity.transition_count == 2
+        assert bajadas == [False]
+    finally:
+        compuerta.set()
+        window.close()
+        qapp.processEvents()
+
+
+def test_single_phase_releases_catalog_token(qapp, tmp_path):
+    """Sin fase 2, ``_on_library_complete`` libera ``catalog`` y detiene el timer."""
+    root = tmp_path / "biblioteca"
+    metadata = _seed(root, _hashes(2))  # sin favoritas: has_more == False
+
+    window = app_module.MainWindow(root, _config(root), metadata)
+    try:
+        window.show()
+        assert _bombear(
+            qapp, lambda: len(window.photos) == 2 and not window._populate_active
+        ), "la carga de una sola fase no terminó"
+        assert window.activity.active == frozenset()
+        assert window.activity.transition_count == 2
+        timer = window.status.activity.findChild(QTimer)
+        assert timer is not None and not timer.isActive()
     finally:
         window.close()

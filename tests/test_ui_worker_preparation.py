@@ -264,3 +264,52 @@ def _cargar(root: Path, metadata: Path):
     from foto.ui.app import load_photos
 
     return load_photos(root, metadata)
+
+
+def test_prepared_phases_do_not_add_transitions(progresivo, tmp_path, monkeypatch):
+    """La fase 2 preparada y diferida no suma transiciones espurias (Fase C)."""
+    qapp = progresivo
+    root = tmp_path / "biblioteca"
+    metadata = _seed(root, 60, tuple(range(6)))
+    compuerta = threading.Event()
+
+    def bloqueada(*args, **kwargs):
+        compuerta.wait(2.0)
+        raise LibraryLoadCancelled
+
+    monkeypatch.setattr(app_module, "load_library_phases", bloqueada)
+
+    window = app_module.MainWindow(root, _config(root), metadata)
+    bajadas: list[bool] = []
+    window.activity.busy_changed.connect(bajadas.append)
+    try:
+        window.show()
+        qapp.processEvents()
+        inicial = window.activity.transition_count
+        favoritas = [photo for photo in _cargar(root, metadata) if photo.favorite]
+        resto = [photo for photo in _cargar(root, metadata) if not photo.favorite]
+        preparada = prepare_photos(favoritas)
+        preparada_resto = prepare_photos(resto)
+
+        app_module.MainWindow._on_library_loaded(
+            window, favoritas, [FAV_TAG], (), 60, True, preparada
+        )
+        assert window._populate_active, "la fase 1 debía quedar en lotes"
+        app_module.MainWindow._on_library_complete(window, resto, preparada_resto)
+
+        assert window._pending_append == resto
+        assert window.activity.active == frozenset({"catalog", "populate"})
+        assert window.activity.transition_count == inicial
+        assert bajadas == []
+
+        assert _bombear(
+            qapp,
+            lambda: not window._populate_active and len(window.photos) == 60,
+        ), "el append diferido no terminó"
+        assert window.activity.active == frozenset()
+        assert window.activity.transition_count == inicial + 1
+        assert bajadas == [False]
+    finally:
+        compuerta.set()
+        window.close()
+        qapp.processEvents()

@@ -31,6 +31,7 @@ from foto.storage.config import (
 from foto.storage.library import foto_dir, thumbs_dir
 from foto.storage.resolver import resolve_locations, resolve_metadata_dir
 from foto.storage.tags import FAVORITE_TAG, Tag, connect_read_write
+from foto.ui.activity import ActivityTracker
 from foto.ui.grid import THUMB_H, THUMB_W
 from foto.ui.models import LocationStatus, Photo
 from foto.ui.presentation import PreparedPhotos, find_tag_in_catalog, prepare_photos
@@ -633,6 +634,12 @@ class MainWindow(PhotoWindow):
         self.config = config
         resolved_dir = _metadata_dir_for(library_path, metadata_dir)
         self._catalog_path = resolved_dir / CATALOG_FILE_NAME
+        # Fase C: único registrador de ocupación de la app. Tokens reservados:
+        # ``catalog``, ``populate``, ``thumbnails``, ``viewer`` y ``filter``.
+        # ``filter`` es contrato de la futura recarga por filtro
+        # (``prompts/filtro-lenguaje-consultas.md``, P10 y C.4) y **no se
+        # implementa en esta feature** (C.5): aquí solo se fija su nombre.
+        self.activity = ActivityTracker()
 
         service = ThumbnailService(
             QSize(THUMB_W, THUMB_H),
@@ -655,11 +662,16 @@ class MainWindow(PhotoWindow):
             grid_row=True,
             tag_catalog=(),
             locations=(),
+            activity=self.activity,
         )
+        # El indicador se engancha antes de cualquier ``begin``: la ventana
+        # base ya tiene construida su barra de estado al volver de ``super``.
+        self.activity.busy_changed.connect(self.status.set_busy)
         self._thumbnail_service = service
         service.setParent(self)
         service.loaded.connect(self._on_thumbnail_loaded)
         service.failed.connect(self._on_thumbnail_failed)
+        service.busy.connect(self._on_thumbnails_busy)
         # Estado de carga (T2.2): texto discreto en la rejilla y aviso
         # persistente en la barra; ``set_photos`` retira el fijado al
         # entrar los datos del worker.
@@ -673,6 +685,7 @@ class MainWindow(PhotoWindow):
         self._total_count: int | None = None
         self._has_more = False
         self._pending_append: list[Photo] = []
+        self.activity.begin("catalog")
         self._start_library_load(library_path, resolved_dir)
 
     def _start_library_load(self, library_path: Path, metadata_dir: Path) -> None:
@@ -724,6 +737,10 @@ class MainWindow(PhotoWindow):
         deleted»). Las esperas van acotadas y los emits residuales quedan
         bajo el guardia de cada tarea.
         """
+        # Fase C: libera todo token antes de cancelar y de las esperas
+        # acotadas. Cubre ``Ctrl+q``, ``:q``, ``aboutToQuit`` y
+        # ``closeEvent``; es idempotente junto con los ``end`` de cada fase.
+        self.activity.clear()
         self._load_cancelled = True
         loader = getattr(self, "_loader", None)
         thread = getattr(self, "_loader_thread", None)
@@ -801,6 +818,11 @@ class MainWindow(PhotoWindow):
         preparación se dejan a ``_finish_populate`` para no solapar dos
         sesiones y no perder la selección que restaura su ``on_done``.
         """
+        # Desviación C.1: con una sola fase ``_finish_two_phase_startup`` no
+        # se llama, así que el token ``catalog`` se libera aquí. Con
+        # cancelación ``clear()`` ya cubre el cierre; ``end`` es idempotente.
+        if not self._has_more:
+            self.activity.end("catalog")
         if self._load_cancelled or not self._has_more:
             return
         self._has_more = False
@@ -828,6 +850,7 @@ class MainWindow(PhotoWindow):
         self._append_on_done = None
         self._refresh_location_banner(list(self.photos.values()))
         self.set_library_loading(False)
+        self.activity.end("catalog")
         self._update_counts()
 
     def _on_library_failed(self, message: str) -> None:
@@ -839,6 +862,7 @@ class MainWindow(PhotoWindow):
         if self._load_cancelled:
             return
         self.set_library_loading(False)
+        self.activity.end("catalog")
         QMessageBox.critical(None, "foto", message)
         self.close()
         QApplication.exit(1)
@@ -852,6 +876,13 @@ class MainWindow(PhotoWindow):
         # ``:q`` y ⌘Q salen del bucle sin pasar por este evento—.
         self._shutdown_background_work()
         super().closeEvent(event)
+
+    def _on_thumbnails_busy(self, busy: bool) -> None:
+        """Traduce la ocupación agregada del servicio al token ``thumbnails``."""
+        if busy:
+            self.activity.begin("thumbnails")
+        else:
+            self.activity.end("thumbnails")
 
     def _on_thumbnail_loaded(self, key: str, image: QImage) -> None:
         pixmap = QPixmap.fromImage(image)

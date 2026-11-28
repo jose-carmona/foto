@@ -220,6 +220,8 @@ class ThumbnailService(QObject):
 
     loaded = Signal(str, QImage)
     failed = Signal(str, str)
+    #: Ocupación agregada por generación (D8): solo transiciones 0↔1.
+    busy = Signal(bool)
 
     def __init__(
         self,
@@ -239,6 +241,19 @@ class ThumbnailService(QObject):
         self._running: set[str] = set()
         self._failed: set[str] = set()
         self._generation = 0
+        self._busy = False
+
+    def _set_busy(self, busy: bool) -> None:
+        """Emite ``busy`` solo en transiciones 0↔1 por lote/generación (D8).
+
+        Un token por ``QRunnable`` produciría decenas de parpadeos por pasada:
+        aquí el estado se gobierna por ``len(self._running)`` y se emite solo
+        cuando el conjunto pasa de vacío a no vacío o al revés.
+        """
+        if busy == self._busy:
+            return
+        self._busy = busy
+        self.busy.emit(busy)
 
     def set_cache_dir(self, cache_dir: Path | None) -> None:
         """Cambia la caché persistente al abrir otra fototeca."""
@@ -267,6 +282,8 @@ class ThumbnailService(QObject):
         self._pending.clear()
         self._order.clear()
         self._running.clear()
+        # La generación se descarta: no se esperan más resultados en la UI.
+        self._set_busy(False)
         self._failed.clear()
         self._pool.clear()
 
@@ -277,6 +294,7 @@ class ThumbnailService(QObject):
             logger.debug("Quedan miniaturas en curso al cerrar la ventana")
 
     def _dispatch(self) -> None:
+        started = False
         while self._order and len(self._running) < MAX_ACTIVE_THUMBNAILS:
             key = self._order.popleft()
             entry = self._pending.pop(key, None)
@@ -297,11 +315,18 @@ class ThumbnailService(QObject):
             task.signals.loaded.connect(self._on_loaded)
             task.signals.failed.connect(self._on_failed)
             self._pool.start(task)
+            started = True
+        if started:
+            self._set_busy(True)
 
     def _on_loaded(self, generation: int, key: str, image: QImage) -> None:
         if generation != self._generation:
             return
         self._running.discard(key)
+        # Apagar antes de despachar: una nueva tanda puede volver a encender
+        # con una sola subida (D8).
+        if not self._running:
+            self._set_busy(False)
         self.loaded.emit(key, image)
         self._dispatch()
 
@@ -309,6 +334,8 @@ class ThumbnailService(QObject):
         if generation != self._generation:
             return
         self._running.discard(key)
+        if not self._running:
+            self._set_busy(False)
         self._failed.add(key)
         logger.debug("No se pudo generar la miniatura de %s: %s", key, message)
         self.failed.emit(key, message)

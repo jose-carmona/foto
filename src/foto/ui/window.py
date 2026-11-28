@@ -74,6 +74,7 @@ from PySide6.QtWidgets import (
 from foto.core.errors import CatalogError, TagError
 from foto.core.thumbnails import eviction_candidates
 from foto.storage.tags import FAVORITE_TAG, Tag, normalize_tag_name, toggle_favorite
+from foto.ui.activity import ActivityTracker
 from foto.ui.canvas import ImageLoadTask, PhotoViewer
 from foto.ui.grid import (
     FAVORITE_ROLE,
@@ -378,8 +379,12 @@ class PhotoWindow(QMainWindow):
         tag_connection: sqlite3.Connection | None = None,
         tag_catalog: Sequence[Tag] = (),
         locations: Sequence[LocationStatus] = (),
+        activity: ActivityTracker | None = None,
     ) -> None:
         super().__init__()
+        # Registrador opcional (Fase C): la demo y los tests construyen la
+        # ventana sin él, así que los helpers de token son un no-op.
+        self._activity = activity
         # True usa la rejilla como fila inferior del visor; False muestra el
         # visor a pantalla completa con la rejilla oculta. La app real y la
         # demo usan True.
@@ -608,6 +613,16 @@ class PhotoWindow(QMainWindow):
             self._on_color_scheme_changed
         )
 
+    def _begin_activity(self, token: str) -> None:
+        """Ocupa la UI con ``token``; no hace nada sin registrador."""
+        if self._activity is not None:
+            self._activity.begin(token)
+
+    def _end_activity(self, token: str) -> None:
+        """Libera ``token``; no hace nada sin registrador."""
+        if self._activity is not None:
+            self._activity.end(token)
+
     @property
     def help_overlay(self) -> HelpOverlay:
         """Overlay de ayuda, creado la primera vez que se consulta (Fase B)."""
@@ -712,7 +727,7 @@ class PhotoWindow(QMainWindow):
         ``self._populate_state.on_done`` (``_finish_populate`` lo ejecuta
         al terminar el último lote).
         """
-        self._cancel_populate()
+        self._cancel_populate(end_token=False)
         self._snapshot_populate_filter()
         self.grid.clear()
         self._grid_items.clear()
@@ -729,6 +744,11 @@ class PhotoWindow(QMainWindow):
         state = _PopulateState(ordered=ordered)
         self._populate_state = state
         self._populate_active = True
+        # Sin ítems no hay trabajo que informar: la ventana vacía del arranque
+        # progresivo se construye aquí y no debe abrir (y cerrar) un token
+        # antes de que ``catalog`` tome posesión de la UI.
+        if ordered:
+            self._begin_activity("populate")
         if len(ordered) <= POPULATE_SYNC_LIMIT:
             self._populate_range(len(ordered))
             self._finish_populate()
@@ -808,6 +828,7 @@ class PhotoWindow(QMainWindow):
         )
         self._populate_state = state
         self._populate_active = True
+        self._begin_activity("populate")
         self._order_needs_restore = True
 
         def _restore_and_finalize() -> None:
@@ -976,6 +997,9 @@ class PhotoWindow(QMainWindow):
         self._populate_timer.stop()
         self._populate_state = None
         self._populate_active = False
+        # Cerrar la sesión anterior antes de encadenar la fase 2 (o cualquier
+        # ``pending``): así no queda token huérfano al abrir la siguiente.
+        self._end_activity("populate")
         # Con la rejilla completa ya no hay nada que cargar: el estado de
         # carga del arranque progresivo acaba aquí (T2.2).
         self._library_loading = False
@@ -1009,16 +1033,21 @@ class PhotoWindow(QMainWindow):
             if self._populate_active:
                 self._library_loading = True
 
-    def _cancel_populate(self) -> None:
+    def _cancel_populate(self, *, end_token: bool = True) -> None:
         """Cancela cualquier populate por lotes en curso (T2.4, T2.6).
 
         El ``on_done`` de la sesión cancelada no llega a ejecutarse: la
         nueva sesión lo sustituye (o el cierre de la ventana lo hace
-        innecesario).
+        innecesario). Con ``end_token=False`` (solo la llamada interna de
+        ``_populate_grid``) se conserva la posesión del token: una sesión que
+        sustituye a otra no debe apagar y encender el indicador en el mismo
+        instante, lo que sumaría dos transiciones espurias al contador.
         """
         self._populate_timer.stop()
         self._populate_state = None
         self._populate_active = False
+        if end_token:
+            self._end_activity("populate")
         self._visible_keys_cache = []
         self._visible_positions_by_key = {}
         self.grid.set_visible_rows([])
@@ -1777,6 +1806,9 @@ class PhotoWindow(QMainWindow):
         self._ensure_image_loaded(photo)
 
     def _ensure_image_loaded(self, photo: Photo) -> None:
+        # Una decodificación tardía tras el apagado no debe reabrir el token.
+        if self._closing:
+            return
         if photo.path is None or not photo.available:
             return
         key = photo.key
@@ -1787,6 +1819,8 @@ class PhotoWindow(QMainWindow):
         ):
             return
         self._loading_keys.add(key)
+        # Token agregado: con varias fotos en vuelo solo hay una posesión.
+        self._begin_activity("viewer")
         task = ImageLoadTask(key, photo.path)
         task.signals.loaded.connect(self._on_image_loaded)
         task.signals.failed.connect(self._on_image_failed)
@@ -1794,6 +1828,8 @@ class PhotoWindow(QMainWindow):
 
     def _on_image_loaded(self, key: str, image: QImage) -> None:
         self._loading_keys.discard(key)
+        if not self._loading_keys:
+            self._end_activity("viewer")
         if key not in self.photos:
             return
         pixmap = QPixmap.fromImage(image)
@@ -1811,6 +1847,8 @@ class PhotoWindow(QMainWindow):
 
     def _on_image_failed(self, key: str, message: str) -> None:
         self._loading_keys.discard(key)
+        if not self._loading_keys:
+            self._end_activity("viewer")
         self._failed_images.add(key)
         photo = self._current_photo()
         if self._viewer_visible and photo is not None and photo.key == key:

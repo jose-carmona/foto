@@ -25,11 +25,12 @@ from foto.storage.config import AppConfig, Location
 from foto.storage.tags import connect_read_write
 from foto.ui import app as app_module
 from foto.ui import window as window_module
+from foto.ui.activity import ActivityTracker
 from foto.ui.canvas import ImageLoadTask
 from foto.ui.grid import GROUP_ROLE, HEADER_ROLE, PHOTO_ROLE, THUMB_H, THUMB_W
 from foto.ui.models import LocationStatus, Photo, PhotoTag
 from foto.ui.presentation import photo_group, prepare_photos
-from foto.ui.thumbnails import ThumbnailTask
+from foto.ui.thumbnails import ThumbnailService, ThumbnailTask
 from foto.ui.window import PhotoWindow
 from tests.ui_factories import make_photo
 
@@ -1350,3 +1351,223 @@ def test_main_window_keeps_its_own_rw_connection(qapp, tmp_path):
         pytest.fail(f"la conexión RW dejó de funcionar: {exc}")
     finally:
         connection.close()
+
+
+# ----------------------------------------------------------------------
+# Fase C — ocupación real: token ``catalog`` y agregación D8
+# ----------------------------------------------------------------------
+def test_activity_starts_on_first_begin_and_stops_on_success(qapp, tmp_path, monkeypatch):
+    """Nada más construirla la ventana tiene solo ``catalog``; el éxito lo cierra."""
+    from tests.conftest import write_image
+
+    root = tmp_path / "biblioteca"
+    write_image(root / "2024" / "una.jpg", b"visibles")
+    metadata = _seed_catalog(root, "sha256:" + "d" * 64)
+    # Aísla el token del catálogo del temporizador de miniaturas.
+    monkeypatch.setattr(
+        app_module.MainWindow, "_schedule_visible_thumbnails", lambda self: None
+    )
+
+    window = app_module.MainWindow(root, _config(root), metadata)
+    try:
+        assert window.activity.active == frozenset({"catalog"})
+        assert window.activity.transition_count == 1
+        timer = window.status.activity.findChild(QTimer)
+        assert timer is not None and timer.isActive()
+
+        assert _bombear(qapp, lambda: not window.activity.active), "el token no se liberó"
+        assert window.activity.active == frozenset()
+        assert window.activity.transition_count == 2
+        assert not timer.isActive()
+    finally:
+        window.close()
+
+
+def test_activity_stops_on_failure(qapp, tmp_path, monkeypatch):
+    """El fallo del worker añade exactamente una bajada, sin transición extra."""
+    root = tmp_path / "biblioteca"
+    metadata = root / ".foto"
+    metadata.mkdir(parents=True)
+
+    def falla(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(app_module, "load_library_phases", falla)
+    monkeypatch.setattr(app_module.QMessageBox, "critical", lambda *a, **k: None)
+    salidas: list[int] = []
+    monkeypatch.setattr(
+        app_module.QApplication, "exit", lambda code=0: salidas.append(code)
+    )
+    monkeypatch.setattr(
+        app_module.MainWindow, "_schedule_visible_thumbnails", lambda self: None
+    )
+
+    window = app_module.MainWindow(root, _config(root), metadata)
+    try:
+        assert window.activity.active == frozenset({"catalog"})
+        inicial = window.activity.transition_count
+        assert _bombear(qapp, lambda: bool(salidas)), "no llegó el fallo"
+        assert window.activity.active == frozenset()
+        assert window.activity.transition_count == inicial + 1
+    finally:
+        window.close()
+
+
+def test_activity_stops_on_cancel_and_shutdown(qapp, tmp_path, monkeypatch):
+    """Cancelar y salir vacían el token sin duplicar bajadas (idempotencia)."""
+    from tests.conftest import write_image
+
+    root = tmp_path / "biblioteca"
+    write_image(root / "2024" / "una.jpg", b"visibles")
+    metadata = _seed_catalog(root, "sha256:" + "d" * 64)
+    compuerta = threading.Event()
+
+    def bloqueada(*args, **kwargs):
+        compuerta.wait(2.0)
+        raise LibraryLoadCancelled
+
+    monkeypatch.setattr(app_module, "load_library_phases", bloqueada)
+    monkeypatch.setattr(
+        app_module.MainWindow, "_schedule_visible_thumbnails", lambda self: None
+    )
+
+    # No se emite ``aboutToQuit`` aquí: en la suite completa hay ventanas de
+    # otros tests conectadas y la señal global toca objetos Qt ya destruidos
+    # (T2.9, ver ``test_quit_and_close_cancel_both_phases``). La conexión real
+    # está cubierta por ``test_quit_mid_load_cancels_the_worker_about_to_quit``.
+    window = app_module.MainWindow(root, _config(root), metadata)
+    try:
+        qapp.processEvents()
+        assert window.activity.active == frozenset({"catalog"})
+        inicial = window.activity.transition_count
+        # Mismo handler que invocan ``closeEvent`` y ``aboutToQuit``.
+        window._shutdown_background_work()
+        assert window.activity.active == frozenset()
+        assert window.activity.transition_count == inicial + 1
+        # Idempotencia: repetir el apagado no emite nada más.
+        window._shutdown_background_work()
+        assert window.activity.active == frozenset()
+        assert window.activity.transition_count == inicial + 1
+    finally:
+        compuerta.set()
+        window.close()
+        qapp.processEvents()
+
+
+def test_populate_replacement_does_not_blink(qapp, progresivo):
+    """Sustituir un populate por otro no intercala un ``False`` (end_token=False)."""
+    tracker = ActivityTracker()
+    window = PhotoWindow(
+        [],
+        activity=tracker,
+        title="test",
+        initial_panel_visible=False,
+        grid_row=True,
+    )
+    eventos: list[bool] = []
+    tracker.busy_changed.connect(eventos.append)
+    try:
+        window.set_photos(FIVE_PHOTOS[:3])
+        assert window._populate_active
+        assert tracker.active == frozenset({"populate"})
+        assert eventos == [True]
+        antes = tracker.transition_count
+
+        window.set_photos(FIVE_PHOTOS[2:])
+        assert window._populate_active
+        assert tracker.active == frozenset({"populate"})
+        assert tracker.transition_count == antes
+        assert eventos == [True], "apareció un apagado espurio al reemplazar"
+
+        assert _bombear(qapp, lambda: not window._populate_active)
+        assert tracker.active == frozenset()
+        assert eventos == [True, False]
+    finally:
+        window.close()
+
+
+def test_thumbnails_busy_is_aggregated_per_generation(qapp, tmp_path, monkeypatch):
+    """Cientos de miniaturas producen ``[True, False]``, no una subida por tarea."""
+    from tests.conftest import write_image
+
+    ruta = write_image(tmp_path / "una.jpg", b"visibles")
+    monkeypatch.setattr(
+        "foto.ui.thumbnails.load_thumbnail",
+        lambda path, target, **kwargs: QImage(QSize(2, 2), QImage.Format.Format_RGB32),
+    )
+    servicio = ThumbnailService(QSize(THUMB_W, THUMB_H))
+    eventos: list[bool] = []
+    servicio.busy.connect(eventos.append)
+    items = [(f"clave-{indice}", ruta, None) for indice in range(300)]
+    try:
+        servicio.load_visible(items)
+        assert eventos == [True]
+        assert _bombear(qapp, lambda: eventos == [True, False]), (
+            f"agregación rota: {eventos}"
+        )
+        assert len(eventos) == 2
+
+        # Una generación cancelada emite a lo sumo un ``False`` más.
+        servicio.load_visible(items)
+        assert eventos == [True, False, True]
+        servicio.cancel_all()
+        assert eventos == [True, False, True, False]
+    finally:
+        servicio.shutdown()
+
+
+def test_viewer_token_is_aggregated_and_ignores_cache(qapp, tmp_path, monkeypatch):
+    """Dos decodificaciones en vuelo comparten ``viewer``; la caché no lo abre."""
+    foto_a = make_photo("a.jpg", "2024-05-01 08:00", path=tmp_path / "a.jpg")
+    foto_b = make_photo("b.jpg", "2024-05-02 08:00", path=tmp_path / "b.jpg")
+    foto_c = make_photo("c.jpg", "2024-05-03 08:00", path=tmp_path / "c.jpg")
+    creadas: list = []
+    original = window_module.ImageLoadTask
+
+    def falsa(key, path):
+        tarea = original(key, path)
+        creadas.append(tarea)
+        return tarea
+
+    monkeypatch.setattr(window_module, "ImageLoadTask", falsa)
+    monkeypatch.setattr(original, "run", lambda self: None)
+
+    tracker = ActivityTracker()
+    window = PhotoWindow(
+        [],
+        activity=tracker,
+        title="test",
+        initial_panel_visible=False,
+        grid_row=True,
+    )
+    eventos: list[bool] = []
+    tracker.busy_changed.connect(eventos.append)
+    window.photos = {foto.key: foto for foto in (foto_a, foto_b, foto_c)}
+    imagen = QImage(QSize(2, 2), QImage.Format.Format_RGB32)
+    try:
+        window._ensure_image_loaded(foto_a)
+        window._ensure_image_loaded(foto_b)
+        assert tracker.active == frozenset({"viewer"})
+        assert tracker.transition_count == 1
+
+        creadas[0].signals.loaded.emit(foto_a.key, imagen)
+        assert tracker.active == frozenset({"viewer"})
+        assert tracker.transition_count == 1
+
+        creadas[1].signals.loaded.emit(foto_b.key, imagen)
+        assert tracker.active == frozenset()
+        assert tracker.transition_count == 2
+        assert eventos == [True, False]
+
+        # Acierto de caché: no hay trabajo que informar.
+        window._ensure_image_loaded(foto_a)
+        assert tracker.active == frozenset()
+        assert tracker.transition_count == 2
+
+        # Una decodificación tardía tras el apagado no reabre el token.
+        window.shutdown_background_work()
+        window._ensure_image_loaded(foto_c)
+        assert tracker.active == frozenset()
+        assert tracker.transition_count == 2
+    finally:
+        window.close()
