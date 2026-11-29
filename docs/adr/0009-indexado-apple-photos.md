@@ -256,7 +256,7 @@ ADR 0005; los contadores de la fase son numéricos.
   exactamente una entrada por asset fotográfico original, sin duplicados de
   renders ni basura de `database/` o `resources/`.
 - Favoritos y personas de Apple llegan al catálogo, se pueden buscar
-  (`/`, `:tag <persona>` — las personas son etiquetas del ADR 0006) y quedan
+  (`/`, `:filter #<persona>` — las personas son etiquetas del ADR 0006) y quedan
   marcadas con `source='import'`, distinguiendo lo importado de lo manual.
 - La regla de metainformación externa es un error temprano y explícito, no un
   `.foto/` silencioso dentro del paquete.

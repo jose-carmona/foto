@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QToolButton
 
+from foto.core.filter_query import parse_filter
 from foto.core.hashing import hash_bytes
 from foto.storage.catalog import Catalog
 from foto.storage.config import Location
@@ -338,11 +339,18 @@ def test_favorite_persists_while_the_volume_is_unmounted(qapp, library):
     window.close()
 
 
-def test_tag_filter_includes_ghost_photos(qapp, library):
+def test_sql_filter_includes_ghost_photos(qapp, library):
+    """El resultado SQL incluye fotos fantasma: el filtro no depende del disco."""
     window = _window(qapp, library)
     window.show()
+    favorita = next(photo for photo in window.photos.values() if photo.favorite)
 
-    window._run_command("tag fav")
+    window.set_photos(
+        list(window.photos.values()),
+        filter_expr=parse_filter("#fav"),
+        filter_keys=frozenset({favorita.key}),
+        filter_input="#fav",
+    )
 
     visible = {window.photos[key].name for key in window._visible_keys_cache}
     assert visible == {"tres.jpg"}

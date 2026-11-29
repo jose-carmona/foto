@@ -13,8 +13,9 @@ sin conexión.
 > ordenación por fecha/cámara/lugar, ayuda integrada y temas claro/oscuro.
 > `foto-index` es un pipeline de fases (`scan` + `geocode`) que identifica las
 > fotos por el hash de su contenido, mantiene un catálogo SQLite incremental y
-> cachea las miniaturas en `<fototeca>/.foto/thumbs/`. Los favoritos (`f`) y el
-> filtro por etiqueta (`:tag <nombre>`) se escriben y leen del catálogo
+> cachea las miniaturas en `<fototeca>/.foto/thumbs/`. Los favoritos (`f`) se
+> escriben en el catálogo y `:filter <expresión>` consulta etiquetas, lugares
+> y texto en SQL antes de materializar la biblioteca
 > ([ADR 0006](docs/adr/0006-etiquetas.md)). Falta: poda de la caché de
 > miniaturas y menú contextual.
 
@@ -101,14 +102,14 @@ forma de publicación o compartición.
     centralizados en `theme.py` y vocabulario de comandos en `commands.py`
   - [x] Favoritos y etiquetas en el catálogo
     ([ADR 0006](docs/adr/0006-etiquetas.md)): `f` conmuta la etiqueta `fav`
-    con escritura inmediata y `:tag <nombre>` filtra la rejilla por etiqueta;
-    la app abre con el filtro `fav` ya aplicado (solo favoritas, carga más
-    ligera) cuando la biblioteca tiene favoritas
+    con escritura inmediata y `:filter #<etiqueta>` filtra en SQL antes de
+    materializar la biblioteca; la app abre con `#fav` ya aplicado (solo
+    favoritas, carga más ligera) cuando la biblioteca tiene favoritas
   - [ ] Menú contextual de ratón con las acciones de la foto (pendiente para más adelante)
 - [ ] **Fase 2 — Organización**
   - Álbumes manuales e inteligentes
   - Búsqueda y filtros por fecha, cámara, etiquetas y ubicación (el filtro
-    básico por etiqueta ya existe: `:tag <nombre>`)
+    básico ya existe: `:filter #<etiqueta>`, `%<lugar>` y `/<texto>/`)
     - [x] Buscar por lugar y ordenar con `:sort location` en el visor
     - [x] Buscador por texto libre sobre fecha, cámara, metadatos y lugar
 - [ ] **Fase 3 — Protección de datos**
@@ -358,7 +359,7 @@ ventana no se bloquea: se degrada y avisa (ADR 0010, Decisión 6).
   cámara, etiquetas y favorito del catálogo; la miniatura sale de la caché
   (`thumbs/`) si existe. Solo existen en la vista: el catálogo no cambia.
 - **Favoritos y etiquetas siguen funcionando** (todo son metadatos del
-  catálogo, ADR 0006); filtrar con `:tag` y buscar también.
+  catálogo, ADR 0006); filtrar con `:filter` y buscar también.
 - **Las acciones que exigen el fichero se desactivan con mensaje claro**:
   abrir la foto en el visor muestra «el fichero no está disponible ·
   ubicación «usb»».
@@ -411,7 +412,7 @@ sin interferencias con Photos. El comportamiento está decidido en el
   a mano por el dueño (favoritos con `f`, etiquetas) nunca se toca.
   Álbumes, títulos, descripciones y el resto de metadatos de Apple **no
   se importan** (roadmap, Fase 5), y la visualización de caras en la UI
-  tampoco: los datos ya están en el catálogo y el filtro `:tag <persona>`
+  tampoco: los datos ya están en el catálogo y el filtro `#<persona>`
   ya las alcanza. Assets favoritos sin foto indexada (vídeos, originales
   en la nube) se cuentan como no resueltos, sin error.
 

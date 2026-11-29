@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -72,8 +72,16 @@ from PySide6.QtWidgets import (
 )
 
 from foto.core.errors import CatalogError, TagError
+from foto.core.filter_query import (
+    And,
+    FilterExpr,
+    FilterSyntaxError,
+    Or,
+    TagTerm,
+    parse_filter,
+)
 from foto.core.thumbnails import eviction_candidates
-from foto.storage.tags import FAVORITE_TAG, Tag, normalize_tag_name, toggle_favorite
+from foto.storage.tags import Tag, normalize_filter_term, toggle_favorite
 from foto.ui.activity import ActivityTracker
 from foto.ui.canvas import ImageLoadTask, PhotoViewer
 from foto.ui.grid import (
@@ -106,14 +114,12 @@ from foto.ui.presentation import (
     SORT_KEYS,
     PreparedPhotos,
     build_search_index,
-    find_tag_in_catalog,
     help_section_for_context,
     location_banner_parts,
     location_banner_text,
     location_rows,
     photo_accessible_name,
     photo_group,
-    photo_matches_tag_name,
     photo_search_text,
     sorted_photos,
     visible_tag_regions,
@@ -145,6 +151,15 @@ POPULATE_SYNC_LIMIT = 1000
 POPULATE_BATCH_SIZE = 500
 
 
+def _tag_terms(expr: FilterExpr) -> Iterator[TagTerm]:
+    """Recorre todos los términos de etiqueta del AST (D3)."""
+    if isinstance(expr, TagTerm):
+        yield expr
+    elif isinstance(expr, (And, Or)):
+        yield from _tag_terms(expr.left)
+        yield from _tag_terms(expr.right)
+
+
 @dataclass
 class _PopulateState:
     """Sesión de populate por lotes (T2.4).
@@ -155,7 +170,8 @@ class _PopulateState:
     entre lotes y ``headers`` guarda las cabeceras ya insertadas para
     poder desocultarlas cuando llegue su primera foto visible. La
     visibilidad de cada ítem se evalúa **en el momento de insertarlo**
-    contra el filtro vigente (búsqueda ``/`` y ``:tag``), de modo que un
+    contra el filtro vigente (búsqueda ``/`` y conjunto de claves del filtro
+    SQL), de modo que un
     cambio de filtro a medio populate también alcanza a los lotes
     siguientes; ``on_done`` es el trabajo post-populate que el llamador
     difirió.
@@ -391,11 +407,22 @@ class PhotoWindow(QMainWindow):
         self.grid_row = grid_row
         # Conexión RW dedicada del visor para escribir favoritos en el
         # catálogo (ADR 0006, Decisión 10) y el vocabulario de etiquetas con
-        # el que ``:tag`` resuelve nombres. Sin conexión (demo, pruebas) el
+        # el que el filtro valida nombres. Sin conexión (demo, pruebas) el
         # conmutado de ``f`` queda solo en memoria.
         self.tag_connection = tag_connection
         self.tag_catalog = tuple(tag_catalog)
-        self._tag_filter: str | None = None
+        # Estado del filtro (Fase C): la expresión vigente, el texto que el
+        # usuario escribió (para el fijado) y el conjunto de claves que el
+        # worker entregó como resultado de la consulta SQL. ``None`` en
+        # ``_filter_keys`` significa «sin filtro»; el conjunto permite que la
+        # fase 2 del arranque añada fotos sin hacerlas visibles.
+        self._filter_expr: FilterExpr | None = None
+        self._filter_input: str = ""
+        self._filter_pending_expr: FilterExpr | None = None
+        self._filter_pending_input: str = ""
+        self._filter_keys: frozenset[str] | None = None
+        self._filter_pending = False
+        self._filter_previous_pinned = ""
         self.photos = {photo.key: photo for photo in photos}
         # Índice de búsqueda precalculado (T1.5): el documento por foto se
         # construye una vez aquí y se revalida al cambiar la biblioteca
@@ -777,7 +804,7 @@ class PhotoWindow(QMainWindow):
         aquí, como antes.
 
         Nota de diseño: al insertar al final, el orden tras la fase 2 es
-        «favoritas primero, resto después». Con ``:tag fav`` la vista es
+        «favoritas primero, resto después». Con `#fav` la vista es
         idéntica a la de la fase 1; ``:sort <clave>`` vuelve al orden
         canónico completo cuando se pide.
         """
@@ -849,13 +876,13 @@ class PhotoWindow(QMainWindow):
     def _after_append_inserted(self) -> None:
         """Marca el orden no canónico que deja la fase 2 (bugfix A.3).
 
-        Con ``fav`` activo la vista es idéntica, así que solo se apunta el
-        trabajo pendiente; si el filtro ya se quitó (o cambió) mientras el
-        append corría, se recompone ahora mismo.
+        Con `#fav` activo la vista es idéntica, así que solo se apunta el
+        trabajo pendiente; si el filtro ya se quitó mientras el append corría,
+        se recompone ahora mismo.
         """
         self._order_needs_restore = False
         self._canonical_order_dirty = True
-        if self._tag_filter != FAVORITE_TAG:
+        if self._filter_expr is None:
             self._restore_canonical_order()
 
     def _restore_canonical_order(self) -> None:
@@ -916,7 +943,6 @@ class PhotoWindow(QMainWindow):
         # entre lotes (el bucle de eventos no corre en medio de este bucle).
         # ``_filter_text`` incluye la búsqueda viva escrita entre lotes (A3).
         needle = self._filter_text.strip().casefold()
-        tag_filter = self._tag_filter
         rows: list[int] = []
         keys: list[str] = []
         while state.index < end:
@@ -926,7 +952,7 @@ class PhotoWindow(QMainWindow):
             # (R9): ``_sort_key`` no puede cambiar en mitad de un
             # populate (``_sort_grid`` cancela y repuebla).
             group_key, group_label = photo_group(photo, self._sort_key)
-            visible = self._matches_filter(photo, needle, tag_filter)
+            visible = self._matches_filter(photo, needle)
             if group_key != state.current_group:
                 header = self._add_group_header(group_key, group_label, hidden=True)
                 state.headers[group_key] = header
@@ -1056,7 +1082,7 @@ class PhotoWindow(QMainWindow):
         """Toma el filtro efectivo vigente al abrir una sesión de populate."""
         self._populate_filter_snapshot = (
             self._filter_text.strip().casefold(),
-            self._tag_filter,
+            self._filter_input,
         )
         self._filter_changed_during_populate = False
 
@@ -1070,23 +1096,22 @@ class PhotoWindow(QMainWindow):
         if not self._populate_active:
             return
         needle = (self._filter_text if text is None else text).strip().casefold()
-        if (needle, self._tag_filter) != self._populate_filter_snapshot:
+        if (needle, self._filter_input) != self._populate_filter_snapshot:
             self._filter_changed_during_populate = True
 
-    def _matches_filter(
-        self, photo: Photo, needle: str, tag_filter: str | None
-    ) -> bool:
-        """Visibilidad de una foto con el filtro vigente.
+    def _matches_filter(self, photo: Photo, needle: str) -> bool:
+        """Visibilidad de una foto bajo el filtro SQL y la búsqueda ``/``.
 
-        La búsqueda ``/`` y el filtro ``:tag`` se componen en AND: la foto
-        debe cumplir ambos. El documento sale del índice precalculado
-        (T1.5), no de ``photo_search_text`` por foto. La consulta única de
-        ``_apply_filter`` y la precomputación del populate por lotes (T2.4)
-        comparten esta regla para que ambas sean idénticas.
+        El conjunto de claves ``_filter_keys`` es el resultado que entregó el
+        worker: en el arranque en dos fases mantiene ocultas las fotos que la
+        fase 2 añade mientras `#fav` sigue vigente; tras una recarga, toda la
+        biblioteca en memoria ya viene del filtro. ``needle`` es solo la
+        búsqueda incremental sobre el índice precalculado (T1.5). No se
+        vuelve a consultar el catálogo ni se comparan etiquetas por nombre.
         """
-        return (
-            not needle or needle in self._search_index.get(photo.key, "")
-        ) and (tag_filter is None or photo_matches_tag_name(photo, tag_filter))
+        if self._filter_keys is not None and photo.key not in self._filter_keys:
+            return False
+        return not needle or needle in self._search_index.get(photo.key, "")
 
     def _update_row_header(self) -> None:
         """En el visor muestra sobre la fila el grupo de la foto actual.
@@ -1136,7 +1161,9 @@ class PhotoWindow(QMainWindow):
         *,
         tags: Sequence[Tag] = (),
         locations: Sequence[LocationStatus] = (),
-        initial_tag_filter: str | None = None,
+        initial_filter: FilterExpr | None = None,
+        filter_keys: frozenset[str] | None = None,
+        filter_input: str = "",
         total_count: int | None = None,
         prepared: PreparedPhotos | None = None,
     ) -> None:
@@ -1149,13 +1176,14 @@ class PhotoWindow(QMainWindow):
         ``set_photos``. Es la vía del arranque progresivo: durante la
         carga la ventana solo tuvo el estado de carga (T2.2).
 
-        ``initial_tag_filter`` activa un filtro ``:tag`` antes de poblar:
-        la aplicación real abre con ``fav`` (historia de usuario) y la
-        rejilla nace con las no favoritas ya ocultas, así que la carga es
-        más ligera. La llamada decide si la etiqueta es válida; aquí entra
-        tal cual, como el filtro guardado de ``:tag``. ``prepared`` (Fase B)
-        se reenvía a ``set_photos`` para que la UI no recalcule índice ni
-        orden durante el arranque.
+        ``initial_filter`` activa el filtro de arranque antes de poblar: la
+        aplicación real abre con `#fav` (historia de usuario) y la rejilla
+        nace solo con las favoritas que entregó la consulta SQL, así que la
+        carga es más ligera. ``filter_keys`` acota la visibilidad mientras
+        llega la fase 2 y ``filter_input`` es el texto del fijado. El estado
+        lo decide el worker que entrega los datos, no la UI. ``prepared``
+        (Fase B) se reenvía a ``set_photos`` para no recalcular índice ni
+        orden en el hilo de UI.
         """
         self.tag_catalog = tuple(tags)
         # Fase B: la fase 1 solo actualiza los datos y el banner; el panel
@@ -1165,7 +1193,9 @@ class PhotoWindow(QMainWindow):
         self._layout_content()
         self.set_photos(
             photos,
-            tag_filter=initial_tag_filter,
+            filter_expr=initial_filter,
+            filter_keys=filter_keys,
+            filter_input=filter_input,
             total_count=total_count,
             prepared=prepared,
         )
@@ -1174,19 +1204,19 @@ class PhotoWindow(QMainWindow):
         self,
         photos: list[Photo],
         thumbnails: dict[str, QIcon] | None = None,
-        tag_filter: str | None = None,
         *,
+        filter_expr: FilterExpr | None = None,
+        filter_keys: frozenset[str] | None = None,
+        filter_input: str = "",
         total_count: int | None = None,
         prepared: PreparedPhotos | None = None,
     ) -> None:
         """Sustituye la biblioteca visible conservando la foto actual si sigue.
 
-        ``tag_filter`` fija el filtro ``:tag`` que rige el populate (por
-        defecto, ``None``: sin filtro de etiqueta, como siempre). Debe
-        entrar aquí y no después: cada ítem nace ya oculto o visible según
-        el filtro vigente al insertarlo (T2.4), de modo que un arranque con
-        filtro no paga la rejilla completa. Sin argumento el filtro queda
-        retirado, igual que antes.
+        ``filter_expr`` y ``filter_keys`` fijan el estado del filtra antes de
+        poblar: cada ítem nace ya oculto o visible según el conjunto de
+        claves que entregó la consulta SQL (T2.4), sin comparar etiquetas en
+        la UI. Sin argumento el filtro queda retirado.
 
         ``total_count`` (A.3) es el total de fotos presentes del catálogo,
         conocido en la fase 1 aunque entonces solo existan las favoritas en
@@ -1222,9 +1252,11 @@ class PhotoWindow(QMainWindow):
         self.search_text = ""
         self._filter_text = ""
         self._search_origin = None
-        self._tag_filter = tag_filter
+        self._filter_expr = filter_expr
+        self._filter_input = filter_input
+        self._filter_keys = filter_keys
         self._total_count = total_count
-        self.status.set_pinned(f"etiqueta: {tag_filter}" if tag_filter else "")
+        self.status.set_pinned(f"filtro: {filter_input}" if filter_input else "")
         self.grid.blockSignals(True)
         try:
             self._populate_grid(photos, prepared=prepared)
@@ -1931,9 +1963,10 @@ class PhotoWindow(QMainWindow):
         if self._visible_count() == 0:
             if self.status.prompt_mode == "search":
                 self.empty_label.setText("Sin coincidencias\nEsc cancela la búsqueda")
-            elif self._tag_filter:
+            elif self._filter_expr is not None:
                 self.empty_label.setText(
-                    "Sin coincidencias de etiqueta\n:tag sin nombre quita el filtro"
+                    "Sin coincidencias con el filtro\n"
+                    "Esc limpia la búsqueda · :filter off quita el filtro"
                 )
             elif self.search_text:
                 self.empty_label.setText("Sin coincidencias\nEsc limpia la búsqueda")
@@ -1956,7 +1989,7 @@ class PhotoWindow(QMainWindow):
 
         El texto recibido es la fuente de esta pasada y queda registrado
         como filtro efectivo para los caminos que no son el filtro
-        inmediato (populate, sort y filtro de etiqueta; A3). El único
+        inmediato (populate y orden; A3). El único
         recorrido de la rejilla calcula a la vez la visibilidad de cada
         foto, las filas/claves/posiciones visibles, los grupos con fotos
         visibles y la primera foto visible para la selección de respaldo;
@@ -1965,7 +1998,6 @@ class PhotoWindow(QMainWindow):
         self._note_filter_change(text)
         self._filter_text = text
         needle = text.strip().casefold()
-        tag_filter = self._tag_filter
         first_visible: QListWidgetItem | None = None
         rows: list[int] = []
         keys: list[str] = []
@@ -1984,12 +2016,10 @@ class PhotoWindow(QMainWindow):
             if photo is None:
                 visible = True
             else:
-                # La búsqueda ``/`` y el filtro ``:tag`` se componen en AND:
-                # la foto debe cumplir ambos. El documento sale del índice
-                # precalculado (T1.5), no de ``photo_search_text`` por foto;
-                # la regla es la misma que aplica el populate por lotes
-                # (T2.4) al crear cada ítem.
-                visible = self._matches_filter(photo, needle, tag_filter)
+                # La visibilidad es la intersección del resultado SQL con la
+                # búsqueda ``/`` sobre el índice precalculado (T1.5), la
+                # misma regla que aplica el populate por lotes (T2.4).
+                visible = self._matches_filter(photo, needle)
             hidden = not visible
             if item.isHidden() != hidden:
                 item.setHidden(hidden)
@@ -2083,71 +2113,58 @@ class PhotoWindow(QMainWindow):
                 return
             self.status.show_error("uso: :sort date | camera | location")
             return
-        if command == "tag" or command.startswith("tag "):
-            self._handle_tag_command(command[3:].strip())
+        if command == "filter" or command.startswith("filter "):
+            self._handle_filter_command(command[6:].strip())
             return
         self.status.show_error(
             f"comando desconocido: {command} · :help para ver los comandos"
         )
 
-    def _handle_tag_command(self, argument: str) -> None:
-        """``:tag <nombre>`` filtra la rejilla por etiqueta (ADR 0006).
+    def _handle_filter_command(self, argument: str) -> None:
+        """Parsea, valida y lanza la recarga; ante error no cambia el filtro.
 
-        Sin argumento —o repitiendo la etiqueta ya activa— desactiva el
-        filtro; un nombre fuera del vocabulario del catálogo es un error y
-        no crea etiquetas. Taxonomía plana: no hay subárboles que expandir.
+        El parser es puramente sintáctico (Fase A): la validación de todas
+        las etiquetas contra el vocabulario del catálogo es competencia de
+        la UI (D3) y ocurre antes de tocar el estado ni de abrir el token de
+        actividad. Un error deja el filtro vigente y su fijado intactos.
         """
-        if not argument:
-            if self._tag_filter is None:
-                self.status.show_error("uso: :tag <nombre>")
-                return
-            self._deactivate_tag_filter()
+        try:
+            expr = parse_filter(argument)
+        except FilterSyntaxError as exc:
+            self.status.show_error(str(exc))
             return
-        if self._tag_filter is not None:
-            try:
-                repeat = normalize_tag_name(argument) == self._tag_filter
-            except TagError:
-                repeat = False
-            if repeat:
-                self._deactivate_tag_filter()
-                return
-        if self.tag_catalog:
-            tag = find_tag_in_catalog(argument, self.tag_catalog)
-            if tag is None:
-                self.status.show_error(f"etiqueta desconocida: {argument}")
-                return
-            name = normalize_tag_name(tag.name)
-        else:
-            # Sin vocabulario (demo y pruebas): cualquier nombre normalizado.
-            try:
-                name = normalize_tag_name(argument)
-            except TagError as exc:
-                self.status.show_error(str(exc))
-                return
-        self._set_tag_filter(name)
+        if expr is None:
+            self._filter_pending_input = ""
+            self._reload_filter(None)
+            return
+        try:
+            self._validate_filter_tags(expr)
+        except TagError as exc:
+            self.status.show_error(str(exc))
+            return
+        self._filter_pending_input = argument.strip()
+        self._reload_filter(expr)
 
-    def _deactivate_tag_filter(self) -> None:
-        self._set_tag_filter(None)
-        self.status.show_message("filtro de etiqueta desactivado", 2000)
+    def _validate_filter_tags(self, expr: FilterExpr) -> None:
+        """Valida todos los ``TagTerm`` del AST sin crear etiquetas (D3)."""
+        for term in _tag_terms(expr):
+            if self.tag_catalog:
+                conocida = any(
+                    normalize_filter_term(tag.name) == term.name
+                    for tag in self.tag_catalog
+                )
+                if not conocida:
+                    raise TagError(f"etiqueta desconocida: {term.name}")
+            else:
+                # Sin vocabulario (demo y pruebas): normalizar sin crear.
+                normalize_filter_term(term.name)
 
-    def _set_tag_filter(self, name: str | None) -> None:
-        """Aplica o retira el filtro de etiqueta y fija el indicador.
+    def _reload_filter(self, expr: FilterExpr | None) -> None:
+        """Sin catálogo (demo y tests) no hay consulta que relanzar."""
+        self.status.show_error("el filtro requiere catálogo")
 
-        El filtro activo permanece en la barra de estado («etiqueta:
-        nombre») mientras dure: los mensajes temporales lo tapan y al
-        expirar vuelve a verse.
-        """
-        self._tag_filter = name
-        self._note_filter_change()
-        # Un intento previo fallido (p. ej. «uso: :tag <nombre>») deja de
-        # ser relevante: el filtro aplicado o retirado es la respuesta.
-        self.status.clear_error()
-        self.status.set_pinned(f"etiqueta: {name}" if name else "")
-        # Bugfix A.3: al retirar/cambiar ``fav`` la rejilla debe pasar al
-        # orden canónico; con ``fav`` activo la vista ya coincide.
-        if name != FAVORITE_TAG:
-            self._restore_canonical_order()
-        self._apply_filter(self._filter_text)
+    def _cancel_filter(self) -> None:
+        """Cancela la consulta en curso; sin worker no hay nada que hacer."""
 
     def _sort_grid(self, key: str) -> None:
         # Repetir la misma clave no repuebla: la rejilla ya está en ese
@@ -2370,6 +2387,10 @@ class PhotoWindow(QMainWindow):
         if self._help_overlay is not None and self._help_overlay.isVisible():
             self._toggle_help()
             return
+        if self._filter_pending:
+            self._cancel_filter()
+            self._focus_current_view()
+            return
         if self.status.error_text:
             self.status.clear_error()
             return
@@ -2491,7 +2512,7 @@ class PhotoWindow(QMainWindow):
         if self._viewer_visible and current is not None and current.key == photo.key:
             self.viewer.canvas.set_favorite(photo.favorite)
             self._sync_tag_regions(photo)
-        if self._filter_text or self._tag_filter:
+        if self._filter_text or self._filter_expr is not None:
             self._apply_filter(self._filter_text)
         else:
             self.grid.viewport().update()
@@ -2553,6 +2574,11 @@ class PhotoWindow(QMainWindow):
             self._apply_photo_update(final)
         message = "favorito" if final.favorite else "sin favorito"
         self.status.show_message(message, 2000)
+        # P12: la biblioteca en memoria es solo el resultado de la consulta
+        # SQL, así que bajo un filtro activo la foto debe entrar o salir al
+        # instante. Con cambio solo en memoria (demo/tests) no hay recarga.
+        if self._filter_expr is not None:
+            self._reload_filter(self._filter_expr)
 
     def shutdown_background_work(self) -> None:
         """Detiene el trabajo en fondo de la ventana (T2.6, cierre limpio).

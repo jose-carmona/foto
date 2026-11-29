@@ -18,6 +18,7 @@ import pytest
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
+from foto.core.filter_query import parse_filter
 from foto.core.library import LibraryLoadCancelled, load_from_catalog
 from foto.storage.catalog import CATALOG_FILE_NAME, Catalog
 from foto.storage.config import AppConfig, Location
@@ -62,6 +63,27 @@ def _bombear(qapp, condicion, intentos: int = 4000) -> bool:
 
 def _config(root: Path) -> AppConfig:
     return AppConfig(config_path=root / "config.toml", library_path=root, version=2)
+
+
+def _start_with_fav(window, photos, **opciones) -> None:
+    """Fija el filtro de arranque `#fav` con el conjunto de claves del SQL."""
+    window.set_photos(
+        photos,
+        filter_expr=parse_filter("#fav"),
+        filter_keys=frozenset(photo.key for photo in photos),
+        filter_input="#fav",
+        **opciones,
+    )
+
+
+def _clear_filter(window) -> None:
+    """Quita el filtro sin worker: equivale a `:filter off` en la ventana base."""
+    window._filter_expr = None
+    window._filter_input = ""
+    window._filter_keys = None
+    window._canonical_order_dirty = True
+    window._restore_canonical_order()
+    window._apply_filter(window._filter_text)
 
 
 def _hashes(cantidad: int) -> list[str]:
@@ -343,10 +365,10 @@ def test_removing_fav_filter_restores_canonical_order(qapp, tmp_path):
         assert _claves_en_rejilla(window)[: len(favoritas)] == favoritas
         assert window._canonical_order_dirty is True
 
-        window._handle_tag_command("")
+        _clear_filter(window)
         qapp.processEvents()
         esperado = [p.key for p in sorted_photos(list(window.photos.values()), "date")]
-        assert window._tag_filter is None
+        assert window._filter_expr is None
         assert window._visible_keys_cache == esperado
         assert _claves_en_rejilla(window) == esperado
         assert window._canonical_order_dirty is False
@@ -373,7 +395,7 @@ def test_sort_date_alone_restores_canonical_order(qapp, tmp_path):
         qapp.processEvents()
         assert _claves_en_rejilla(window) == esperado
         assert window._canonical_order_dirty is False
-        window._handle_tag_command("")
+        _clear_filter(window)
         qapp.processEvents()
         assert window._visible_keys_cache == esperado
     finally:
@@ -393,7 +415,7 @@ def test_filter_removed_mid_phase_two_ends_canonical(
     try:
         window.show()
         assert _bombear(qapp, lambda: window._has_more and window._populate_active)
-        window._handle_tag_command("")
+        _clear_filter(window)
         compuerta.set()
         assert _bombear(
             qapp, lambda: len(window.photos) == 5 and not window._populate_active
@@ -434,7 +456,7 @@ def test_append_photos_keeps_selection_filter_and_scroll(qapp, monkeypatch):
     window = _ventana_vacia(qapp)
     try:
         favoritas = _favoritas(4)
-        window.set_photos(favoritas, tag_filter=FAVORITE_TAG)
+        _start_with_fav(window, favoritas)
         seleccion = window.grid.currentItem().data(PHOTO_ROLE)
         scroll = window.grid.verticalScrollBar().value()
         clears = _contar_clear(monkeypatch)
@@ -451,14 +473,14 @@ def test_append_photos_keeps_selection_filter_and_scroll(qapp, monkeypatch):
         assert len(window._grid_items) == 10
         assert len(set(window._grid_items)) == 10
         assert window.grid.currentItem().data(PHOTO_ROLE) == seleccion
-        assert window._tag_filter == FAVORITE_TAG
+        assert window._filter_expr == parse_filter("#fav")
         assert window._filter_text == ""
         assert window.grid.verticalScrollBar().value() == scroll
         assert set(window._visible_keys_cache) == {foto.key for foto in favoritas}
 
-        window._handle_tag_command("")
+        _clear_filter(window)
         qapp.processEvents()
-        assert window._tag_filter is None
+        assert window._filter_expr is None
         assert window._visible_count() == 10
         claves = window._visible_keys_cache
         window._dispatch("last")
@@ -475,7 +497,7 @@ def test_append_photos_extends_search_index_without_rescan(qapp, monkeypatch):
     """``/`` encuentra una foto añadida sin reconstruir el índice completo."""
     window = _ventana_vacia(qapp)
     try:
-        window.set_photos(_favoritas(2), tag_filter=FAVORITE_TAG)
+        _start_with_fav(window, _favoritas(2))
         real = window_module.build_search_index
         consultados: list[int] = []
 
@@ -491,7 +513,7 @@ def test_append_photos_extends_search_index_without_rescan(qapp, monkeypatch):
         assert añadida.key in window._search_index
 
         # Quitar ``fav`` para que la foto nueva pueda hacerse visible.
-        window._handle_tag_command("")
+        _clear_filter(window)
         window.status.search_changed.emit("no-favorita-unica")
         qapp.processEvents()
         assert window._visible_keys_cache == [añadida.key]
@@ -503,9 +525,7 @@ def test_set_photos_shows_total_count_before_full_library(qapp):
     """«4 de 29567» con solo 4 fotos en memoria (barra sin agrupar)."""
     window = _ventana_vacia(qapp)
     try:
-        window.set_photos(
-            _favoritas(4), tag_filter=FAVORITE_TAG, total_count=29_567
-        )
+        _start_with_fav(window, _favoritas(4), total_count=29_567)
         assert "4 de 29567" in window.status._idle_right
         assert len(window._grid_items) == 4
     finally:
@@ -516,7 +536,7 @@ def test_set_photos_shows_total_count_before_full_library(qapp):
 # MainWindow (S3/S6): estado intermedio y biblioteca complete al final
 # ----------------------------------------------------------------------
 def test_two_phase_startup_loads_favorites_only_first(qapp, tmp_path, monkeypatch):
-    """3 fotos, 1 favorita: 1 ítem cargando → 3 ítems con «etiqueta: fav»."""
+    """3 fotos, 1 favorita: 1 ítem cargando → 3 ítems con «filtro: #fav»."""
     root = tmp_path / "biblioteca"
     hashes = _hashes(3)
     metadata = _seed(root, hashes, favorites=(0,))
@@ -531,7 +551,7 @@ def test_two_phase_startup_loads_favorites_only_first(qapp, tmp_path, monkeypatc
         favorita = next(iter(window.photos.values()))
         assert window._total_count == 3
         assert len(window._grid_items) == 1
-        assert window._tag_filter == "fav"
+        assert window._filter_expr == parse_filter("#fav")
         assert "1 de 3" in window.status._idle_right
         assert "cargando el resto" in window.status._pinned
         assert window._library_loading is True
@@ -544,8 +564,8 @@ def test_two_phase_startup_loads_favorites_only_first(qapp, tmp_path, monkeypatc
             and not window._populate_active,
         ), "no llegó la fase 2"
         assert window._has_more is False
-        assert window._tag_filter == "fav"
-        assert window.status._pinned == "etiqueta: fav"
+        assert window._filter_expr == parse_filter("#fav")
+        assert window.status._pinned == "filtro: #fav"
         assert window._visible_keys_cache == [favorita.key]
         assert "1 de 3" in window.status._idle_right
         assert window._library_loading is False
@@ -567,7 +587,7 @@ def test_no_favorites_skips_second_phase(qapp, tmp_path):
             qapp, lambda: len(window.photos) == 3 and not window._populate_active
         )
         assert window._has_more is False
-        assert window._tag_filter is None
+        assert window._filter_expr is None
         assert window.status._pinned == ""
         assert len(window._grid_items) == 3
         assert window._visible_count() == 3
@@ -616,8 +636,8 @@ def test_second_phase_keeps_selection_filter_and_scroll(
         window.close()
 
 
-def test_remove_tag_filter_after_phase_two_reveals_everything(qapp, tmp_path):
-    """``:tag`` sin nombre revela todo; ``0``/``$`` y ``/`` siguen activos."""
+def test_filter_off_after_phase_two_reveals_everything(qapp, tmp_path):
+    """Quitar el filtro revela todo; ``0``/``$`` y ``/`` siguen activos."""
     root = tmp_path / "biblioteca"
     hashes = _hashes(5)
     metadata = _seed(root, hashes, favorites=(0,))
@@ -628,9 +648,9 @@ def test_remove_tag_filter_after_phase_two_reveals_everything(qapp, tmp_path):
         assert _bombear(
             qapp, lambda: len(window.photos) == 5 and not window._populate_active
         )
-        window._handle_tag_command("")
+        _clear_filter(window)
         qapp.processEvents()
-        assert window._tag_filter is None
+        assert window._filter_expr is None
         assert window._visible_count() == 5
         assert "5 de 5" in window.status._idle_right
 

@@ -80,8 +80,8 @@ arquitectura y roadmap. Para cualquier cambio de interfaz, lee también
 - El visor **escribe** las etiquetas y los favoritos en el catálogo con una
   conexión RW dedicada (`storage/tags.py`, `connect_read_write`, ADR 0006):
   no toma `index.lock` (WAL + `busy_timeout`), `f` conmuta la etiqueta de
-  sistema `fav` con escritura inmediata y `:tag <nombre>` filtra por etiqueta
-  (taxonomía plana).
+  sistema `fav` con escritura inmediata y `:filter <expresión>` filtra en SQL
+  por etiqueta, lugar o texto antes de materializar la rejilla (taxonomía plana).
 - La imagen grande del visor se decodifica en segundo plano. Las miniaturas
   visibles de la rejilla se generan en un pool de trabajo, pidiendo al lector
   una decodificación ya escalada, y se guardan en una caché persistente en

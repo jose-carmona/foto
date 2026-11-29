@@ -1,8 +1,8 @@
 """Etiquetas y favoritos en el visor (ADR 0006, paso 2).
 
 Cubre el lado UI del ADR: ``f`` escribe en el catálogo (y revierte si la
-escritura falla), ``:tag <nombre>`` filtra por etiqueta y compone en AND con
-la búsqueda ``/``, el panel muestra la sección «Etiquetas» y las reglas puras
+escritura falla), ``:filter`` filtra en SQL y compone con la búsqueda ``/``,
+el panel muestra la sección «Etiquetas» y las reglas puras
 de ``ui/presentation.py`` cuentan ``confirmed`` + ``suggested`` —jamás
 ``rejected``— con taxonomía plana.
 """
@@ -11,14 +11,18 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import threading
+import time
+from dataclasses import replace
 
 import pytest
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QKeyEvent, QPixmap
 from PySide6.QtWidgets import QApplication
 
+from foto.core.filter_query import And, FilterSyntaxError, Or, parse_filter
 from foto.storage.catalog import Catalog
-from foto.storage.config import Location
+from foto.storage.config import AppConfig, Location
 from foto.storage.tags import (
     assign_tag,
     connect_read_write,
@@ -26,7 +30,8 @@ from foto.storage.tags import (
     normalize_tag_name,
     toggle_favorite,
 )
-from foto.ui.app import load_tags
+from foto.ui import app as app_module
+from foto.ui.app import MainWindow, load_tags
 from foto.ui.canvas import PhotoCanvas
 from foto.ui.chips import PANEL_CHIP_H, TagChipFlow
 from foto.ui.grid import FAVORITE_ROLE
@@ -35,6 +40,7 @@ from foto.ui.presentation import (
     find_tag_in_catalog,
     photo_matches_tag_name,
     photo_search_text,
+    sorted_photos,
     tag_chips,
     with_favorite_tag,
 )
@@ -159,6 +165,34 @@ def _window(qapp, root) -> PhotoWindow:
         tag_connection=connect_read_write(root / ".foto" / "catalog.sqlite"),
         tag_catalog=load_tags(root),
     )
+
+
+def _bombear(qapp, condicion, intentos: int = 4000) -> bool:
+    """Procesa eventos hasta que la condición se cumple (sin esperas fijas)."""
+    for _ in range(intentos):
+        qapp.processEvents()
+        if condicion():
+            return True
+        time.sleep(0.001)
+    return condicion()
+
+
+def _main_window(qapp, root) -> MainWindow:
+    """Ventana de la app real con el catálogo sembrado y ya cargada."""
+    config = AppConfig(config_path=root / "config.toml", library_path=root, version=2)
+    window = MainWindow(root, config, root / ".foto")
+    window.show()
+    assert _bombear(qapp, lambda: window.photos and not window._populate_active)
+    return window
+
+
+def _filter(qapp, window: MainWindow, argument: str) -> None:
+    """Ejecuta `:filter` por la vía real y espera a que termine la consulta."""
+    inicio = window._filter_generation
+    window._run_command(f"filter {argument}")
+    if window._filter_generation == inicio:
+        return  # rechazada en validación: no llegó a lanzarse la consulta
+    assert _bombear(qapp, lambda: not window._filter_pending), "la consulta no terminó"
 
 
 def _select(window: PhotoWindow, index: int) -> None:
@@ -479,112 +513,197 @@ def test_favorite_toggle_without_connection_stays_in_memory(qapp, library):
 
 
 # ----------------------------------------------------------------------
-# `:tag <nombre>`: filtro por etiqueta
+# `:filter`: consulta en SQL, validación y sustitución sin apilamiento
 # ----------------------------------------------------------------------
-def test_tag_command_filters_by_tag(qapp, library):
+def test_filter_command_filters_by_tag(qapp, library):
+    window = _main_window(qapp, library)
+    try:
+        _filter(qapp, window, "#playa")
+
+        clave = _photo_by_name(window, "a.jpg").key
+        assert list(window.photos) == [clave]
+        assert window._visible_keys_cache == [clave]
+        assert "playa" in window._search_index[clave]
+        assert window.status._pinned == "filtro: #playa"
+        assert window.status.message_label.text() == "filtro: #playa"
+    finally:
+        window.close()
+
+
+def test_filter_command_counts_suggested_and_ignores_rejected(qapp, library):
+    window = _main_window(qapp, library)
+    try:
+        _filter(qapp, window, "#montaña")
+        assert [photo.name for photo in window.photos.values()] == ["a.jpg"]
+
+        _filter(qapp, window, "#ciudad")
+        assert window.photos == {}
+        assert window._visible_keys_cache == []
+    finally:
+        window.close()
+
+
+def test_filter_command_normalizes_case_and_substitutes(qapp, library):
+    window = _main_window(qapp, library)
+    try:
+        _filter(qapp, window, "#PLAYA")
+        assert window._filter_expr == parse_filter("#playa")
+
+        # Un nuevo filtro sustituye al anterior: no se apila ni se alterna.
+        _filter(qapp, window, "#fav")
+        assert window._filter_expr == parse_filter("#fav")
+        assert window._filter_input == "#fav"
+
+        _filter(qapp, window, "")
+        assert window._filter_expr is None
+        assert window._filter_input == ""
+        assert window.status._pinned == ""
+        assert len(window.photos) == 2
+    finally:
+        window.close()
+
+
+def test_filter_command_without_argument_restores_everything(qapp, library):
+    window = _main_window(qapp, library)
+    try:
+        window._run_command("filter")
+        assert _bombear(qapp, lambda: not window._filter_pending)
+        assert window._filter_expr is None
+        assert window.status.error_text is None
+        assert len(window.photos) == 2
+        assert len(window._visible_keys_cache) == 2
+    finally:
+        window.close()
+
+
+def test_filter_command_rejects_unknown_names_without_changes(qapp, library):
+    window = _main_window(qapp, library)
+    try:
+        anterior = window._filter_expr
+        _filter(qapp, window, "#rio")
+
+        assert window.status.error_text == "etiqueta desconocida: rio"
+        assert window._filter_expr == anterior
+        assert window.status._pinned == "filtro: #fav"
+        assert window._visible_keys_cache == [_photo_by_name(window, "a.jpg").key]
+    finally:
+        window.close()
+
+
+def test_filter_command_rejects_unknown_tag_in_compound_expression(qapp, library):
+    window = _main_window(qapp, library)
+    try:
+        vocabulario = [tag.name for tag in window.tag_catalog]
+        _filter(qapp, window, "#playa, #rio")
+
+        assert window.status.error_text == "etiqueta desconocida: rio"
+        assert window._filter_expr == parse_filter("#fav")
+        assert [tag.name for tag in window.tag_catalog] == vocabulario
+        assert window._visible_keys_cache == [_photo_by_name(window, "a.jpg").key]
+    finally:
+        window.close()
+
+
+def test_filter_command_reports_syntax_error_verbatim(qapp, library):
+    window = _main_window(qapp, library)
+    try:
+        with pytest.raises(FilterSyntaxError) as captured:
+            parse_filter("#")
+        anterior = window._filter_expr
+
+        window._run_command("filter #")
+
+        assert window.status.error_text == str(captured.value)
+        assert window._filter_expr == anterior
+        assert window._visible_keys_cache == [_photo_by_name(window, "a.jpg").key]
+    finally:
+        window.close()
+
+
+def test_filter_command_respects_precedence(qapp, library):
+    window = _main_window(qapp, library)
+    try:
+        _filter(qapp, window, "#playa, #ciudad #fav")
+
+        expr = window._filter_expr
+        assert isinstance(expr, Or)
+        assert isinstance(expr.right, And)
+        assert [photo.name for photo in window.photos.values()] == ["a.jpg"]
+    finally:
+        window.close()
+
+
+def test_retired_tag_command_is_unknown(qapp, library):
     window = _window(qapp, library)
 
     window._run_command("tag playa")
 
-    assert len(window._visible_keys_cache) == 1
-    assert window._visible_keys_cache[0] == _photo_by_name(window, "a.jpg").key
-    assert window.status._pinned == "etiqueta: playa"
-    assert window.status.message_label.text() == "etiqueta: playa"
+    assert "comando desconocido: tag playa" in window.status.message_label.text()
+    assert window._filter_expr is None
+    assert not window._filter_pending
 
 
-def test_tag_command_counts_suggested_and_ignores_rejected(qapp, library):
+def test_filter_composes_with_search_in_and(qapp, library):
+    window = _main_window(qapp, library)
+    try:
+        _filter(qapp, window, "#playa")
+
+        window._commit_search("b")
+        assert window._visible_keys_cache == []
+
+        window._commit_search("a")
+        assert window._visible_keys_cache == [_photo_by_name(window, "a.jpg").key]
+    finally:
+        window.close()
+
+
+def test_set_photos_clears_the_filter(qapp, library):
     window = _window(qapp, library)
-
-    window._run_command("tag montaña")
-    assert window._visible_keys_cache == [_photo_by_name(window, "a.jpg").key]
-
-    window._run_command("tag ciudad")
-    assert window._visible_keys_cache == []
-
-
-def test_tag_command_normalizes_case_and_repeats_to_deactivate(qapp, library):
-    window = _window(qapp, library)
-
-    window._run_command("tag PLAYA")
-    assert window._tag_filter == "playa"
-
-    # Repetir la etiqueta activa la desactiva.
-    window._run_command("tag playa")
-    assert window._tag_filter is None
-    assert window.status._pinned == ""
-    assert len(window._visible_keys_cache) == 2
-
-
-def test_tag_command_without_argument_toggles(qapp, library):
-    window = _window(qapp, library)
-
-    window._run_command("tag")
-    assert window.status.error_text == "uso: :tag <nombre>"
-
-    window._run_command("tag playa")
-    window._run_command("tag")
-    assert window._tag_filter is None
-    assert window.status._pinned == ""
-    assert window.status.error_text is None
-
-
-def test_tag_command_rejects_unknown_names(qapp, library):
-    window = _window(qapp, library)
-
-    window._run_command("tag rio")
-
-    assert window.status.error_text
-    assert "rio" in window.status.message_label.text()
-    assert window._tag_filter is None
-
-
-def test_tag_filter_composes_with_search_in_and(qapp, library):
-    window = _window(qapp, library)
-    window._run_command("tag playa")
-
-    window._commit_search("b")
-    assert window._visible_keys_cache == []
-
-    window._commit_search("a")
-    assert window._visible_keys_cache == [_photo_by_name(window, "a.jpg").key]
-
-
-def test_set_photos_clears_the_tag_filter(qapp, library):
-    window = _window(qapp, library)
-    window._run_command("tag playa")
-    assert window._tag_filter == "playa"
+    a = _photo_by_name(window, "a.jpg")
+    window.set_photos(
+        load_photos(library),
+        filter_expr=parse_filter("#fav"),
+        filter_keys=frozenset({a.key}),
+        filter_input="#fav",
+    )
+    assert window._filter_expr == parse_filter("#fav")
 
     window.set_photos(load_photos(library))
 
-    assert window._tag_filter is None
+    assert window._filter_expr is None
     assert window.status._pinned == ""
     assert len(window._visible_keys_cache) == 2
 
 
-def test_set_photos_can_start_with_a_tag_filter(qapp, library):
-    """El filtro de etiqueta de arranque rige el populate (historia de usuario).
-
-    La app real abre con ``fav``: los ítems nacen ya ocultos o visibles
-    según el filtro vigente al insertarlos (T2.4), no se filtran después
-    de poblar la rejilla completa.
-    """
+def test_set_photos_can_start_with_a_sql_filter(qapp, library):
+    """El resultado SQL rige el populate; no se comprueban etiquetas en la UI."""
     window = _window(qapp, library)
+    a = _photo_by_name(window, "a.jpg")
 
-    window.set_photos(load_photos(library), tag_filter="fav")
+    window.set_photos(
+        load_photos(library),
+        filter_expr=parse_filter("#fav"),
+        filter_keys=frozenset({a.key}),
+        filter_input="#fav",
+    )
 
-    assert window._tag_filter == "fav"
-    assert window.status._pinned == "etiqueta: fav"
-    assert window._visible_keys_cache == [_photo_by_name(window, "a.jpg").key]
-    # La biblioteca completa está en la rejilla: las no favoritas, ocultas.
+    assert window._filter_expr == parse_filter("#fav")
+    assert window.status._pinned == "filtro: #fav"
+    assert window._visible_keys_cache == [a.key]
+    # El arranque en dos fases conserva las dos fotos en memoria; la que no
+    # pasó el filtro queda oculta por su clave, no por nombre de etiqueta.
     assert len(window._grid_items) == 2
 
 
-def test_empty_result_of_tag_filter_explains_itself(qapp, library):
-    window = _window(qapp, library)
+def test_empty_result_of_filter_explains_itself(qapp, library):
+    window = _main_window(qapp, library)
+    try:
+        _filter(qapp, window, "#ciudad")
 
-    window._run_command("tag ciudad")
-
-    assert "Sin coincidencias de etiqueta" in window.empty_label.text()
+        assert "Sin coincidencias con el filtro" in window.empty_label.text()
+        assert ":filter off" in window.empty_label.text()
+    finally:
+        window.close()
 
 
 # ----------------------------------------------------------------------
@@ -681,3 +800,212 @@ def test_canvas_paints_the_favorite_chip(qapp):
         for y in range(16, 56, 2)
     }
     assert CHIP_FAVORITE_COLOR.name() not in colors
+
+
+# ----------------------------------------------------------------------
+# Fase C — recarga en segundo plano, feedback y `/` acotado
+# ----------------------------------------------------------------------
+def test_filter_replaces_the_in_memory_library_with_the_sql_result(qapp, library):
+    window = _main_window(qapp, library)
+    try:
+        b = _photo_by_name(window, "b.jpg")
+
+        _filter(qapp, window, "#fav")
+
+        assert len(window.photos) == 1
+        assert b.key not in window.photos
+        assert b.key not in window._search_index
+        assert b.key not in window._grid_items
+        assert window._total_count == 2  # M = total del catálogo (D8)
+        assert "1 de 2" in window.status._idle_right
+    finally:
+        window.close()
+
+
+def test_pinned_and_indicator_during_and_after_the_query(qapp, library, monkeypatch):
+    window = _main_window(qapp, library)
+    compuerta = threading.Event()
+    real = app_module.load_library_phases
+
+    def pausada(*args, **kwargs):
+        callback = kwargs.get("on_first_phase")
+
+        def on_first(first):
+            if callback is not None:
+                callback(first)
+            compuerta.wait(3.0)
+
+        kwargs["on_first_phase"] = on_first
+        return real(*args, **kwargs)
+
+    try:
+        inicial = window.activity.transition_count
+        monkeypatch.setattr(app_module, "load_library_phases", pausada)
+        window._run_command("filter #playa")
+        assert _bombear(
+            qapp,
+            lambda: window._filter_pending
+            and window.status._pinned == "estableciendo filtro…",
+        ), "no apareció el fijado durante la consulta"
+        assert "filter" in window.activity.active
+        assert window.activity.transition_count == inicial + 1
+
+        compuerta.set()
+        assert _bombear(qapp, lambda: not window._filter_pending)
+        assert window.status._pinned == "filtro: #playa"
+        assert window.activity.active == frozenset()
+        assert window.activity.transition_count == inicial + 2
+        bajadas: list[bool] = []
+        window.activity.busy_changed.connect(bajadas.append)
+        window.status.set_pinned("filtro: #playa")
+        assert bajadas == []
+    finally:
+        compuerta.set()
+        window.close()
+
+
+def test_filter_failure_reports_and_releases_the_indicator(qapp, library, monkeypatch):
+    window = _main_window(qapp, library)
+
+    def falla(*args, **kwargs):
+        raise RuntimeError("consulta rota")
+
+    try:
+        inicial = window.activity.transition_count
+        monkeypatch.setattr(app_module, "load_library_phases", falla)
+        _filter(qapp, window, "#playa")
+
+        assert window.status.error_text == "consulta rota"
+        assert window.status._pinned == "filtro: #fav"
+        assert window.activity.active == frozenset()
+        assert window.activity.transition_count == inicial + 2
+        assert window._filter_expr == parse_filter("#fav")
+        assert [photo.name for photo in window.photos.values()] == ["a.jpg", "b.jpg"]
+    finally:
+        window.close()
+
+
+def test_escape_cancels_the_query_without_partial_results(qapp, library, monkeypatch):
+    window = _main_window(qapp, library)
+    compuerta = threading.Event()
+    real = app_module.load_library_phases
+
+    def pausada(*args, **kwargs):
+        callback = kwargs.get("on_first_phase")
+
+        def on_first(first):
+            if callback is not None:
+                callback(first)
+            compuerta.wait(3.0)
+
+        kwargs["on_first_phase"] = on_first
+        return real(*args, **kwargs)
+
+    try:
+        monkeypatch.setattr(app_module, "load_library_phases", pausada)
+        window._run_command("filter #playa")
+        assert _bombear(qapp, lambda: window._filter_pending)
+
+        window.keyPressEvent(
+            QKeyEvent(QEvent.Type.KeyPress, Qt.Key_Escape, Qt.KeyboardModifier.NoModifier)
+        )
+        assert window._filter_pending is False
+        assert window.status._pinned == "filtro: #fav"
+        assert "filter" not in window.activity.active
+        assert window._filter_expr == parse_filter("#fav")
+
+        compuerta.set()
+        qapp.processEvents()
+        assert window._filter_expr == parse_filter("#fav")  # señal tardía ignorada
+        assert [photo.name for photo in window.photos.values()] == ["a.jpg", "b.jpg"]
+    finally:
+        compuerta.set()
+        window.close()
+
+
+def test_search_is_bounded_by_the_filter_and_escape_keeps_it(qapp, library):
+    window = _main_window(qapp, library)
+    try:
+        a = _photo_by_name(window, "a.jpg")
+        b = _photo_by_name(window, "b.jpg")
+        # La foto de fuera del filtro lleva el mismo nombre que la favorita.
+        b_renombrada = replace(b, name="a.jpg")
+        window.photos[b.key] = b_renombrada
+        window._search_index[b.key] = photo_search_text(b_renombrada)
+
+        window._commit_search("a.jpg")
+        assert window._visible_keys_cache == [a.key]  # nunca b, aunque coincida
+
+        window._commit_search("b.jpg")
+        assert window._visible_keys_cache == []  # el segundo `/` sustituye al primero
+
+        window._commit_search("a.jpg")
+        window.keyPressEvent(
+            QKeyEvent(QEvent.Type.KeyPress, Qt.Key_Escape, Qt.KeyboardModifier.NoModifier)
+        )
+        assert window.search_text == ""
+        assert window._filter_expr == parse_filter("#fav")
+        assert window._visible_keys_cache == [a.key]
+    finally:
+        window.close()
+
+
+def test_off_is_session_only_and_restores_canonical_order(qapp, library):
+    window = _main_window(qapp, library)
+    try:
+        _filter(qapp, window, "off")
+
+        assert window._filter_expr is None
+        assert len(window.photos) == 2
+        assert "2 de 2" in window.status._idle_right
+        assert window._visible_keys_cache == [
+            photo.key for photo in sorted_photos(list(window.photos.values()), "date")
+        ]
+    finally:
+        window.close()
+
+    # Un arranque nuevo vuelve a aplicar `#fav`: nada se persistió.
+    otro = _main_window(qapp, library)
+    try:
+        assert otro._filter_expr == parse_filter("#fav")
+        assert [photo.name for photo in otro.photos.values() if photo.favorite] == [
+            "a.jpg"
+        ]
+        assert len(otro._filter_keys) == 1
+        assert list(otro._filter_keys) == [otro._visible_keys_cache[0]]
+    finally:
+        otro.close()
+
+
+def test_unfavorite_under_the_filter_reloads_immediately(qapp, library):
+    window = _main_window(qapp, library)
+    try:
+        a = _photo_by_name(window, "a.jpg")
+        window._select_key(a.key)
+        generacion = window._filter_generation
+
+        window._toggle_favorite()
+
+        assert window._filter_generation == generacion + 1
+        assert _bombear(qapp, lambda: not window._filter_pending)
+        assert a.key not in window.photos
+        assert a.key not in window._visible_keys_cache
+    finally:
+        window.close()
+
+
+def test_favorite_outside_the_filter_does_not_reload(qapp, library):
+    window = _main_window(qapp, library)
+    try:
+        _filter(qapp, window, "off")
+        b = _photo_by_name(window, "b.jpg")
+        window._select_key(b.key)
+        generacion = window._filter_generation
+
+        window._toggle_favorite()
+
+        assert window._filter_generation == generacion
+        assert b.key in window.photos
+        assert window._current_photo().favorite is True
+    finally:
+        window.close()

@@ -330,9 +330,30 @@ Vocabulario mínimo:
 | --- | --- |
 | `:q`, `:quit` | Salir de la aplicación |
 | `:sort date`, `:sort camera`, `:sort location` | Cambiar el orden de la rejilla (por defecto, fecha) |
-| `:tag` | Filtrar por etiqueta (`:tag <nombre>`; sin argumento o repetido, quita el filtro). La aplicación abre con el filtro de favoritos ya aplicado (`fav`) cuando la biblioteca tiene favoritas: la rejilla arranca solo con ellas y la carga es más ligera |
+| `:filter`, `:filter off` | Filtrar fotos con una expresión o quitar el filtro. Sin argumento hace lo mismo que `off`. La aplicación abre con `#fav` cuando hay favoritas: la rejilla arranca solo con ellas y la carga sigue siendo ligera |
 | `:locations` | Estado de las ubicaciones de la fototeca (nombre, tier, ruta, estado y nº de fotos; ver «Panel de ubicaciones») |
 | `:help` | Abrir la ayuda |
+
+#### Lenguaje de consulta
+
+La gramática se documenta aquí, fuera de la tabla de comandos: `_command_names`
+separa las celdas por `,` y `/` y no entiende expresiones con términos.
+
+- `#etiqueta` (o `#"nombre con espacios"`) filtra por etiqueta del vocabulario;
+  el filtro nunca crea etiquetas.
+- `%lugar` filtra por el lugar resuelto del catálogo, sin red.
+- `/texto/` filtra por nombre, ruta, cámara, fecha, lugar y etiquetas, con los
+  acentos plegados.
+- Un espacio es AND, una coma es OR, los paréntesis mandan y AND enlaza más
+  fuerte que OR: `#david, #eva #fav` es David o Eva entre favoritas.
+- `:filter off` (o `:filter` sin argumento) recarga todas las fotos y el orden
+  canónico. Es solo de sesión: el siguiente arranque vuelve a aplicar `#fav`.
+- `Esc` cancela la consulta en curso sin resultados parciales y retira solo la
+  búsqueda incremental `/`; `:filter off` es el único modo de quitar el filtro.
+
+Durante la consulta la barra fija «estableciendo filtro…» y el indicador de
+actividad enciende con el token `filter`; al terminar, el fijado pasa a
+`filtro: <expresión>` y el indicador se apaga.
 
 No existe `:rescan`: según ADR 0003 (enmendado), la reindexación y la
 sincronización de la config con el catálogo se ejecutan desde shell, servicio
@@ -788,5 +809,5 @@ Una pantalla o funcionalidad de UI no se considera terminada hasta que:
   memoria de miniaturas y la navegación ya están acotadas.
 - Definir la sintaxis general de etiquetado (asignar etiquetas desde el visor,
   sugerencias del clasificador ML) y un explorador de etiquetas; hoy el visor
-  solo filtra con `:tag <nombre>` y conmuta `fav` con `f` (ADR 0006).
+  solo filtra con `:filter #<nombre>` y conmuta `fav` con `f` (ADR 0006).
 - Podar las miniaturas huérfanas y medir el coste de la caché persistente en disco.

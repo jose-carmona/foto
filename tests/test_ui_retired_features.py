@@ -31,6 +31,12 @@ def test_fullscreen_shortcut_has_no_trace():
         assert "f11" not in _text(source), source
 
 
+def test_tag_command_has_no_trace():
+    for source in _DOCUMENTED_SOURCES:
+        assert ":tag" not in _text(source), source
+    assert ":filter" in _text(Path("src/foto/resources/ayuda.md"))
+
+
 def test_filmstrip_has_no_trace():
     for source in _DOCUMENTED_SOURCES:
         text = _text(source)

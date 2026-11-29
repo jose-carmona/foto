@@ -46,7 +46,7 @@ def with_favorite_tag(photo: Photo, favorite: bool) -> Photo:
 
 
 def photo_matches_tag_name(photo: Photo, name: str) -> bool:
-    """Coincidencia del filtro ``:tag`` sobre nombres normalizados.
+    """Coincidencia por nombre de etiqueta sobre nombres normalizados.
 
     Normaliza el nombre tecleado (idempotente: el filtro ya guardado
     también viene normalizado). Solo cuentan los estados visibles

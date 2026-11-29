@@ -7,6 +7,7 @@ import logging
 import os
 import sqlite3
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -392,12 +393,14 @@ def load_library_phases(
     *,
     should_continue: Callable[[], bool] | None = None,
     on_first_phase: Callable[[LibraryFirstPhase], None] | None = None,
+    filter_expr: FilterExpr | None = None,
+    single_phase: bool = False,
 ) -> LibraryLoadPhases:
     """Carga la biblioteca en dos fases sobre una única conexión solo-lectura.
 
     Convención del contrato de señales del worker (A.3): este función abre el
     catálogo una sola vez, lee primero etiquetas y ubicaciones —que hacen
-    falta para el banner y para resolver ``:tag`` antes del primer lote— y
+    falta para el banner y para resolver el filtro inicial antes del primer lote— y
     calcula el total de fotos presentes. Después materializa la fase 1 (solo
     favoritas cuando las hay, completa cuando no) y llama a
     ``on_first_phase`` **antes** de empezar la fase 2; el worker aprovecha
@@ -412,6 +415,11 @@ def load_library_phases(
     ``tag_kind='system'``, pero la decisión sigue siendo la misma; el
     ``total``, la única apertura de BD, el cierre en ``finally`` y la guardia
     ``should_continue`` no cambian.
+
+    ``filter_expr`` (Fase C) convierte la sesión en una sola fase: materializa
+    solo el resultado de la consulta SQL con ``tag_kind=None``, sin fase 2, y
+    entrega el total sin filtrar. El camino de arranque sin el parámetro sigue
+    byte a byte como antes (ADR 0011).
 
     ``should_continue`` se reenvía a ambas materializaciones y se comprueba
     también entre fases: al cortar se lanza ``LibraryLoadCancelled`` y no se
@@ -437,6 +445,33 @@ def load_library_phases(
         tags = _tags_from(catalog)
         locations = _locations_from(catalog)
         total = catalog.count_present_photos()
+
+        # Fase C: una consulta de filtro es una sola fase. La conexión sigue
+        # siendo única y el ``total`` es el del catálogo sin filtrar (D8), para
+        # que «N de M» conserve el contexto de la biblioteca. No se calcula
+        # ``favorite_filter`` ni la fase 2: el resultado de la consulta es la
+        # biblioteca completa de la sesión.
+        if filter_expr is not None or single_phase:
+            if should_continue is not None and not should_continue():
+                raise LibraryLoadCancelled
+            photos = _library_snapshot(
+                catalog, should_continue, filter_expr=filter_expr, tag_kind=None
+            )[0]
+            if should_continue is not None and not should_continue():
+                raise LibraryLoadCancelled
+            first = LibraryFirstPhase(
+                photos=photos,
+                tags=tags,
+                locations=locations,
+                total=total,
+                has_more=False,
+                prepared=prepare_photos(photos),
+            )
+            if on_first_phase is not None:
+                on_first_phase(first)
+            return LibraryLoadPhases(
+                first=first, remaining=[], remaining_prepared=None
+            )
 
         # La comprobación barata (etiqueta en el vocabulario + asignaciones
         # vigentes) se conserva; cuando hay favoritas la fase 1 se expresa
@@ -569,6 +604,10 @@ class LibraryLoadWorker(QObject):
     ``library_complete`` llega una sola vez al terminar, con las fotos
     restantes y su preparación (``([], None)`` si no hay fase 2 o si se
     canceló). Es esta última señal —y no ``loaded``— la que detiene el hilo.
+
+    Fase C: con ``filter_expr`` el mismo worker y las mismas señales se usan
+    en modo de una sola fase. No hay segundo pipeline de carga, ni hilo,
+    ni conexión adicional: el resultado de la consulta ya es la biblioteca.
     """
 
     #: ``(fotos, etiquetas, ubicaciones, total, has_more, prepared)``: fase 1,
@@ -580,10 +619,19 @@ class LibraryLoadWorker(QObject):
     #: Mensaje de error fatal de arranque (mismo guard que antes del show).
     failed = Signal(str)
 
-    def __init__(self, library_path: Path, metadata_dir: Path) -> None:
+    def __init__(
+        self,
+        library_path: Path,
+        metadata_dir: Path,
+        *,
+        filter_expr: FilterExpr | None = None,
+        filter_mode: bool = False,
+    ) -> None:
         super().__init__()
         self._library_path = library_path
         self._metadata_dir = metadata_dir
+        self._filter_expr = filter_expr
+        self._filter_mode = filter_mode
         self._cancelled = False
 
     def cancel(self) -> None:
@@ -608,11 +656,15 @@ class LibraryLoadWorker(QObject):
         emitted = False
         try:
             try:
+                opciones: dict[str, object] = {
+                    "should_continue": lambda: not self._cancelled,
+                    "on_first_phase": self._emit_first,
+                }
+                if self._filter_mode:
+                    opciones["filter_expr"] = self._filter_expr
+                    opciones["single_phase"] = True
                 phases = load_library_phases(
-                    self._library_path,
-                    self._metadata_dir,
-                    should_continue=lambda: not self._cancelled,
-                    on_first_phase=self._emit_first,
+                    self._library_path, self._metadata_dir, **opciones
                 )
             except LibraryLoadCancelled:
                 return
@@ -655,18 +707,24 @@ class MainWindow(PhotoWindow):
     ) -> None:
         self.library_path = library_path
         self.config = config
-        resolved_dir = _metadata_dir_for(library_path, metadata_dir)
-        self._catalog_path = resolved_dir / CATALOG_FILE_NAME
-        # Fase C: único registrador de ocupación de la app. Tokens reservados:
-        # ``catalog``, ``populate``, ``thumbnails``, ``viewer`` y ``filter``.
-        # ``filter`` es contrato de la futura recarga por filtro
-        # (``prompts/filtro-lenguaje-consultas.md``, P10 y C.4) y **no se
-        # implementa en esta feature** (C.5): aquí solo se fija su nombre.
+        self._metadata_dir = _metadata_dir_for(library_path, metadata_dir)
+        self._catalog_path = self._metadata_dir / CATALOG_FILE_NAME
+        # Fase C: único registrador de ocupación de la app. El token
+        # ``filter`` ya estaba reservado por la feature del indicador: aquí
+        # se conecta a la recarga, sin crear otro registrador ni señal.
         self.activity = ActivityTracker()
+        # La recarga reutiliza el mismo worker: generación creciente para
+        # descartar señales tardías del worker cancelado.
+        self._filter_generation = 0
+        self._filter_expected_generation = 0
+        app = QApplication.instance()
+        if app is not None:
+            # Una sola conexión global, aunque se encadenen recargas.
+            app.aboutToQuit.connect(self._shutdown_background_work)
 
         service = ThumbnailService(
             QSize(THUMB_W, THUMB_H),
-            cache_dir=thumbs_dir(resolved_dir),
+            cache_dir=thumbs_dir(self._metadata_dir),
         )
         # Arranque progresivo (T2.2, ADR 0011): la ventana nace vacía con su
         # estado de carga y aparece antes de tocar el catálogo; fotos,
@@ -709,16 +767,37 @@ class MainWindow(PhotoWindow):
         self._has_more = False
         self._pending_append: list[Photo] = []
         self.activity.begin("catalog")
-        self._start_library_load(library_path, resolved_dir)
+        self._start_library_load(library_path, self._metadata_dir)
 
-    def _start_library_load(self, library_path: Path, metadata_dir: Path) -> None:
-        """Carga del catálogo en un hilo worker propio (T2.3, ADR 0011)."""
-        self._loader = LibraryLoadWorker(library_path, metadata_dir)
+    def _start_library_load(
+        self,
+        library_path: Path,
+        metadata_dir: Path,
+        *,
+        filter_expr: FilterExpr | None = None,
+        filter_mode: bool = False,
+    ) -> None:
+        """Carga del catálogo en un hilo worker propio (T2.3, ADR 0011).
+
+        Fase C: el mismo worker y las mismas señales sirven al arranque y a
+        la recarga. En modo filtro se conectan los slots de filtro y se pasa
+        la expresión al worker; ``filter off`` también es modo filtro aunque
+        su expresión sea ``None``. En modo arranque el cableado y el contrato
+        de dos fases no cambian.
+        """
+        self._loader = LibraryLoadWorker(
+            library_path, metadata_dir, filter_expr=filter_expr, filter_mode=filter_mode
+        )
         self._loader_thread = QThread(self)
         self._loader.moveToThread(self._loader_thread)
-        self._loader.loaded.connect(self._on_library_loaded)
-        self._loader.library_complete.connect(self._on_library_complete)
-        self._loader.failed.connect(self._on_library_failed)
+        if not filter_mode:
+            self._loader.loaded.connect(self._on_library_loaded)
+            self._loader.library_complete.connect(self._on_library_complete)
+            self._loader.failed.connect(self._on_library_failed)
+        else:
+            self._loader.loaded.connect(self._on_filter_loaded)
+            self._loader.library_complete.connect(self._on_filter_complete)
+            self._loader.failed.connect(self._on_filter_failed)
         # El hilo es corto: termina al entregar el resultado final, en éxito
         # y en fallo (``quit`` es seguro e idempotente). A.3: antes ``loaded``
         # detenía el hilo, lo que mataría al worker al entregar la fase 1 y
@@ -727,16 +806,6 @@ class MainWindow(PhotoWindow):
         self._loader.failed.connect(self._loader_thread.quit)
         self._loader_thread.started.connect(self._loader.load)
         self._loader_thread.finished.connect(self._loader.deleteLater)
-        app = QApplication.instance()
-        if app is not None:
-            # Salida limpia en toda vía de cierre (T2.6): Ctrl+q, ``:q`` y
-            # ⌘Q salen del bucle de eventos sin pasar por el ``closeEvent``
-            # de la ventana, así que el apagado del trabajo en fondo se
-            # cuelga también de ``aboutToQuit``, que Qt emite en toda
-            # salida del ``exec()``. Sin ello, el ``QThread`` moría en plena
-            # carga al destruirse los widgets («Destroyed while thread is
-            # still running»).
-            app.aboutToQuit.connect(self._shutdown_background_work)
         self._loader_thread.start()
 
     def _shutdown_background_work(self) -> None:
@@ -787,7 +856,7 @@ class MainWindow(PhotoWindow):
         el filtro ``fav`` se activa igual que antes, pero sin crear ítems para
         las fotos que faltan. La barra muestra desde aquí «4 de 29567» y el
         aviso «cargando el resto de la biblioteca…», que ``set_photos``
-        sobrescribiría con «etiqueta: fav» si se fijara antes. ``prepared``
+        sobrescribiría con «filtro: #fav» si se fijara antes. ``prepared``
         (Fase B) viaja desde el worker y evita reconstruir el índice y el
         orden en el hilo de UI; con ``None`` se recalcula como siempre.
         """
@@ -811,8 +880,8 @@ class MainWindow(PhotoWindow):
         # con que el vocabulario conozca ``fav``. Sin fase 2 la fase 1 es la
         # biblioteca completa y se mantiene el comportamiento de siempre:
         # no se activa ningún filtro.
-        initial_tag_filter = (
-            FAVORITE_TAG
+        initial_filter = (
+            parse_filter("#fav")
             if has_more and find_tag_in_catalog(FAVORITE_TAG, tags)
             else None
         )
@@ -822,7 +891,13 @@ class MainWindow(PhotoWindow):
             photos,
             tags=tags,
             locations=locations,
-            initial_tag_filter=initial_tag_filter,
+            initial_filter=initial_filter,
+            filter_keys=(
+                frozenset(photo.key for photo in photos)
+                if initial_filter is not None
+                else None
+            ),
+            filter_input="#fav" if initial_filter is not None else "",
             total_count=total,
             prepared=prepared,
         )
@@ -849,9 +924,7 @@ class MainWindow(PhotoWindow):
         if self._load_cancelled or not self._has_more:
             return
         self._has_more = False
-        self.status.set_pinned(
-            f"etiqueta: {self._tag_filter}" if self._tag_filter else ""
-        )
+        self.status.set_pinned(f"filtro: {self._filter_input}" if self._filter_input else "")
         self._append_on_done = self._finish_two_phase_startup
         if self._populate_active:
             self._pending_append = list(remaining)
@@ -889,6 +962,128 @@ class MainWindow(PhotoWindow):
         QMessageBox.critical(None, "foto", message)
         self.close()
         QApplication.exit(1)
+
+    # ------------------------------------------------------------------
+    # Fase C — recarga de la biblioteca por filtro (mismo worker)
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _wait_loader(thread: QThread, aviso: str) -> None:
+        """Espera acotada al hilo anterior sin bloquear el bucle de eventos.
+
+        ``library_complete`` conecta a ``thread.quit`` con conexión automática
+        y cruza de hilo: un ``wait()`` sin procesar eventos dejaría la señal
+        encolada y expiraría el plazo.
+        """
+        if not thread.isRunning():
+            return
+        app = QApplication.instance()
+        limite = time.monotonic() + 10
+        while thread.isRunning() and time.monotonic() < limite:
+            if app is not None:
+                app.processEvents()
+            time.sleep(0.001)
+        if thread.isRunning():
+            logger.warning(aviso)
+
+    def _reload_filter(self, expr: FilterExpr | None) -> None:
+        """Cancela la consulta anterior y lanza el worker en modo filtro.
+
+        El worker es el mismo del arranque: una sola conexión `mode=ro`, una
+        sola fase y las señales de siempre. Las señales del worker cancelado
+        se descartan por generación, así que nunca se entreguen parciales ni
+        se sustituya el estado vigente.
+        """
+        self._filter_generation += 1
+        self._filter_expected_generation = self._filter_generation
+        self._filter_pending_expr = expr
+        anterior = getattr(self, "_loader", None)
+        hilo = getattr(self, "_loader_thread", None)
+        if anterior is not None and hilo is not None:
+            anterior.cancel()
+            self._wait_loader(hilo, "el worker de filtro anterior no terminó en 10 s")
+        self._filter_pending = True
+        self._filter_previous_pinned = self.status._pinned
+        # Texto e indicador son canales independientes (S4).
+        self.status.set_pinned("estableciendo filtro…")
+        self._begin_activity("filter")
+        if not self._visible_count():
+            self.set_library_loading(True)
+        self._start_library_load(
+            self.library_path, self._metadata_dir, filter_expr=expr, filter_mode=True
+        )
+
+    def _cancel_filter(self) -> None:
+        """Corta la consulta en curso (Esc): queda vigente el filtro anterior."""
+        loader = getattr(self, "_loader", None)
+        thread = getattr(self, "_loader_thread", None)
+        if loader is not None:
+            loader.cancel()
+        if thread is not None:
+            self._wait_loader(thread, "el worker de filtro no terminó al cancelar")
+        self._filter_generation += 1
+        self._filter_pending = False
+        self._filter_pending_expr = None
+        self._end_activity("filter")
+        self.set_library_loading(False)
+        self.status.set_pinned(self._filter_previous_pinned)
+
+    def _filter_slot_is_current(self) -> bool:
+        """Ignora señales tardías de un worker cancelado o sustituido."""
+        return (
+            self._filter_pending
+            and not self._load_cancelled
+            and self._filter_generation == self._filter_expected_generation
+        )
+
+    def _on_filter_loaded(
+        self, photos, tags, locations, total, has_more, prepared=None
+    ) -> None:
+        """Resultado de la consulta: reemplaza por completo la biblioteca."""
+        if not self._filter_slot_is_current():
+            return
+        self._filter_pending = False
+        self._filter_expr = self._filter_pending_expr
+        self._filter_input = self._filter_pending_input
+        self.tag_catalog = tuple(tags)
+        self._locations = tuple(locations)
+        self._refresh_location_banner(photos)
+        self._layout_content()
+        self.set_photos(
+            photos,
+            filter_expr=self._filter_expr,
+            filter_keys=(
+                frozenset(photo.key for photo in photos)
+                if self._filter_expr is not None
+                else None
+            ),
+            filter_input=self._filter_input,
+            total_count=total,
+            prepared=prepared,
+        )
+        self.set_library_loading(False)
+        self.status.set_pinned(
+            f"filtro: {self._filter_input}" if self._filter_expr is not None else ""
+        )
+        self.status.clear_error()
+        self._end_activity("filter")
+
+    def _on_filter_complete(self, remaining, prepared=None) -> None:
+        """Única emisión final: solo cierra el token si no hubo resultado."""
+        if not self._filter_slot_is_current():
+            return
+        self._filter_pending = False
+        self._end_activity("filter")
+
+    def _on_filter_failed(self, message: str) -> None:
+        """Fallo de la consulta: error visible y filtro anterior intacto."""
+        if not self._filter_slot_is_current():
+            return
+        self._filter_pending = False
+        self._filter_pending_expr = None
+        self._end_activity("filter")
+        self.set_library_loading(False)
+        self.status.set_pinned(self._filter_previous_pinned)
+        self.status.show_error(message)
 
     def _window_title(self) -> str:
         return f"foto — {self.library_path.name}"

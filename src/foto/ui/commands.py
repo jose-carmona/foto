@@ -21,7 +21,8 @@ COMMANDS = (
     Command("sort date", "ordenar por fecha"),
     Command("sort camera", "ordenar por cámara"),
     Command("sort location", "ordenar por ubicación"),
-    Command("tag", "filtrar por etiqueta (:tag <nombre>)"),
+    Command("filter", "filtrar fotos (:filter <expresión>)"),
+    Command("filter off", "quitar el filtro"),
     Command("locations", "estado de las ubicaciones de la fototeca"),
     Command("help", "mostrar la ayuda"),
 )

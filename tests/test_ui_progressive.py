@@ -19,6 +19,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QListWidgetItem
 
 from foto.core.errors import CatalogError
+from foto.core.filter_query import parse_filter
 from foto.core.library import LibraryLoadCancelled
 from foto.storage.catalog import CATALOG_FILE_NAME, Catalog
 from foto.storage.config import AppConfig, Location
@@ -63,6 +64,15 @@ def progresivo(qapp, monkeypatch):
     monkeypatch.setattr(window_module, "POPULATE_SYNC_LIMIT", 2)
     monkeypatch.setattr(window_module, "POPULATE_BATCH_SIZE", 2)
     return qapp
+
+
+def _apply_sql_filter(window, photos: list[Photo]) -> None:
+    """Aplica en la ventana base el conjunto de claves que entregó el SQL."""
+    window._filter_expr = parse_filter("#fav")
+    window._filter_keys = frozenset(photo.key for photo in photos)
+    window._filter_input = "#fav"
+    window._note_filter_change()
+    window._apply_filter(window._filter_text)
 
 
 def _ventana(qapp, photos: list[Photo]) -> PhotoWindow:
@@ -277,8 +287,8 @@ def test_sort_mid_populate_keeps_live_filter(qapp, progresivo):
         window.close()
 
 
-def test_tag_filter_mid_populate_keeps_live_filter(qapp, progresivo):
-    """``:tag`` a medio populate compone con la consulta viva (A3)."""
+def test_sql_filter_mid_populate_keeps_live_filter(qapp, progresivo):
+    """El filtro SQL a medio populate compone con la consulta viva (A3)."""
     fav = PhotoTag(name="fav", kind="system", status="confirmed", source="manual")
     photos = [
         make_photo("a.jpg", "2024-05-01 08:00", tags=(fav,)),
@@ -290,11 +300,11 @@ def test_tag_filter_mid_populate_keeps_live_filter(qapp, progresivo):
         assert _bombear(qapp, lambda: len(window._grid_items) >= 2)
         window._apply_filter("a.jpg")
 
-        window._set_tag_filter("fav")
+        _apply_sql_filter(window, photos[:2])
 
         assert _bombear(qapp, lambda: not window._populate_active)
         assert window._filter_text == "a.jpg"
-        assert window._tag_filter == "fav"
+        assert window._filter_expr == parse_filter("#fav")
         assert window._visible_keys_cache == [photos[0].key]
     finally:
         window.close()
@@ -371,7 +381,7 @@ def test_finish_populate_reapplies_filter_when_it_changed_between_batches(
         if accion == "search":
             window._apply_filter("a.jpg")
         else:
-            window._set_tag_filter("fav")
+            _apply_sql_filter(window, [foto for foto in fotos if foto.favorite])
         assert llamadas
         assert _bombear(qapp, lambda: not window._populate_active)
         # La pasada final se ejecutó de nuevo con el filtro vigente.
@@ -947,8 +957,8 @@ def test_main_window_shows_a_loading_state_and_then_the_library(qapp, tmp_path):
         window.close()
 
 
-def test_main_window_opens_with_the_fav_tag_filter(qapp, tmp_path, monkeypatch):
-    """Historia de usuario: la app abre con «:tag fav» ya aplicado.
+def test_main_window_opens_with_the_fav_filter(qapp, tmp_path, monkeypatch):
+    """Historia de usuario: la app abre con `#fav` ya aplicado.
 
     A.3 añade un estado intermedio: la fase 1 entrega solo la favorita con
     el aviso «cargando el resto…» y un solo ítem en la rejilla; al llegar la
@@ -996,8 +1006,8 @@ def test_main_window_opens_with_the_fav_tag_filter(qapp, tmp_path, monkeypatch):
         compuerta.set()
         cargada = lambda: len(window.photos) == 2 and not window._populate_active
         assert _bombear(qapp, cargada), "la carga no terminó"
-        assert window._tag_filter == "fav"
-        assert window.status._pinned == "etiqueta: fav"
+        assert window._filter_expr == parse_filter("#fav")
+        assert window.status._pinned == "filtro: #fav"
         favorita = next(p for p in window.photos.values() if p.favorite)
         assert window._visible_keys_cache == [favorita.key]
         assert len(window._grid_items) == 2
@@ -1026,8 +1036,8 @@ def test_main_window_reports_a_missing_catalog_after_the_show(
     window = app_module.MainWindow(root, _config(root), metadata)
     try:
         window.show()
-        qapp.processEvents()
         assert window.isVisible()  # el estado de carga llegó a verse
+        qapp.processEvents()
 
         assert _bombear(qapp, lambda: bool(salidas)), "no llegó el fallo"
         assert len(avisos) == 1
@@ -1299,21 +1309,26 @@ def test_set_library_clears_the_banner_when_everything_is_available(qapp):
         window.close()
 
 
-def test_set_library_applies_the_initial_tag_filter(qapp):
+def test_set_library_applies_the_initial_sql_filter(qapp):
     """El filtro inicial rige el populate: las que no cumplen nacen ocultas.
 
-    La app real abre con ``fav`` (historia de usuario); la vía es la misma
+    La app real abre con `#fav` (historia de usuario); la vía es la misma
     del filtro vivo a medio populate (A3), solo que entra antes del primer
-    lote.
+    lote. El conjunto de claves viene del resultado de la consulta SQL.
     """
     fav = PhotoTag(name="fav", kind="system", status="confirmed", source="manual")
     favorita = make_photo("fav.jpg", "2024-05-01 08:00", tags=(fav,))
     window = _ventana(qapp, [])
     try:
-        window.set_library([favorita, *FIVE_PHOTOS], initial_tag_filter="fav")
+        window.set_library(
+            [favorita, *FIVE_PHOTOS],
+            initial_filter=parse_filter("#fav"),
+            filter_keys=frozenset({favorita.key}),
+            filter_input="#fav",
+        )
 
-        assert window._tag_filter == "fav"
-        assert window.status._pinned == "etiqueta: fav"
+        assert window._filter_expr == parse_filter("#fav")
+        assert window.status._pinned == "filtro: #fav"
         assert window._visible_keys_cache == [favorita.key]
         # La biblioteca completa está en la rejilla: las demás, ocultas.
         assert len(window._grid_items) == 6

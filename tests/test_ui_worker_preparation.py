@@ -198,9 +198,12 @@ def test_second_phase_finds_non_favorite_without_rebuilding_index(
     window = _arranque_completo(qapp, root, metadata)
     try:
         assert ("build", True) not in llamadas
-        # Quitar ``fav`` es acción del usuario: puede reordenar, pero no
-        # reconstruir el índice; la búsqueda debe usar el que trajo el worker.
-        window._set_tag_filter(None)
+        # Quitar `#fav` es acción del usuario: no reconstruye el índice; la
+        # búsqueda debe usar el que trajo el worker.
+        window._filter_expr = None
+        window._filter_input = ""
+        window._filter_keys = None
+        window._apply_filter(window._filter_text)
         qapp.processEvents()
         window.status.search_changed.emit("foto042")
         qapp.processEvents()

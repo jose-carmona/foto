@@ -81,9 +81,23 @@ historial, `Enter` ejecuta y `Esc` cancela.
 | --- | --- |
 | `:q` / `:quit` | Salir de la aplicación |
 | `:sort` date / camera / location | Ordenar por fecha / cámara / ubicación |
-| `:tag` | Filtrar por etiqueta (`:tag <nombre>`, repita o deje vacío para quitar el filtro). La app abre con el filtro `fav` aplicado si hay favoritas |
+| `:filter` / `:filter off` | Filtrar fotos con una expresión, o quitar el filtro. `off` también funciona como argumento. La app abre con `#fav` aplicado si hay favoritas |
 | `:locations` | Estado de las ubicaciones de la fototeca |
 | `:help` | Abrir esta ayuda |
+
+**Lenguaje de consulta.** El argumento de `:filter` admite `#etiqueta`, `%lugar` y `/texto/`. Un espacio
+significa AND, una coma OR y los paréntesis mandan (AND enlaza más fuerte que
+OR). Los nombres con espacios van entre comillas dobles. `:filter off` y
+`:filter` sin argumento quitan el filtro; solo afectan a la sesión.
+
+- `:filter #david, #eva #fav` — David, o Eva entre favoritas.
+- `:filter #playa %madrid` — etiqueta `playa` y lugar con «Madrid».
+- `:filter /cumpleaños/` — texto en nombre, ruta, cámara, fecha, lugar o
+  etiquetas, con los acentos plegados.
+
+`Esc` cancela la consulta en curso y retira solo la búsqueda incremental `/`;
+para quitar el filtro usa `:filter off`. El filtro nunca crea etiquetas: los
+nombres deben existir en el catálogo.
 
 ## Ubicaciones
 

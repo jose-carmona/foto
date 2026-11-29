@@ -362,6 +362,10 @@ las tablas de teclas **no cambian**: ninguna tecla nueva.
 > contra `tag_catalog` sin crearlas y estados `confirmed`/`suggested`. `:tag`
 > se retira sin alias en la Fase C (P11). El plegado de D6 afecta solo a la
 > comparación del filtro, no a la identidad de la Decisión 5.
+>
+> **Retirada ejecutada (2026-11-29).** Fase C cerrada: el comando antiguo ya
+> no existe, `:filter off` es solo de sesión y el siguiente arranque vuelve a
+> aplicar `#fav` (P6/P7). Sin persistencia nueva ni cambios de esquema.
 
 ### 12. Indexador: sin fase nueva, identidad estricta
 
