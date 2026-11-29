@@ -6,6 +6,7 @@
 > `README.md` antes de empezar.
 
 - **Fecha:** 2026-11-28
+- **Cierre de decisiones:** 2026-11-29 (§ 6)
 - **Ámbito:** `src/foto/ui/{commands,window,app,presentation,panels}.py`,
   `src/foto/storage/{catalog,tags}.py`, `src/foto/core/library.py`,
   `docs/diseno-ui.md`, `src/foto/resources/ayuda.md`, `README.md`, `AGENT.md`
@@ -13,8 +14,12 @@
 - **Estado:** informe / propuesta. No se ha modificado código de esta feature.
   **Coordinación cerrada el 2026-11-29** (§ 3 C.3–C.4, § 5.4, § 6 P10 y § 8):
   el feedback de ocupación usa el indicador de actividad definido en
-  `prompts/indicador-actividad-ui.md`. El diagnóstico y las cifras de § 1 siguen
-  siendo la línea base medida en `6cbd7de`.
+  `prompts/indicador-actividad-ui.md`. **Decisiones cerradas el 2026-11-29**
+  (§ 6): D1–D9 según recomendación y P1–P14 con las resoluciones registradas en
+  esa sección; el vehículo de registro es una **enmienda de ADR 0006** (no un
+  ADR 0012 nuevo), que debe redactarse antes de escribir código (§ 8). El
+  diagnóstico y las cifras de § 1 siguen siendo la línea base medida en
+  `6cbd7de`.
 - **Objetivo:** sustituir `:tag <nombre>` por `:filter` con un lenguaje de
   consulta sencillo (etiqueta, localización, texto, AND/OR y paréntesis) que
   filtre **en SQL** antes de materializar la biblioteca, de modo que en memoria
@@ -30,7 +35,7 @@
 
 > **Reglas de este tipo de prompt:** distinguir siempre lo **medido** de la
 > **hipótesis** y de la **propuesta**; toda cifra lleva un comando reproducible
-> y las decisiones pendientes llevan recomendación. Sin tocar originales ni la
+> y las decisiones llevan recomendación y cierre. Sin tocar originales ni la
 > fototeca del dueño, sin dependencias nuevas, sin commits ni pushes.
 
 ---
@@ -62,7 +67,7 @@ con el tamaño de la biblioteca.
 | A5 | `filter off` no existe; hoy se quita el filtro repitiendo `:tag` o dejándolo vacío | Feature | P0 | XS | Bajo |
 | A6 | El feedback de carga es solo `StatusBar.set_pinned` + `PhotoWindow.set_library_loading` (sin spinner, por diseño) | Feature | P1 | S | Bajo |
 | A7 | El contrato `COMMANDS` ↔ documentación es bidireccional y la tabla se parsea con `,` y `/` como separadores | Corrección de contrato | P0 | S | Alto |
-| A8 | `%madrid` puede resolverse desde `photos.place_*` sin red, pero el significado «GPS/radio» está sin decidir | Decisión de producto | P1 | M | Alto |
+| A8 | `%madrid` se resuelve desde `photos.place_*` sin red; la localización por GPS/radio (P4) queda diferida | Decisión cerrada (D5/P4) | P1 | M | Alto |
 
 **Regla de trabajo propuesta:** gramática pura → compilación SQL → integración
 en UI; reutilizar el worker y la cancelación del arranque progresivo en lugar
@@ -153,10 +158,12 @@ cumplir el objetivo hay que recargar desde SQL al cambiar el filtro y, por
 tanto, sincronizar worker, populate por lotes, índice de búsqueda, cachés de
 filas visibles, selección, recuentos y pinned.
 
-**Prototipos probados sin tocar el repositorio:** ninguno todavía. Antes de
-elegir entre `LIKE` sobre columnas y FTS5, o entre consulta síncrona y worker,
-medir con un catálogo sintético (§ 4). No se adopta FTS5 sin evidencia: exige
-migración de esquema y una dependencia de SQLite que hoy no se usa.
+**Prototipos probados sin tocar el repositorio:** ninguno todavía. Las
+elecciones entre `LIKE` sobre columnas y FTS5 (D7) y entre consulta síncrona y
+worker (D9) están cerradas en favor de `LIKE` y worker; el catálogo sintético de
+§ 4 sirve para validar las hipótesis de rendimiento, no para reabrir esas
+decisiones. No se adopta FTS5 sin evidencia: exige migración de esquema y una
+dependencia de SQLite que hoy no se usa.
 
 **Matiz de semántica.** Un predicado sobre `files.rel_path` filtraría
 *réplicas*, no fotos: una misma foto con dos apariciones podría coincidir en
@@ -170,9 +177,9 @@ sola fila por `photo_hash` como ya hace `load_from_catalog`.
 
 > Cada punto indica fichero, función y cambio exacto. Las fases condicionadas
 > se marcan como tal y exigen autorización explícita. **Precondición de la
-> Fase A:** el product owner aprueba la gramática mínima (§ 6, decisiones D1–
-> D5) y se escribe el ADR que sustituye el contrato de filtrado en memoria de
-> ADR 0006 (nuevo ADR 0012 propuesto, § 8).
+> Fase A:** las decisiones D1–D9 y P1–P14 ya están cerradas (§ 6, 2026-11-29) y
+> se registra la enmienda de ADR 0006 que sustituye el contrato de filtrado en
+> memoria (§ 8). Sin esa enmienda no se escribe código.
 
 ### Fase A — Gramática y AST sin Qt (impacto: habilita todo lo demás)
 
@@ -181,7 +188,7 @@ sin Qt): dataclasses `frozen` para `TagTerm`, `LocationTerm`, `TextTerm`,
 `And`, `Or` y `parse_filter(text: str) -> FilterExpr`. `off` se reconoce como
 comando, no como término. Normalización de nombres reutiliza
 `storage.tags.normalize_tag_name` (ya hay precedente: `core.library` importa
-`storage.tags`).
+`storage.tags`), con plegado de acentos compartido con la capa SQL (D6).
 
 **A.2 — Tokenización y precedencia.** Tokens: `#tag`, `%lugar`, `/texto/`,
 `(`, `)`, espacio (AND), coma (OR). Regla propuesta: **AND enlaza más fuerte
@@ -210,8 +217,9 @@ fragmento `WHERE` con **parámetros ligados** (`?`), nunca interpolación:
 AND pt.status IN ('confirmed','suggested') AND t.name_normalized = ? ...)` para
 `#`, predicados sobre `photos.place_*` para `%`, y `LIKE ?` sobre una lista
 **explícita** de columnas para `/texto/`. Escapar `%` y `_` del texto del
-usuario. Etiquetas visibles = `confirmed`/`suggested`, igual que
-`presentation.TAG_VISIBLE_STATUSES`.
+usuario y aplicar el mismo plegado de acentos que en el parser (D6) para que
+`%malaga` encuentre «Málaga». Etiquetas visibles = `confirmed`/`suggested`,
+igual que `presentation.TAG_VISIBLE_STATUSES`.
 
 **B.2 — API generalizada.** En `src/foto/storage/catalog.py`:
 `Catalog.list_present_files(system_tag=None, filter_expr=None)` y
@@ -259,9 +267,8 @@ de la tabla como un nombre de comando completo.
 **C.2 — Despacho.** `PhotoWindow._run_command`: reconocer `filter` /
 `filter ` y delegar en un nuevo `_handle_filter_command(argument)`. Este llama
 a `core.filter_query.parse_filter`, valida etiquetas contra `tag_catalog` como
-hoy hace `_handle_tag_command`, y dispara la recarga. `:tag` deja de existir;
-si el product owner aprueba un alias temporal (P11), se documenta como
-transición con fecha de caducidad.
+hoy hace `_handle_tag_command`, y dispara la recarga. `:tag` deja de existir
+**sin alias de transición** (P11: retirada total).
 
 **C.3 — Recarga en segundo plano.** `PhotoWindow` guarda `_filter_expr` en
 lugar de `_tag_filter`. Al cambiar el filtro se relanza la consulta con el
@@ -297,14 +304,19 @@ estático. La prioridad de capas de `StatusBar._apply_message_text`
 
 **C.5 — `/` acotado.** Al materializar solo el resultado filtrado,
 `presentation.build_search_index` se construye sobre ese conjunto y
-`_apply_filter` ya no puede encontrar fotos fuera de él. Se mantiene el AND
-con la búsqueda confirmada (`search_text`) y el término `/texto/` del filtro.
-`StatusBar.set_counts` mostrará «N de M» con M = total del catálogo y N =
-visibles bajo filtro+búsqueda (decisión D8).
+`_apply_filter` ya no puede encontrar fotos fuera de él. `/` es un término
+**incremental sobre el filtro activo** (P8): ANDa con él y con el término
+`/texto/` persistente del filtro; un segundo `/` **sustituye** el término
+incremental anterior en lugar de acumularse; `Esc` retira solo ese término
+incremental y deja el filtro intacto; `filter off` es el único modo de quitar
+el filtro. No se unifica `/` con `/texto/`. `StatusBar.set_counts` mostrará
+«N de M» con M = total del catálogo y N = visibles bajo filtro+búsqueda (D8).
 
 **C.6 — `filter off`.** Equivale a `filter_expr = None`: recarga todas las
 fotos sin filtro y restaura el orden canónico, con el mismo feedback de C.4.
-`:filter` sin argumento hace lo mismo (consistente con el `:tag` actual).
+`:filter` sin argumento hace lo mismo. El efecto es **solo de sesión** (P6/P7):
+nada se persiste y el siguiente arranque vuelve a aplicar `filter #fav` por
+defecto, sin enmendar ADR 0011.
 
 **C.7 — Documentación y contrato.** `src/foto/resources/ayuda.md` y
 `docs/diseno-ui.md`: sustituir `:tag` por `:filter` / `:filter off` **en la
@@ -322,11 +334,13 @@ filtro…», de `off`, de `/` acotado y de cancelación.
 **Impacto esperado (fase C):** el cambio pedido queda completo y medible; es
 el único punto con cambios visibles de texto y teclas.
 
-### Fase D — Condicionada: posibilidades a aprobar por el product owner
+### Fase D — Sin propuestas aprobadas hoy
 
-Solo si el product owner aprueba explícitamente una o varias props de § 6.
-**Requiere autorización explícita**; no se ejecuta en el prompt de las fases
-A–C. Cada propuesta llevará su propio ADR o enmienda y su prompt de ejecución.
+Tras el cierre del 2026-11-29 (§ 6) **no hay ninguna propuesta autorizada para
+Fase D**. P1–P5 y P9 quedan diferidas como futuras mejoras: requerirán
+aprobación explícita, su propia enmienda/ADR y su prompt de ejecución. P6–P8 y
+P11–P14 están cerradas y se implementan dentro de A–C; P10 ya está resuelta
+por la feature del indicador de actividad.
 
 ---
 
@@ -348,7 +362,7 @@ de este informe.
 | Hipótesis | Cómo medir | Criterio para aceptarla |
 | --- | --- | --- |
 | El filtro SQL reduce la memoria materializada | contar `len(window.photos)` antes/después de `:filter #fav` sobre el banco sintético | 500 (o el número exacto de favoritas), nunca 25 000 |
-| `LIKE` sobre `place_*` es suficiente para `%madrid` | comparar resultados contra el filtro en memoria sobre el mismo banco | mismos hashes, sin falsos negativos por acento (o decisión D6) |
+| `LIKE` sobre `place_*` es suficiente para `%madrid` | comparar resultados contra el filtro en memoria sobre el mismo banco | mismos hashes, sin falsos negativos por acento, con D6 aplicado |
 | El worker mantiene la UI fluida | medir tiempo hasta el pinned «estableciendo filtro…» y hasta el resultado | el primer texto aparece antes de que termine la consulta; `Esc` cancela |
 | `/` queda acotado | test con dos fotos, una fuera del filtro, nombre común | la foto filtrada nunca aparece en los resultados de `/` |
 
@@ -358,72 +372,84 @@ de este informe.
 
 1. `:filter #david, #eva`, `:filter #david #fav` y `:filter #david %milan`
    producen exactamente los conjuntos descritos por el product owner; los
-   paréntesis respetan la precedencia aprobada en D1.
+   paréntesis respetan la precedencia cerrada en D1 (AND antes que OR).
 2. `:filter /texto/` encuentra el texto en nombre, ruta, cámara, metadatos y
-   lugar de las fotos filtradas; `filter off` y `:filter` sin argumento
-   restauran todas las fotos y el orden canónico.
+   lugar de las fotos filtradas, con acentos plegados (D6); `filter off` y
+   `:filter` sin argumento restauran todas las fotos y el orden canónico.
 3. Las fotos se filtran en SQL **antes** de construir `Photo` (comprobado con
    el contador de materialización del § 4); `/` no puede alcanzar fotos fuera
    del filtro.
 4. La UI muestra «estableciendo filtro…» mientras consulta y el resultado o el
    error en cuanto termina; el indicador de actividad enciende con el token
-   `"filter"` y se apaga en resultado, error y cancelación; `Esc` cancela sin
-   resultados parciales.
+   `"filter"` y se apaga en resultado, error y cancelación; `Esc` cancela la
+   consulta sin resultados parciales (D9).
 5. El arranque con favoritas sigue igual de ligero (ADR 0011, dos fases) y
-   `f` conmuta `fav` con escritura inmediata (ADR 0006).
+   `f` conmuta `fav` con escritura inmediata (ADR 0006): bajo `#fav` la foto
+   desaparece al desfavoritarla, con recarga inmediata (P12). `filter off` no
+   persiste: el siguiente arranque vuelve a aplicar `filter #fav` (P6/P7).
 6. Contrato `COMMANDS` ↔ ayuda ↔ `docs/diseno-ui.md` en verde en los dos
-   sentidos; ningún rastro de `:tag` salvo el alias que se apruebe en P11.
-7. `uv run pytest` (1254 tests más los nuevos) y `uv run ruff check .`
+   sentidos; ningún rastro de `:tag` (P11: retirada total, sin alias).
+7. `/` es incremental sobre el filtro: un segundo `/` sustituye el término
+   anterior, `Esc` retira solo lo incremental y `filter off` es el único modo
+   de quitar el filtro; `filter /texto/` sigue siendo su término persistente
+   (P8). Un nuevo `:filter` sustituye al anterior, sin apilar (P14), sin
+   etiquetas por tipo (P13) y sin localización por GPS (P4).
+8. `uv run pytest` (1254 tests más los nuevos) y `uv run ruff check .`
    completos; sin dependencias nuevas; sin tocar originales, sin cambios de
-   esquema del catálogo salvo los aprobados en un ADR nuevo.
+   esquema del catálogo salvo los aprobados en la enmienda de ADR 0006.
 
 ---
 
-## 6. Decisiones cerradas y abiertas
+## 6. Decisiones cerradas (2026-11-29)
 
-### Decisiones que el ADR debe cerrar antes de escribir código
+Todas las cuestiones abiertas de este informe quedan cerradas. El vehículo de
+registro es una **enmienda de ADR 0006** (no un ADR 0012 nuevo), que debe
+redactarse como primer paso de § 8 antes de escribir código. Se distingue lo
+que se implementa en las fases A–C de lo que queda diferido para futuras
+mejoras (Fase D sin aprobaciones hoy).
 
-| # | Decisión | Recomendación | Alternativa descartada |
+### Decisiones de diseño — cerradas antes de escribir código
+
+| # | Decisión | Cierre | Alternativa descartada |
 | --- | --- | --- | --- |
-| D1 | Precedencia de AND/OR | AND (espacio) antes que OR (coma); paréntesis mandan | Evaluación estricta izquierda→derecha: sorprende en `#david, #eva #fav` |
-| D2 | Lugar de la gramática | `core/filter_query.py`, puro, sin Qt; SQL en `storage/filter_sql.py` | Parser en `ui/`: rompe «la UI no contiene lógica de negocio» |
-| D3 | Vocabulario de etiquetas | validar contra `tag_catalog` como hoy; el filtro nunca crea etiquetas | crear etiquetas al escribirlas: cambia la semántica de ADR 0006 |
-| D4 | Estados de etiqueta | `confirmed` + `suggested` cuentan; `rejected` no | contar `rejected`: rompe paridad con `photo_matches_tag_name` |
-| D5 | Ámbito de `%` | `place_*` del catálogo, sin red | geocodificar el token con Nominatim: rompe «sin red por defecto» |
-| D6 | Acentos | plegar acentos también en la comparación SQL | `normalize_tag_name` actual no los pliega: `%malaga` no encontraría «Málaga» |
-| D7 | Texto `/texto/` | lista explícita de columnas con `LIKE` y escape de `%`/`_` | FTS5: exige migración de esquema sin evidencia de necesidad |
-| D8 | Recuentos | «N de M» = visibles bajo filtro+búsqueda de M = total del catálogo | M = total filtrado: pierde contexto de biblioteca |
-| D9 | Cancelación | `Esc` o nuevo `filter` cancelan la consulta en curso | encolar filtros: varias consultas seguidas, estado confuso |
+| D1 | Precedencia de AND/OR | **AND (espacio) antes que OR (coma); paréntesis mandan** | Evaluación estricta izquierda→derecha: sorprende en `#david, #eva #fav` |
+| D2 | Lugar de la gramática | **`core/filter_query.py` puro, sin Qt; SQL en `storage/filter_sql.py`** | Parser en `ui/`: rompe «la UI no contiene lógica de negocio» |
+| D3 | Vocabulario de etiquetas | **validar contra `tag_catalog`; el filtro nunca crea etiquetas** | crear etiquetas al escribirlas: cambia la semántica de ADR 0006 |
+| D4 | Estados de etiqueta | **`confirmed` + `suggested`; `rejected` no** | contar `rejected`: rompe paridad con `photo_matches_tag_name` |
+| D5 | Ámbito de `%` | **`place_*` del catálogo, sin red** | geocodificar el token con Nominatim: rompe «sin red por defecto» |
+| D6 | Acentos | **plegar acentos también en la comparación SQL, con la misma regla compartida con el parser** | `normalize_tag_name` actual no los pliega: `%malaga` no encontraría «Málaga» |
+| D7 | Texto `/texto/` | **lista explícita de columnas con `LIKE` y escape de `%`/`_`** | FTS5: exige migración de esquema sin evidencia de necesidad |
+| D8 | Recuentos | **«N de M» = visibles bajo filtro+búsqueda, M = total del catálogo** | M = total filtrado: pierde contexto de biblioteca |
+| D9 | Cancelación | **`Esc` o nuevo `filter` cancelan la consulta en curso** | encolar filtros: varias consultas seguidas, estado confuso |
 
-### Propuestas a explorar — **pendientes de aprobación del product owner**
+### Propuestas — cierre del product owner
 
-Ninguna está incluida en las fases A–C. Cada fila es una posibilidad de la
-misma filosofía (lenguaje de consulta + SQL + feedback) que debe aprobarse
-antes de escribir código. La recomendación es la primera opción cuando se
-indica.
+P10 ya estaba resuelta por la feature del indicador de actividad. El resto
+queda cerrado como sigue; las filas marcadas «Diferida» no autorizan código en
+esta feature y necesitan aprobación futura.
 
-| # | Posibilidad | Recomendación y coste | Por qué necesita decisión |
+| # | Posibilidad | Decisión (2026-11-29) | Consecuencia |
 | --- | --- | --- | --- |
-| P1 | **Negación**: `-#tag`, `!#tag` o `NOT (...)` | `-#tag` (prefijo corto, compatible con el teclado); Fase D, coste S | cambia la gramática y el compilador SQL (`NOT EXISTS`) |
-| P2 | **Comodines y comillas**: `#dav*`, `#"cumpleaños 2024"` | comillas para espacios ya en A.2; comodines en Fase D, coste S | `LIKE` con comodines interactúa con la normalización y D6 |
-| P3 | **Rangos y comparaciones**: `date:2024-06`, `date:2024..2025`, `iso>1600`, `camera:Canon` | Fase D, coste M; empieza por `date:` y `camera:` | amplía el lenguaje a typed predicates; define nombres y formatos |
-| P4 | **Localización real por GPS**: `%@40.42,-3.70#5km` | mantener `%madrid` como texto de lugar y añadir radio como Fase D, coste L | hoy hay `gps_latitude/longitude` y celdas; exige decidir si se calcula distancia en SQL y si se permite red |
-| P5 | **Filtros guardados**: `filter save @nombre`, `filter @nombre` | Fase D, coste M; persistir en `config.toml` o en el catálogo | introduce persistencia nueva; hoy `_tag_filter` es solo de sesión |
-| P6 | **Recordar el último filtro al arrancar** | no persistir por defecto; `fav` sigue siendo el único filtro inicial | `filter off` dice «trae todas las fotos»; choca con el arranque con `fav` |
-| P7 | **`filter off` permanente** (desactiva `fav` también en futuros arranques) | no: `off` afecta solo a la sesión | cambia el contrato de arranque ligero del ADR 0011 |
-| P8 | **Unificar `/` con `/texto/`**: que `/` edite el término de texto del filtro | mantener `/` incremental y `filter /texto/` persistente, ambos en AND | `/` es un modo con `Esc`/`Enter`; mezclarlos rompe `docs/diseno-ui.md` § Modos |
-| P9 | **Autocompletado contextual con `Tab`** de etiquetas, lugares y cámaras | Fase D, coste S; reutilizar `tag_catalog` y `place_*` | `StatusBar._complete` hoy solo completa `COMMANDS` |
-| P10 | ~~**Indicador persistente más rico**: `filtro: #david, #eva · 12 de 25 000`~~ | **Cerrada el 2026-11-29 a favor del indicador de actividad** de `prompts/indicador-actividad-ui.md`: se conserva el pinned tal cual y la ocupación la señala el badge de cinco cuadrados con el token `"filter"` (§ 3 C.3–C.4). Sin coste adicional. | resuelta: no se amplía el texto fijado ni se añade un widget nuevo; la decisión ya está tomada en la feature de actividad |
-| P11 | **Retirada total de `:tag`** vs alias de transición | retirada total; test estilo `test_ui_retired_features.py` sobre `":tag"` | rompe hábitos y documentación; decide si hace falta periodo de gracia |
-| P12 | **Cambiar `f` bajo `#fav`**: ¿la foto desaparece al desfavoritarla? | sí, recarga inmediata; coherente con «solo hay fotos del filtro en memoria» | hoy `_apply_photo_update` revalida y reaplica sobre la lista completa |
-| P13 | **Etiquetas por tipo**: `#person:eva`, `#place:madrid`, `#free:david` | taxonomía plana por ahora (`#eva`): coherente con ADR 0006 | las fotos importadas de Apple traen etiquetas `person`; puede haber ambigüedad de nombres |
-| P14 | **Múltiples filtros apilados** (`filter #david` y luego `filter #fav`) | sustituir, no apilar; `off` limpia | apilar exige definir AND entre filtros y cómo se retira uno |
+| P1 | **Negación**: `-#tag`, `!#tag` o `NOT (...)` | **Diferida** (futura mejora; no aprobada hoy) | No se toca la gramática ni el compilador; sin `NOT EXISTS` en A–C |
+| P2 | **Comodines y comillas**: `#dav*`, `#"cumpleaños 2024"` | **Diferida** (futura mejora); las comillas para espacios ya están en A.2 | Sin comodines en A–C; no interactúan con la normalización ni D6 |
+| P3 | **Rangos y comparaciones**: `date:`, `iso>`, `camera:` | **Diferida** (futura mejora; no aprobada hoy) | Sin typed predicates: el lenguaje se limita a etiqueta, lugar y texto |
+| P4 | **Localización real por GPS**: `%@40.42,-3.70#5km` | **Diferida** (futura mejora; no aprobada hoy) | Hoy `%` es solo texto de `place_*`, sin distancia en SQL y sin red (cierra A8 y D5) |
+| P5 | **Filtros guardados**: `filter save @nombre` | **Diferida** (futura mejora; no aprobada hoy) | Sin persistencia nueva: el filtro sigue siendo de sesión |
+| P6 | **Recordar el último filtro al arrancar** | **No aprobada: no persistir** | `fav` sigue siendo el único filtro inicial (ADR 0011) |
+| P7 | **`filter off` permanente** (desactiva `fav` en futuros arranques) | **No aprobada: `off` es solo de sesión** (aclaración del 2026-11-29; sustituye una respuesta inicial errónea) | Nada se persiste: el siguiente arranque vuelve a aplicar `filter #fav`; no se enmienda ADR 0011 |
+| P8 | **Unificar `/` con `/texto/`**: que `/` edite el término de texto del filtro | **No aprobada: no se unifican** | `/` es incremental sobre el filtro, un segundo `/` sustituye el término anterior, `Esc` retira solo lo incremental y `filter off` es el único modo de quitar el filtro; `filter /texto/` sigue siendo el término persistente del filtro |
+| P9 | **Autocompletado contextual con `Tab`** de etiquetas, lugares y cámaras | **No aprobada** | `StatusBar._complete` sigue completando solo `COMMANDS` |
+| P10 | ~~**Indicador persistente más rico**: `filtro: #david, #eva · 12 de 25 000`~~ | **Cerrada el 2026-11-29 a favor del indicador de actividad** de `prompts/indicador-actividad-ui.md`: pinned tal cual y badge de cinco cuadrados con el token `"filter"` (§ 3 C.3–C.4), sin coste adicional | No se amplía el texto fijado ni se añade un widget nuevo |
+| P11 | **Retirada total de `:tag`** vs alias de transición | **Retirada total, sin alias** | `:tag` desaparece; test estilo `test_ui_retired_features.py` sobre `":tag"` |
+| P12 | **Cambiar `f` bajo `#fav`** | **Sí: recarga inmediata** | La foto desaparece al desfavoritarla; coherente con «solo hay fotos del filtro en memoria» |
+| P13 | **Etiquetas por tipo**: `#person:eva` | **No aprobada: taxonomía plana** | Solo `#eva`, coherente con ADR 0006; evita ambigüedad con etiquetas `person` de Apple |
+| P14 | **Múltiples filtros apilados** (`filter #david` y luego `filter #fav`) | **No aprobada: sustituir, no apilar** | Un nuevo `filter` reemplaza al anterior; `off` limpia |
 
-**Nota de cierre (2026-11-29):** P10 queda resuelta por la feature «Indicador de
-actividad en segundo plano en la UI» (`prompts/indicador-actividad-ui.md`, Fase C
-cerrada): la señal de trabajo en curso es el indicador de la barra de estado, no
-un pinned más rico. No se amplía el texto fijado. Las propuestas restantes
-P1–P9 y P11–P14 siguen pendientes de aprobación.
+**Nota de cierre (2026-11-29):** no queda ninguna decisión abierta en este
+informe. El cierre se registra en la enmienda de ADR 0006 (§ 8). P1–P5 y P9
+quedan como futuras mejoras no autorizadas hoy; P6–P8 y P11–P14 se implementan
+en A–C; P10 ya está resuelta por la feature del indicador de actividad. Las
+cifras de rendimiento de § 4 siguen siendo hipótesis a medir en Fase B.
 
 ---
 
@@ -435,17 +461,20 @@ P1–P9 y P11–P14 siguen pendientes de aprobación.
 | Romper el contrato docs↔comandos por la sintaxis con `,`, `/` y `#` | documentar la gramática fuera de la tabla de comandos; `COMMANDS` incluye `filter off` | `test_ui_documented_features.py` en verde |
 | Filtrar réplicas en vez de fotos | `EXISTS`/subconsultas por `photo_hash`; `COUNT(DISTINCT f.photo_hash)` | test de foto con dos apariciones |
 | Inyección o falsos positivos por `LIKE` | parámetros ligados y escape de `%`/`_` | test de comillas y comodines del usuario |
-| Acentos: `%malaga` ≠ «Málaga» | decidir D6 y normalizar en SQL con la misma regla que en memoria | comparación SQL vs filtro en memoria sobre banco sintético |
+| Acentos: `%malaga` ≠ «Málaga» | D6 cerrado: plegado de acentos compartido entre parser y SQL | comparación SQL vs filtro en memoria sobre banco sintético |
 | Consultas lentas en UI | worker con `should_continue`, pinned inmediato, sin bloqueo | medición de latencia hasta el pinned y hasta el resultado |
 | Pérdida de selección/scroll/foco al recargar | reutilizar `_restore_search_origin` y la lógica de `_set_tag_filter` | tests de navegación y de `Esc` |
-| `:tag` queda en ADRs/README sin nadie lo use | actualizar todas las referencias listadas en § 3 C.7 | `rg -n ':tag' README.md AGENT.md docs src` |
+| `:tag` queda en ADRs/README sin nadie lo use | P11: retirada total, sin alias; actualizar todas las referencias de § 3 C.7 | `rg -n ':tag' README.md AGENT.md docs src` |
+| `/` se confunde con el filtro persistente | P8: `/` incremental, segundo `/` sustituye, `Esc` quita solo lo incremental, `filter off` quita el filtro | tests de C.5/C.8 y de `docs/diseno-ui.md` § Modos |
+| `off` se espera permanente entre arranques | P6/P7: nada persiste; el arranque vuelve a `filter #fav` | test de arranque tras `filter off` |
 
 ---
 
 ## 8. Orden de ejecución recomendado
 
-1. **ADR 0012 (nuevo) o enmienda de ADR 0006** — cierra D1–D9 y registra qué
-   propuestas P1–P14 se aprueban. Sin esto no se escribe código.
+1. **Enmienda de ADR 0006** — registra D1–D9 y el cierre de P1–P14 según § 6;
+   sustituye el contrato de filtrado en memoria. No se crea ADR 0012. Sin esto
+   no se escribe código.
 2. **Fase A** (`A.1`–`A.4`) → prompt de ejecución `prompts/ejecutar-filter-gramatica.md`.
    Gramática y AST puros; es la pieza que más barato es corregir.
 3. **Fase B** (`B.1`–`B.5`) → `prompts/ejecutar-filter-sql.md`, con el banco
@@ -453,11 +482,11 @@ P1–P9 y P11–P14 siguen pendientes de aprobación.
    objetivo «filtrar desde SQL antes de materializar».
 4. **Fase C** (`C.1`–`C.8`) → `prompts/ejecutar-filter-ui.md`: comando, recarga,
    `/` acotado, feedback y documentación. Es el único cambio visible.
-5. **Fase D** — solo con aprobación explícita, un prompt por propuesta
-   aprobada, en este orden sugerido: P9 → P1 → P2 → P3 → P11 → P5 →
-   P12 → P13 → P4 → P6/P7/P8 (estas últimas cambian contrato de arranque o
-   de modos y exigen revisar ADR 0011 y `docs/diseno-ui.md`). P10 ya está
-   cerrada (2026-11-29, véase § 6) por la feature del indicador de actividad.
+5. **Fase D** — sin propuestas aprobadas hoy. P1–P5 y P9 quedan diferidas como
+   futuras mejoras y exigirán aprobación explícita, enmienda/ADR propia y un
+   prompt de ejecución cuando se retomen. P6–P8 y P11–P14 están cerradas y se
+   implementan en A–C; P10 ya está resuelta (2026-11-29, véase § 6) por la
+   feature del indicador de actividad.
 
 **Qué no refactorizar ahora:** migrar widgets a MVC, añadir FTS5 ni otra
 dependencia, cambiar el esquema del catálogo, tocar el indexador ni las fases
@@ -468,11 +497,13 @@ botones o spinners para compensar el teclado.
 
 ## 9. Entregable
 
-Este fichero queda como registro de la investigación y de las propuestas
-sometidas al product owner. El código se ejecuta **únicamente** mediante
+Este fichero queda como registro de la investigación y de las decisiones
+cerradas el 2026-11-29 (§ 6). El código se ejecuta **únicamente** mediante
 prompts de ejecución autocontenidos que lo citan por sección (§ 8). El informe
-no se convierte en registro de tareas ejecutadas y **no autoriza por sí solo**
-las propuestas P1–P9 y P11–P14: la aprobación se registra en el ADR 0012 (o en
-la enmienda del ADR 0006) antes de escribir cada prompt de ejecución. La
+no se convierte en registro de tareas ejecutadas: las decisiones se registran
+en la **enmienda de ADR 0006** antes de escribir cada prompt de ejecución. No
+hay propuestas autorizadas para Fase D hoy: P1–P5 y P9 quedan diferidas y
+requieren aprobación futura; P6–P8 y P11–P14 se implementan en A–C. La
 coordinación con la feature del indicador (P10, § 3 C.3–C.4) quedó cerrada el
-2026-11-29 sin autorizar ninguna otra propuesta.
+2026-11-29 sin autorizar ninguna otra propuesta. Las cifras de § 4 siguen siendo
+hipótesis pendientes de medir en Fase B.
