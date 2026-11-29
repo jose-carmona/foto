@@ -82,6 +82,62 @@ def normalize_tag_name(name: str) -> str:
 
 
 # ----------------------------------------------------------------------
+# Plegado de acentos del filtro (D6, enmienda de ADR 0006 del 2026-11-29)
+# ----------------------------------------------------------------------
+#: Tabla finita y explícita ``ord(c) -> base sin acento`` para la comparación
+#: del filtro. No altera la identidad de las etiquetas (Decisión 5); la misma
+#: tabla servirá en Fase B para generar los ``REPLACE`` de la consulta SQL,
+#: sin funciones SQLite personalizadas ni columnas nuevas.
+ACCENT_FOLD_TABLE: dict[int, str] = {
+    ord("á"): "a",
+    ord("à"): "a",
+    ord("ä"): "a",
+    ord("â"): "a",
+    ord("ã"): "a",
+    ord("å"): "a",
+    ord("é"): "e",
+    ord("è"): "e",
+    ord("ë"): "e",
+    ord("ê"): "e",
+    ord("í"): "i",
+    ord("ì"): "i",
+    ord("ï"): "i",
+    ord("î"): "i",
+    ord("ó"): "o",
+    ord("ò"): "o",
+    ord("ö"): "o",
+    ord("ô"): "o",
+    ord("õ"): "o",
+    ord("ú"): "u",
+    ord("ù"): "u",
+    ord("ü"): "u",
+    ord("û"): "u",
+    ord("ñ"): "n",
+    ord("ç"): "c",
+}
+
+
+def fold_accents(text: str) -> str:
+    """Pliega los acentos de ``text`` para la comparación del filtro (D6).
+
+    Aplica ``casefold()`` y ``str.translate(ACCENT_FOLD_TABLE)``: no colapsa
+    espacios y no consulta ``unicodedata`` en tiempo de ejecución. Solo vive
+    en el camino del filtro; la identidad de las etiquetas no cambia.
+    """
+    return text.casefold().translate(ACCENT_FOLD_TABLE)
+
+
+def normalize_filter_term(name: str) -> str:
+    """Normaliza un término de etiqueta o lugar del filtro (D6).
+
+    Reutiliza ``normalize_tag_name`` (NFC + casefold + espacios colapsados,
+    sin plegar) y después pliega los acentos solo para la comparación del
+    filtro: ``año`` sigue siendo distinto de ``anio`` en el catálogo.
+    """
+    return fold_accents(normalize_tag_name(name))
+
+
+# ----------------------------------------------------------------------
 # Lectura (conexión de solo lectura del visor o cualquier otra)
 # ----------------------------------------------------------------------
 def list_tags(connection: sqlite3.Connection) -> list[Tag]:

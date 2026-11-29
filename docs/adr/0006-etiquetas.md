@@ -20,6 +20,25 @@
 > cambia y el valor `xmp_import` sigue sin existir. El resto de la decisión
 > no cambia.
 
+> **Nota de enmienda 2026-11-29.** Esta ADR se enmienda para sustituir el
+> contrato de filtrado en memoria de las Decisiones 11 y 13 por `:filter` con
+> una gramática compilada a SQL **antes** de materializar la biblioteca. Es una
+> enmienda de esta ADR, **no un ADR 0012 nuevo**; ADR 0011 queda intacto y el
+> esquema no cambia. Cierran las decisiones D1–D9 del informe
+> [`filtro-lenguaje-consultas.md`](../../prompts/filtro-lenguaje-consultas.md):
+> D1 AND (espacio) antes que OR (coma) y paréntesis mandan; D2 gramática pura en
+> `core/filter_query.py` y SQL en `storage/filter_sql.py`; D3 validación de
+> etiquetas en la UI contra `tag_catalog`, sin crear etiquetas; D4 estados
+> `confirmed` + `suggested`, nunca `rejected`; D5 `%` sobre `place_*` sin red;
+> D6 plegado de acentos compartido **solo en la comparación del filtro**; D7
+> `LIKE` sobre columnas explícitas con escape de `%` y `_`; D8 recuentos «N de
+> M» con M = total del catálogo; D9 `Esc` o un nuevo `filter` cancelan la
+> consulta en curso. Cierre de P1–P14: P6–P8 y P11–P14 se implementan en las
+> fases A–C; P1–P5 y P9 quedan diferidos sin autorización; P10 resuelta por el
+> indicador de actividad (token `"filter"`); sin Fase D autorizada; `off` es
+> solo de sesión y el arranque sigue aplicando `#fav` por defecto; retirada
+> total de `:tag` sin alias; sin cambios de esquema.
+
 ## Contexto
 
 El visor tiene un favorito que solo vive en memoria (`favorite: bool` en el
@@ -186,6 +205,11 @@ Notas:
 - Renombrar (cuando exista la operación) recalcula `name_normalized`; una
   colisión es un error, no una fusión.
 
+> **Enmienda 2026-11-29 (D6).** El plegado de acentos compartido por el filtro
+> no altera la identidad de las etiquetas: `normalize_tag_name` y
+> `name_normalized` siguen sin plegar (`año 2024` ≢ `anio 2024`). El plegado
+> afecta solo a la comparación de los términos del filtro.
+
 ### 6. Procedencia desde el día uno (`source`, `status`, `confidence`)
 
 - Las columnas nacen desde el primer día aunque, sin ML, solo ocurra
@@ -332,6 +356,13 @@ las tablas de teclas **no cambian**: ninguna tecla nueva.
   en el SQL ni en las reglas; la ventana solo consume funciones de
   `storage/` y de `presentation.py`.
 
+> **Enmienda 2026-11-29.** Este contrato de filtrado en memoria queda
+> sustituido por `:filter`: gramática pura en `core/`, compilada a SQL en
+> `storage/` antes de materializar, con validación de etiquetas en la UI
+> contra `tag_catalog` sin crearlas y estados `confirmed`/`suggested`. `:tag`
+> se retira sin alias en la Fase C (P11). El plegado de D6 afecta solo a la
+> comparación del filtro, no a la identidad de la Decisión 5.
+
 ### 12. Indexador: sin fase nueva, identidad estricta
 
 - **Sin fase nueva**: las etiquetas son escritura de usuario, no trabajo
@@ -372,6 +403,11 @@ las tablas de teclas **no cambian**: ninguna tecla nueva.
 - Queda pendiente la sintaxis general de etiquetado (ver Pendientes): en
   esta entrega no se añaden teclas ni comandos de asignación, y no se puede
   crear ninguna etiqueta que no sea `fav` desde la UI.
+
+> **Enmienda 2026-11-29.** La entrada «`:tag`: filtro por etiqueta» queda
+> sustituida por `:filter` en la Fase C (P11: retirada total, sin alias).
+> El plegado de D6 es solo de comparación del filtro: no cambia la identidad
+> de las etiquetas de la Decisión 5.
 
 ### 14. Privacidad
 
@@ -482,3 +518,9 @@ descartada mientras no haya jerarquía. Su diseño no es parte de este ADR.
 - **Riesgo de pérdida**: hasta que exista la copia de seguridad (Fase 3),
   `.foto/` es la única copia de las etiquetas; manipularlo a mano es
   irreversible.
+
+> **Enmienda 2026-11-29.** Las menciones a `:tag` como filtro de esta sección
+> quedan sustituidas por `:filter` en la Fase C (P11: retirada total, sin
+> alias); el autocompletado del argumento sigue sin autorizarse (P9,
+> diferido). El plegado de D6 solo afecta a la comparación del filtro, no a la
+> identidad de la Decisión 5.

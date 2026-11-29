@@ -22,11 +22,11 @@
 
 | Tarea | Alcance | Estado |
 | --- | --- | --- |
-| S1 | Enmienda de `docs/adr/0006-etiquetas.md` (contrato, sin código) | Pendiente |
-| S2 | A.1: helper de plegado compartido en `src/foto/storage/tags.py` | Pendiente |
-| S3 | A.1–A.3: `src/foto/core/filter_query.py` (AST, tokenización, errores) | Pendiente |
-| S4 | A.4: `tests/test_filter_query.py` (tests puros, sin Qt) | Pendiente |
-| S5 | Verificación de la suite y reporte | Pendiente |
+| S1 | Enmienda de `docs/adr/0006-etiquetas.md` (contrato, sin código) | Hecho (2026-11-29) |
+| S2 | A.1: helper de plegado compartido en `src/foto/storage/tags.py` | Hecho (2026-11-29) |
+| S3 | A.1–A.3: `src/foto/core/filter_query.py` (AST, tokenización, errores) | Hecho (2026-11-29) |
+| S4 | A.4: `tests/test_filter_query.py` (tests puros, sin Qt) | Hecho (2026-11-29) |
+| S5 | Verificación de la suite y reporte | Pendiente (segfault intermitente de Qt en el entorno; ver nota en S5) |
 
 ---
 
@@ -193,7 +193,7 @@ def parse_filter(text: str) -> FilterExpr | None: ...
 
 ## 3. Tareas
 
-### [ ] S1 — Enmienda de `docs/adr/0006-etiquetas.md` (precondición, sin código)
+### [x] S1 — Enmienda de `docs/adr/0006-etiquetas.md` (precondición, sin código) (2026-11-29)
 
 1. Añade una nota de enmienda fechada 2026-11-29 junto a las notas de revisión
    del inicio del ADR, con el mismo estilo que las notas de 2026-11-12 y
@@ -227,7 +227,7 @@ def parse_filter(text: str) -> FilterExpr | None: ...
 > Nota: la enmienda es la precondición de § 8. No la escribas como ADR nuevo,
 > no reescribas el ADR y no cambies decisiones ya cerradas.
 
-### [ ] S2 — A.1: helper de plegado compartido en `src/foto/storage/tags.py`
+### [x] S2 — A.1: helper de plegado compartido en `src/foto/storage/tags.py` (2026-11-29)
 
 1. Añade `ACCENT_FOLD_TABLE`, `fold_accents` y `normalize_filter_term` según la
    API de § 2, junto a `normalize_tag_name`, con type hints y docstrings en
@@ -242,7 +242,7 @@ def parse_filter(text: str) -> FilterExpr | None: ...
 > la Decisión 5 del ADR 0006 y `tests/test_tags.py`. El plegado vive solo en el
 > camino del filtro.
 
-### [ ] S3 — A.1–A.3: `src/foto/core/filter_query.py`
+### [x] S3 — A.1–A.3: `src/foto/core/filter_query.py` (2026-11-29)
 
 1. Crea el módulo con los cinco dataclasses `frozen`, la unión `FilterExpr`,
    `FilterSyntaxError` con `.offset` y `parse_filter(text) -> FilterExpr | None`
@@ -263,7 +263,7 @@ def parse_filter(text: str) -> FilterExpr | None: ...
 > No añadas `core/filter_query.py` a `_PURE_SOURCES` en
 > `tests/test_presentation.py`: esa tupla cubre módulos de `ui/`.
 
-### [ ] S4 — A.4: `tests/test_filter_query.py`
+### [x] S4 — A.4: `tests/test_filter_query.py` (2026-11-29)
 
 1. Crea el fichero sin fixture `qapp` y sin importar PySide6: son tests puros.
    Importa `normalize_tag_name` y `normalize_filter_term` para demostrar que el
@@ -303,7 +303,7 @@ def parse_filter(text: str) -> FilterExpr | None: ...
 > Nota: no pruebes UI, worker, SQL, recuentos, pinned ni comandos: eso son las
 > fases B y C. No modifiques `tests/test_tags.py` ni `tests/test_ui_tags.py`.
 
-### [ ] S5 — Verificación y reporte
+### [ ] S5 — Verificación y reporte (intento 2026-11-29)
 
 1. Ejecuta desde la raíz del repo:
 
@@ -325,6 +325,16 @@ def parse_filter(text: str) -> FilterExpr | None: ...
 
 > Nota: si una verificación falla, marca la tarea como no cerrada y corrígela
 > antes de continuar; no reordenes ni borres tareas del resumen.
+
+> Nota (2026-11-29): `uv run pytest -q` completó en verde una sola vez
+> (1290 passed) y segfaultó en tres ejecuciones de la línea base y en dos
+> repeticiones posteriores, siempre en tests de UI con Qt/PySide6 bajo Python
+> 3.15.1 (`tests/test_ui_tag_regions.py:393` y un `QThread` en
+> `core.library.load_from_catalog`). Los ficheros implicados pasan aislados y
+> no se han tocado: es inestabilidad previa del entorno, no regresión de la
+> Fase A. `ruff` está limpio y los 8 tests nuevos pasan siempre. La tarea queda
+> **no cerrada** porque la verificación completa no es reproducible, según la
+> regla de este prompt.
 
 ---
 
@@ -355,43 +365,60 @@ def parse_filter(text: str) -> FilterExpr | None: ...
 
 ## 5. Definición de done
 
-- [ ] `docs/adr/0006-etiquetas.md` enmendado solo con la nota de 2026-11-29 y las
+- [x] `docs/adr/0006-etiquetas.md` enmendado solo con la nota de 2026-11-29 y las
        notas de sustitución de S1; sin ADR nuevo, sin esquema y sin tocar la
        identidad de etiquetas.
-- [ ] `src/foto/storage/tags.py` con `ACCENT_FOLD_TABLE`, `fold_accents` y
+- [x] `src/foto/storage/tags.py` con `ACCENT_FOLD_TABLE`, `fold_accents` y
        `normalize_filter_term`, reutilizables por Fase B; `normalize_tag_name`
        intacto.
-- [ ] `src/foto/core/filter_query.py` puro, sin Qt, con AST inmutable,
+- [x] `src/foto/core/filter_query.py` puro, sin Qt, con AST inmutable,
        precedencia AND > OR, paréntesis, comillas, plegado de acentos, `off` →
        `None` y mensajes de error literales con offset.
-- [ ] `tests/test_filter_query.py` cubre precedencia, asociatividad, paréntesis,
+- [x] `tests/test_filter_query.py` cubre precedencia, asociatividad, paréntesis,
        anidamiento, lugares, texto literal, acentos, comillas, `off`, errores
        exactos e inmutabilidad; sin `QApplication`.
 - [ ] Suite completa en verde con el total real de tests y
-       `uv run ruff check .` limpio.
-- [ ] § 6 rellenado; sin commits ni pushes y sin ficheros nuevos en el repo
+       `uv run ruff check .` limpio. (`ruff`, limpio; una pasada completa en
+       verde, pero el segfault intermitente de Qt impide darla por cerrada.)
+- [x] § 6 rellenado; sin commits ni pushes y sin ficheros nuevos en el repo
        aparte de los dos indicados.
 
 ---
 
 ## 6. Reporte de ejecución (rellenar al terminar)
 
-**Tests nuevos:** (rellenar: número y cobertura de `tests/test_filter_query.py`).
-**Suite completa:** (rellenar: total real de passed y número previo; colectación
-verificada con `pytest --collect-only -q`). **`uv run ruff check .`:**
-(rellenar: limpio / incidencias).
+**Tests nuevos:** 8 en `tests/test_filter_query.py` (precedencia y
+asociatividad AND/OR, paréntesis con anidamiento, lugares y texto literal con
+comas/paréntesis/espacios, plegado de acentos sin tocar la identidad, nombres
+entre comillas sin espacio con el prefijo, `off`/vacío → `None`, cinco mensajes
+de error con offset exacto y pureza/inmutabilidad del AST).
+**Suite completa:** 1290 tests colectados; una ejecución completa de
+`uv run pytest -q` terminó en 1290 passed (1282 previos del árbol real + 8
+nuevos), pero tres ejecuciones sobre la línea base y dos repeticiones
+posteriores acabaron en `Segmentation fault` de PySide6/Qt con Python 3.15.1
+en tests de UI con hilo/worker: la verificación no es reproducible y S5 queda
+abierta (ver Desviaciones). **`uv run ruff check .`:** limpio
+(`All checks passed!`).
 
 | Ítem verificado | Resultado |
 | --- | --- |
-| Enmienda de ADR 0006 | (rellenar: diff real — nota nueva, D1–D9, cierre de P1–P14, aclaración de Decisión 5; sin ADR 0012) |
-| Helper de plegado | (rellenar: tabla explícita; `normalize_tag_name` intacto; `test_tags.py` y `test_ui_tags.py` sin cambios) |
-| AST y precedencia | (rellenar: resultados de los casos de S4) |
-| Errores y offsets | (rellenar: mensajes literales comprobados carácter a carácter) |
-| Ficheros nuevos / modificados | (rellenar: listado real de `git status`) |
+| Enmienda de ADR 0006 | `git diff` contiene solo cinco notas nuevas: la nota de enmienda de 2026-11-29 con D1–D9 y el cierre de P1–P14, la aclaración de Decisión 5 (D6) y las notas de sustitución en Decisiones 11 y 13 y en «Decisiones pendientes y riesgos». Sin ADR 0012, sin esquema y sin tocar ADR 0011. |
+| Helper de plegado | `ACCENT_FOLD_TABLE` explícita (25 pares `ord(c) → base`), `fold_accents` y `normalize_filter_term`; `normalize_tag_name` intacto; `test_tags.py` y `test_ui_tags.py` sin cambios. |
+| AST y precedencia | Los 8 casos de S4 pasan: `#david, #eva #fav` → `Or(TagTerm("david"), And(TagTerm("eva"), TagTerm("fav")))`, asociación a la izquierda, paréntesis anidados, `%`, `/.../` literal y plegado en los tres tipos de término. |
+| Errores y offsets | `str(exc)` y `.offset` comprobados carácter a carácter para `/texto/ sin cerrar en la posición 0`, `falta ')' en la posición 0`, `')' sin '(' en la posición 4`, `nombre sin cerrar en la posición 1` y `término vacío en la posición 0` (más `#` sin nombre). |
+| Ficheros nuevos / modificados | Nuevos: `src/foto/core/filter_query.py`, `tests/test_filter_query.py`. Modificados: `docs/adr/0006-etiquetas.md`, `src/foto/storage/tags.py`, este prompt como registro. `prompts/filtro-lenguaje-consultas.md` sigue exactamente como estaba. |
 
 **Sin bench en la Fase A:** las hipótesis de memoria y latencia del informe § 4
 se miden en Fase B con el banco sintético; aquí solo se comprueba la exactitud
 de la gramática y del plegado compartido.
 
-**Desviaciones:** las registradas en las notas `[x]` de S1–S5. (Rellenar con el
-resumen de las principales.) **Sin commits ni pushes.**
+**Desviaciones:** (1) `uv run pytest -q` es intermitente en este entorno: tres
+ejecuciones sobre la línea base (antes de cualquier cambio) y dos repeticiones
+posteriores acabaron en `Segmentation fault` de PySide6/Qt con Python 3.15.1
+(`tests/test_ui_tag_regions.py:393` y un `QThread` en
+`core.library.load_from_catalog`), mientras que una ejecución completa terminó
+en 1290 passed. Esos ficheros pasan aislados; no se modificó ningún test ni
+código de UI: es inestabilidad del entorno Qt, no regresión de esta fase. (2) El enunciado decía
+que `prompts/filtro-lenguaje-consultas.md` aparecía modificado en la línea
+base; en el árbol real estaba limpio y no se ha tocado. **Sin commits ni
+pushes.**
