@@ -16,6 +16,7 @@ from PySide6.QtGui import QFont, QGuiApplication, QIcon, QImage, QPainter, QPale
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from foto.core.errors import CatalogError, LibraryError
+from foto.core.filter_query import FilterExpr, parse_filter
 from foto.core.library import LibraryLoadCancelled, load_from_catalog
 from foto.storage.availability import AVAILABLE, availability_state
 from foto.storage.catalog import CATALOG_FILE_NAME, Catalog
@@ -215,6 +216,8 @@ def _photos_from(
     should_continue: Callable[[], bool] | None = None,
     *,
     system_tag: str | None = None,
+    filter_expr: FilterExpr | None = None,
+    tag_kind: str | None = None,
 ) -> list[Photo]:
     """Fotos desde un ``Catalog`` ya abierto (T1.3): sin abrir conexiones.
 
@@ -223,13 +226,16 @@ def _photos_from(
     campo posterior. ``should_continue`` (T2.3) reenvía la guardia de
     cancelación del arranque progresivo (ADR 0011). ``system_tag`` (A.1/A.2)
     se reenvía al filtro en SQL para materializar solo las favoritas en la
-    fase 1 del arranque en dos fases (A.3).
+    fase 1 del arranque en dos fases (A.3). ``filter_expr`` y ``tag_kind``
+    (Fase B) son la vía generalizada; se reenvían sin cambiar el contrato.
     """
     return load_from_catalog(
         catalog,
         factory=Photo.from_catalog,
         should_continue=should_continue,
         system_tag=system_tag,
+        filter_expr=filter_expr,
+        tag_kind=tag_kind,
     )
 
 
@@ -274,6 +280,8 @@ def _library_snapshot(
     catalog: Catalog,
     should_continue: Callable[[], bool] | None = None,
     system_tag: str | None = None,
+    filter_expr: FilterExpr | None = None,
+    tag_kind: str | None = None,
 ) -> tuple[list[Photo], list[Tag], tuple[LocationStatus, ...]]:
     """Fotos, etiquetas y ubicaciones desde un catálogo ya abierto (A.3).
 
@@ -281,10 +289,17 @@ def _library_snapshot(
     fases compartan exactamente la misma lectura. No abre ni cierra ninguna
     conexión: el llamador es dueño del catálogo. ``system_tag`` se reenvía a
     ``_photos_from`` para materializar solo las fotos con esa etiqueta de
-    sistema; ``should_continue`` se comprueba también entre fotos y antes de
-    leer etiquetas y ubicaciones, igual que en ``load_library``.
+    sistema; ``filter_expr`` (Fase B) es la vía generalizada. ``should_continue``
+    se comprueba también entre fotos y antes de leer etiquetas y ubicaciones,
+    igual que en ``load_library``.
     """
-    photos = _photos_from(catalog, should_continue, system_tag=system_tag)
+    photos = _photos_from(
+        catalog,
+        should_continue,
+        system_tag=system_tag,
+        filter_expr=filter_expr,
+        tag_kind=tag_kind,
+    )
     if should_continue is not None and not should_continue():
         raise LibraryLoadCancelled
     return photos, _tags_from(catalog), _locations_from(catalog)
@@ -392,9 +407,11 @@ def load_library_phases(
 
     Fase B: el índice de búsqueda y el orden de cada fase se precalculan aquí,
     dentro del hilo del worker, con ``prepare_photos``; la fase 1 se entrega
-    ya preparada en el callback y la fase 2 en ``remaining_prepared``. La
-    decisión de ``use_fav``, el ``total``, la única apertura de BD, el cierre
-    en ``finally`` y la guardia ``should_continue`` no cambian.
+    ya preparada en el callback y la fase 2 en ``remaining_prepared``. El
+    booleano ``use_fav`` se sustituye por ``parse_filter('#fav')`` con
+    ``tag_kind='system'``, pero la decisión sigue siendo la misma; el
+    ``total``, la única apertura de BD, el cierre en ``finally`` y la guardia
+    ``should_continue`` no cambian.
 
     ``should_continue`` se reenvía a ambas materializaciones y se comprueba
     también entre fases: al cortar se lanza ``LibraryLoadCancelled`` y no se
@@ -421,16 +438,22 @@ def load_library_phases(
         locations = _locations_from(catalog)
         total = catalog.count_present_photos()
 
-        use_fav = (
-            find_tag_in_catalog(FAVORITE_TAG, tags) is not None
+        # La comprobación barata (etiqueta en el vocabulario + asignaciones
+        # vigentes) se conserva; cuando hay favoritas la fase 1 se expresa
+        # como una consulta filtrada en SQL con la semántica de siempre.
+        favorite_filter = (
+            parse_filter("#fav")
+            if find_tag_in_catalog(FAVORITE_TAG, tags) is not None
             and catalog.has_system_tag(FAVORITE_TAG)
+            else None
         )
         if should_continue is not None and not should_continue():
             raise LibraryLoadCancelled
         first_photos, _, _ = _library_snapshot(
             catalog,
             should_continue,
-            FAVORITE_TAG if use_fav else None,
+            filter_expr=favorite_filter,
+            tag_kind="system" if favorite_filter is not None else None,
         )
         if should_continue is not None and not should_continue():
             raise LibraryLoadCancelled
@@ -442,7 +465,7 @@ def load_library_phases(
             tags=tags,
             locations=locations,
             total=total,
-            has_more=use_fav,
+            has_more=favorite_filter is not None,
             prepared=prepare_photos(first_photos),
         )
         if on_first_phase is not None:

@@ -53,6 +53,7 @@ Uso exacto::
     QT_QPA_PLATFORM=offscreen uv run python scripts/bench_arranque.py --fotos 25000 --repeticiones 3 --interaccion
     QT_QPA_PLATFORM=offscreen uv run python scripts/bench_arranque.py --fotos 25000 --repeticiones 3 --favoritas-primero
     QT_QPA_PLATFORM=offscreen uv run python scripts/bench_arranque.py --fotos 25000 --repeticiones 3 --fase-b
+    QT_QPA_PLATFORM=offscreen uv run python scripts/bench_arranque.py --fotos 25000 --repeticiones 5 --filter-sql
 
 El directorio temporal se borra al terminar (``--keep`` para conservarlo
 e inspeccionar la biblioteca generada). El script fuerza la plataforma
@@ -505,6 +506,97 @@ def _favoritas_primero(app, raiz: Path, metadata: Path, args) -> None:
     )
 
 
+def _linea_sql(tiempos: list[float]) -> str:
+    """Mediana (mínimo entre paréntesis) y p95 en milisegundos."""
+    return (
+        f"mediana {statistics.median(tiempos) * 1000:.1f} ms "
+        f"(mín {min(tiempos) * 1000:.1f} ms) · "
+        f"p95 {_porcentil(tiempos, 0.95) * 1000:.1f} ms"
+    )
+
+
+def _filter_sql(raiz: Path, metadata: Path, args) -> None:
+    """Modo ``--filter-sql``: latencia de la consulta y objetos materializados.
+
+    Mide la consulta compilada con ``#fav`` (con y sin ``load_from_catalog``
+    posterior), el acierto de ``%malaga`` contra una ciudad con acento inyectada
+    en el banco sintético y la línea base sin filtro, todo en la misma
+    ejecución. No construye Qt ni toca los modos existentes del bench.
+    """
+    import sqlite3
+
+    from foto.core.filter_query import parse_filter
+    from foto.core.library import load_from_catalog
+
+    catalog_path = metadata / CATALOG_FILE_NAME
+    acento_hash = _hash_sintetico(0)
+    connection = sqlite3.connect(catalog_path)
+    try:
+        connection.execute(
+            "UPDATE photos SET place_city = ? WHERE hash = ?", ("Málaga", acento_hash)
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    fav = parse_filter("#fav")
+    malaga = parse_filter("%malaga")
+    esperado_fav = args.fotos // 20
+    catalog = Catalog.open_read_only(catalog_path)
+    try:
+        consulta = _medir(
+            args.repeticiones,
+            lambda: catalog.list_present_files(filter_expr=fav),
+        )
+        carga = _medir(
+            args.repeticiones,
+            lambda: load_from_catalog(catalog, filter_expr=fav),
+        )
+        consulta_y_carga = _medir(
+            args.repeticiones,
+            lambda: (
+                catalog.list_present_files(filter_expr=fav),
+                load_from_catalog(catalog, filter_expr=fav),
+            ),
+        )
+        base = _medir(args.repeticiones, lambda: load_from_catalog(catalog))
+        objetos = len(load_from_catalog(catalog, filter_expr=fav))
+        objetos_base = len(load_from_catalog(catalog))
+        aciertos = {
+            str(row["photo_hash"])
+            for row in catalog.list_present_files(filter_expr=malaga)
+        }
+    finally:
+        catalog.close()
+
+    latencia_ok = statistics.median(consulta) < 0.100
+    objetos_ok = objetos == esperado_fav and objetos != args.fotos
+    malaga_ok = aciertos == {acento_hash}
+    print("(f) filtro SQL (B.1–B.5):")
+    print(f"  consulta #fav sin materializar: {_linea_sql(consulta)}")
+    print(f"  consulta #fav + load_from_catalog: {_linea_sql(consulta_y_carga)}")
+    print(f"  load_from_catalog con #fav: {_linea_sql(carga)}")
+    print(
+        f"  objetos materializados con #fav: {objetos} "
+        f"(esperado {esperado_fav}, nunca {args.fotos})"
+    )
+    print(
+        f"  línea base sin filtro: {_linea_sql(base)} · "
+        f"objetos materializados: {objetos_base} (esperado {args.fotos})"
+    )
+    print(f"  %malaga con acento en la BD: {len(aciertos)} foto(s) {sorted(aciertos)}")
+    print(
+        f"  veredicto latencia < 100 ms (mediana consulta): "
+        f"{'OK' if latencia_ok else 'FALLA'}"
+    )
+    print(f"  veredicto objetos = {esperado_fav}: {'OK' if objetos_ok else 'FALLA'}")
+    print(f"  veredicto %malaga: {'OK' if malaga_ok else 'FALLA'}")
+    print(
+        f"  veredicto --filter-sql: "
+        f"{'OK' if (latencia_ok and objetos_ok and malaga_ok) else 'FALLA'}"
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--fotos", type=int, default=25_000)
@@ -524,6 +616,10 @@ def main() -> None:
                         help="como --favoritas-primero más los contadores de la "
                              "Fase B: índice/orden en la UI, prepare_photos en "
                              "el worker y tiempo de _apply_filter")
+    parser.add_argument("--filter-sql", action="store_true",
+                        help="mide la consulta compilada del filtro (#fav, "
+                             "%%malaga) y la materialización; omite (a), (b), "
+                             "(d) y los modos --fase-b/--favoritas-primero")
     args = parser.parse_args()
 
     from PySide6.QtWidgets import QApplication
@@ -537,6 +633,12 @@ def main() -> None:
         print(f"  construcción del catálogo (no se mide): {construccion:.1f} s")
         print(f"  condición de filesystem: {'con originales' if args.originales else 'sin originales'}")
         print()
+
+        # B.5: modo de filtro SQL. Se omiten (a), (b), (d) y los dos modos de
+        # arranque progresivo, cuya salida no cambia.
+        if args.filter_sql:
+            _filter_sql(raiz, metadata, args)
+            return
 
         # A.3/A.5 y Fase B: modo de arranque en dos fases. Se omiten (a), (b) y (d).
         if args.favoritas_primero or args.fase_b:

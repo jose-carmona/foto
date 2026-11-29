@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TypeVar
 
+from foto.core.filter_query import FilterExpr
 from foto.storage.availability import AVAILABLE, UNAVAILABLE, availability_state
 from foto.storage.catalog import TIER_RANK, Catalog
 from foto.storage.tags import TagAssignment, normalize_tag_name
@@ -237,6 +238,8 @@ def load_from_catalog[T](
     should_continue: Callable[[], bool] | None = None,
     *,
     system_tag: str | None = None,
+    filter_expr: FilterExpr | None = None,
+    tag_kind: str | None = None,
 ) -> list[T]:
     """Carga fotos desde el catálogo SQLite (solo ubicaciones activas).
 
@@ -277,6 +280,15 @@ def load_from_catalog[T](
     pero comprobar el nombre mantiene la paridad con la cláusula SQL). Con
     ``None`` el comportamiento es el de siempre: sin filtro.
 
+    ``filter_expr`` (Fase B) es el AST de ``core.filter_query``: se pasa a
+    ``catalog.list_present_files`` y el recorte de ``grouped`` ya viene hecho
+    en SQL, **antes** del bucle que llama a ``factory``. No se aplica la
+    recomprobación en memoria reservada a ``system_tag``: la consulta es la
+    única verdad del filtro. ``tag_kind`` se reenvía al compilador (el
+    arranque usa ``'system'``). Es retrocompatible: sin él, esta función se
+    comporta exactamente como antes. Las dos vías son mutuamente excluyentes
+    y el catálogo rechaza su combinación con ``ValueError``.
+
     B.3 (T1.8): la raíz de cada ubicación se convierte en ``Path`` una sola
     vez y el padre se resuelve una sola vez por directorio distinto; la hoja
     se une por nombre después. El resultado es idéntico para ficheros
@@ -284,7 +296,9 @@ def load_from_catalog[T](
     fuera un enlace simbólico queda sin resolver, mostrando la misma imagen
     a través del enlace.
     """
-    rows = catalog.list_present_files(system_tag=system_tag)
+    rows = catalog.list_present_files(
+        system_tag=system_tag, filter_expr=filter_expr, tag_kind=tag_kind
+    )
     grouped: dict[str, list] = {}
     for row in rows:
         grouped.setdefault(row["photo_hash"], []).append(row)

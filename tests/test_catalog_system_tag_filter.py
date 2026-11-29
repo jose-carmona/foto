@@ -14,11 +14,12 @@ from types import SimpleNamespace
 import pytest
 
 from foto.core.errors import TagError
+from foto.core.filter_query import parse_filter
 from foto.core.indexing import Indexer, IndexingOptions
 from foto.core.library import LibraryLoadCancelled, load_from_catalog
 from foto.storage.catalog import Catalog
 from foto.storage.config import Location
-from foto.storage.tags import FAVORITE_TAG, favorite_tag, toggle_favorite
+from foto.storage.tags import FAVORITE_TAG, favorite_tag, normalize_tag_name, toggle_favorite
 from foto.ui.models import Photo
 from tests.conftest import write_image
 
@@ -250,3 +251,176 @@ def test_factory_is_respected_with_filter(three_photos):
     assert len(filtered) == 1
     assert vars(filtered[0]) == expected
     assert vars(filtered[0])["tags"] == expected["tags"]
+
+
+# ---------------------------------------------------------------------------
+# Fase B: `filter_expr` en el catálogo (B.2, B.4 y B.5)
+# ---------------------------------------------------------------------------
+def _ensure_tag(catalog: Catalog, name: str, kind: str = "free") -> int:
+    """Crea una etiqueta si no existe y devuelve su ``id`` (la UI no está aquí)."""
+    normalized = normalize_tag_name(name)
+    row = catalog._conn.execute(
+        "SELECT id FROM tags WHERE name_normalized = ?", (normalized,)
+    ).fetchone()
+    if row is not None:
+        return int(row["id"])
+    catalog._conn.execute(
+        "INSERT INTO tags (name, name_normalized, kind, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (name, normalized, kind, NOW, NOW),
+    )
+    return int(catalog._conn.execute("SELECT last_insert_rowid()").fetchone()[0])
+
+
+def _assign(catalog: Catalog, photo_hash: str, tag_id: int, status: str = "confirmed") -> None:
+    """Asigna una etiqueta a una foto con el estado dado."""
+    catalog._conn.execute(
+        "INSERT OR IGNORE INTO photo_tags "
+        "(photo_hash, tag_id, source, status, created_at, updated_at) "
+        "VALUES (?, ?, 'manual', ?, ?, ?)",
+        (photo_hash, tag_id, status, NOW, NOW),
+    )
+    catalog.commit()
+
+
+def _hashes_for(catalog: Catalog, expr) -> set[str]:
+    """Hashes que devuelve la consulta filtrada (una foto puede tener 2 filas)."""
+    return {str(row["photo_hash"]) for row in catalog.list_present_files(filter_expr=expr)}
+
+
+def test_filter_expr_with_free_tag_keeps_system_tag_semantics(three_photos):
+    """`#favorito` filtra por etiqueta libre sin activar el filtro de sistema."""
+    catalog, hashes = three_photos
+    tag_id = _ensure_tag(catalog, "favorito")
+    _assign(catalog, hashes[0], tag_id)
+
+    expr = parse_filter("#favorito")
+    assert _hashes_for(catalog, expr) == {hashes[0]}
+    assert [photo.photo_hash for photo in load_from_catalog(catalog, filter_expr=expr)] == [
+        hashes[0]
+    ]
+    # La API antigua sigue resolviendo solo `kind='system'`.
+    assert catalog.list_present_files(system_tag="favorito") == []
+
+
+def test_filter_expr_and_or_over_tags(three_photos):
+    """AND/OR del parser se respetan en SQL y `fav` compite con etiquetas libres."""
+    catalog, hashes = three_photos
+    david = _ensure_tag(catalog, "david")
+    eva = _ensure_tag(catalog, "eva")
+    _assign(catalog, hashes[0], david)
+    _assign(catalog, hashes[1], eva)
+    toggle_favorite(catalog._conn, hashes[1], now=NOW)
+
+    assert _hashes_for(catalog, parse_filter("#david, #eva")) == {hashes[0], hashes[1]}
+    assert _hashes_for(catalog, parse_filter("#david #eva")) == set()
+    assert _hashes_for(catalog, parse_filter("#eva #fav")) == {hashes[1]}
+    assert _hashes_for(catalog, parse_filter("#david, #eva #fav")) == {
+        hashes[0],
+        hashes[1],
+    }
+
+
+def test_filter_expr_location_with_accent_in_database(three_photos):
+    """`%malaga` encuentra `Málaga` en `place_city` con cualquiera de las tres formas."""
+    catalog, hashes = three_photos
+    catalog._conn.execute(
+        "UPDATE photos SET place_city = ? WHERE hash = ?", ("Málaga", hashes[0])
+    )
+    catalog.commit()
+    for query in ("%malaga", "%Málaga", "%MALAGA"):
+        assert _hashes_for(catalog, parse_filter(query)) == {hashes[0]}
+    assert catalog.count_present_photos(filter_expr=parse_filter("%malaga")) == 1
+
+
+def test_filter_expr_text_searches_name_path_metadata_and_tag(three_photos):
+    """/texto/ cubre ruta, metadatos y nombre de etiqueta visible."""
+    catalog, hashes = three_photos
+    rows = catalog.list_present_files()
+    rel_by_hash = {str(row["photo_hash"]): str(row["rel_path"]) for row in rows}
+    target = next(photo_hash for photo_hash, rel in rel_by_hash.items() if "foto1" in rel)
+    assert _hashes_for(catalog, parse_filter("/foto1/")) == {target}
+
+    catalog._conn.execute(
+        "UPDATE photos SET camera_model = ? WHERE hash = ?", ("Memphis", hashes[1])
+    )
+    catalog.commit()
+    assert _hashes_for(catalog, parse_filter("/memphis/")) == {hashes[1]}
+
+    tag_id = _ensure_tag(catalog, "singular")
+    _assign(catalog, hashes[2], tag_id)
+    assert _hashes_for(catalog, parse_filter("/singular/")) == {hashes[2]}
+
+
+def test_filter_expr_counts_one_photo_per_hash_and_keeps_replicas(tmp_path):
+    """Dos apariciones de una foto siguen siendo una foto y una ruta canónica."""
+    ssd = tmp_path / "ssd"
+    usb = tmp_path / "usb"
+    write_image(ssd / "z" / "original.jpg", b"mismos-bytes-filter")
+    write_image(usb / "a" / "original.jpg", b"mismos-bytes-filter")
+    declared = (Location("ssd", ssd, "fast"), Location("usb", usb, "archive"))
+    catalog = Catalog.open_in_memory()
+    try:
+        _index(ssd.parent, catalog, declared)
+        photo_hash = str(catalog._conn.execute("SELECT hash FROM photos").fetchone()[0])
+        toggle_favorite(catalog._conn, photo_hash, now=NOW)
+
+        expr = parse_filter("#fav")
+        rows = catalog.list_present_files(filter_expr=expr)
+        assert len(rows) == 2
+        assert {str(row["photo_hash"]) for row in rows} == {photo_hash}
+        loaded = load_from_catalog(catalog, factory=Photo.from_catalog, filter_expr=expr)
+        assert len(loaded) == 1
+        assert loaded[0].path == (ssd / "z" / "original.jpg").resolve()
+        assert loaded[0].other_locations == ("usb:a/original.jpg",)
+        assert catalog.count_present_photos(filter_expr=expr) == 1
+    finally:
+        catalog.close()
+
+
+def test_filter_expr_excludes_rejected_and_creates_nothing(three_photos):
+    """`rejected` no cuenta y un término desconocido no crea etiquetas (D3/D4)."""
+    catalog, hashes = three_photos
+    rejected = _ensure_tag(catalog, "rechazada")
+    _assign(catalog, hashes[0], rejected, status="rejected")
+    assert _hashes_for(catalog, parse_filter("#rechazada")) == set()
+
+    before = len(catalog.tag_list())
+    unknown = parse_filter("#inexistente")
+    assert catalog.list_present_files(filter_expr=unknown) == []
+    assert load_from_catalog(catalog, filter_expr=unknown) == []
+    assert len(catalog.tag_list()) == before
+
+
+def test_count_present_photos_with_filter_differs_from_total(three_photos):
+    """Sin filtro cuenta M; con `#fav` cuenta N sobre el mismo conjunto (D8)."""
+    catalog, hashes = three_photos
+    toggle_favorite(catalog._conn, hashes[0], now=NOW)
+    assert catalog.count_present_photos() == 3
+    assert catalog.count_present_photos(filter_expr=parse_filter("#fav")) == 1
+
+
+def test_load_from_catalog_with_filter_matches_list_present_files(three_photos):
+    """La fábrica real de la UI produce exactamente los hashes de la consulta."""
+    catalog, hashes = three_photos
+    toggle_favorite(catalog._conn, hashes[0], now=NOW)
+    expr = parse_filter("#fav")
+    rows = catalog.list_present_files(filter_expr=expr)
+    loaded = load_from_catalog(catalog, factory=Photo.from_catalog, filter_expr=expr)
+    assert [photo.photo_hash for photo in loaded] == [
+        str(row["photo_hash"]) for row in rows
+    ] == [hashes[0]]
+
+
+def test_system_tag_and_filter_expr_are_mutually_exclusive(three_photos):
+    """Las dos APIs no se combinan: se rechaza con `ValueError` en español."""
+    catalog, _hashes = three_photos
+    with pytest.raises(ValueError, match="mutuamente excluyentes"):
+        catalog.list_present_files(
+            system_tag=FAVORITE_TAG, filter_expr=parse_filter("#fav")
+        )
+    with pytest.raises(ValueError, match="mutuamente excluyentes"):
+        load_from_catalog(
+            catalog, system_tag=FAVORITE_TAG, filter_expr=parse_filter("#fav")
+        )
+

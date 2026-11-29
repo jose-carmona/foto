@@ -24,9 +24,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from foto.core.errors import CatalogError, CatalogVersionError
+from foto.core.filter_query import FilterExpr
 from foto.core.geocoding import Place, PlaceRecord
 from foto.core.metadata import PhotoMetadata
 from foto.storage.config import Location
+from foto.storage.filter_sql import compile_filter
 from foto.storage.tags import (
     Tag,
     TagAssignment,
@@ -1644,7 +1646,11 @@ class Catalog:
         return assignments_by_hash(self._conn)
 
     def list_present_files(
-        self, system_tag: str | None = None
+        self,
+        system_tag: str | None = None,
+        filter_expr: FilterExpr | None = None,
+        *,
+        tag_kind: str | None = None,
     ) -> list[sqlite3.Row]:
         """Apariciones presentes de ubicaciones activas, con su contexto.
 
@@ -1663,28 +1669,58 @@ class Catalog:
         presentes de una foto etiquetada siguen viajando, de modo que la
         elección canónica por ``tier`` y el ``other_locations`` no cambian.
         Las mismas columnas y el mismo orden en ambos casos.
+
+        ``filter_expr`` (Fase B) es el AST de ``core.filter_query``. Se
+        compila con ``storage.filter_sql.compile_filter`` y el fragmento se
+        concatena entre el ``FROM``/``WHERE`` compartido y el ``ORDER BY``:
+        el filtro corre **antes** de materializar y las columnas y el orden
+        no cambian. ``tag_kind`` solo acota el compilador (``'system'`` en el
+        arranque con favoritas; ``None`` vale cualquier ``kind``, P13). Las
+        dos vías son mutuamente excluyentes por diseño: ``system_tag`` es la
+        API antigua con su SQL histórico y su recomprobación en memoria, y no
+        se delega en el compilador nuevo.
         """
-        if system_tag is None:
-            rows = self._conn.execute(_PRESENT_FILES_SQL).fetchall()
-        else:
+        if system_tag is not None and filter_expr is not None:
+            raise ValueError(
+                "system_tag y filter_expr son mutuamente excluyentes"
+            )
+        if filter_expr is not None:
+            fragment, parameters = compile_filter(filter_expr, tag_kind=tag_kind)
+            rows = self._conn.execute(
+                _PRESENT_FILES_SELECT + fragment + _PRESENT_FILES_ORDER,
+                parameters,
+            ).fetchall()
+        elif system_tag is not None:
             normalized = normalize_tag_name(system_tag)
             rows = self._conn.execute(
                 _PRESENT_FILES_SELECT + _SYSTEM_TAG_EXISTS_SQL + _PRESENT_FILES_ORDER,
                 (normalized,),
             ).fetchall()
+        else:
+            rows = self._conn.execute(_PRESENT_FILES_SQL).fetchall()
         return list(rows)
 
-    def count_present_photos(self) -> int:
+    def count_present_photos(
+        self,
+        filter_expr: FilterExpr | None = None,
+        *,
+        tag_kind: str | None = None,
+    ) -> int:
         """Número de fotos con apariciones presentes en ubicaciones activas.
 
         Cuenta fotos, no apariciones: ``COUNT(DISTINCT f.photo_hash)`` sobre
         los mismos ``JOIN`` y ``WHERE`` de ``list_present_files`` (una foto
         puede tener varias copias en ubicaciones distintas, ADR 0010). Es el
         total que la barra de estado muestra desde la fase 1 del arranque en
-        dos fases (A.3), sin filtrar por etiqueta de sistema. Sin índices ni
-        migraciones nuevas.
+        dos fases (A.3): sin argumentos sigue siendo el total **sin filtrar**
+        (D8, M = total del catálogo), con ``filter_expr`` aplica el mismo
+        fragmento compilado para que N y M salgan del mismo conjunto. Sin
+        índices ni migraciones nuevas.
         """
-        return self._scalar(_PRESENT_COUNT_SQL)
+        if filter_expr is None:
+            return self._scalar(_PRESENT_COUNT_SQL)
+        fragment, parameters = compile_filter(filter_expr, tag_kind=tag_kind)
+        return self._scalar(_PRESENT_COUNT_SQL + fragment, parameters)
 
     def has_system_tag(self, system_tag: str) -> bool:
         """Indica si alguna foto tiene vigente la etiqueta de sistema dada.
