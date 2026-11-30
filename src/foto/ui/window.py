@@ -586,13 +586,7 @@ class PhotoWindow(QMainWindow):
         self.banner.opened.connect(self._toggle_locations)
         self.banner.geometry_changed.connect(self._layout_content)
         self.banner.dismissed.connect(self._banner_dismissed)
-        self._banner_text = location_banner_text(self._locations, photos)
-        banner_parts = location_banner_parts(self._locations, photos)
-        if self._banner_text and banner_parts is not None:
-            self.banner.set_contents(*banner_parts, self._banner_text)
-            self.banner.show()
-        else:
-            self.banner.hide()
+        self._refresh_location_banner(photos)
 
         self._update_empty_state()
         self.grid.currentItemChanged.connect(self._on_current_changed)
@@ -1146,8 +1140,17 @@ class PhotoWindow(QMainWindow):
         Usa las mismas funciones puras que ``set_library``. Tras la fase 2
         hay que repetirlo con la biblioteca completa: con solo las favoritas
         de la fase 1 el recuento de «fotos no visibles» saldría corto.
+
+        El cierre del aviso es definitivo (Esc, «✕» o autocierre): una
+        recarga —por ejemplo la de ``:filter``— actualiza el texto y el
+        estado, pero no vuelve a mostrarlo. Si se mostrara, ``_dismissed``
+        seguiría a ``True`` y ni Esc ni el autocierre podrían cerrarlo.
+        ``:locations`` sigue disponible para consultar el estado.
         """
         self._banner_text = location_banner_text(self._locations, photos)
+        if self.banner.is_dismissed():
+            self.banner.hide()
+            return
         banner_parts = location_banner_parts(self._locations, photos)
         if self._banner_text and banner_parts is not None:
             self.banner.set_contents(*banner_parts, self._banner_text)

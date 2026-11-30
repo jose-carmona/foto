@@ -16,8 +16,9 @@ from PySide6.QtWidgets import QToolButton
 from foto.core.filter_query import parse_filter
 from foto.core.hashing import hash_bytes
 from foto.storage.catalog import Catalog
-from foto.storage.config import Location
+from foto.storage.config import AppConfig, Location
 from foto.storage.tags import connect_read_write, toggle_favorite
+from foto.ui import app as app_module
 from foto.ui.app import load_locations, load_photos, load_tags
 from foto.ui.window import PhotoWindow
 from tests.conftest import write_image
@@ -204,6 +205,58 @@ def test_close_button_dismisses_the_banner(qapp, library):
     assert window.banner.is_dismissed()
     assert not window.banner.isVisible()
     window.close()
+
+
+def test_dismissed_banner_does_not_reappear_after_a_filter_reload(
+    qapp, library, monkeypatch
+):
+    """Un `:filter` no resucita el aviso ya cerrado (ni lo deja colgado)."""
+    ssd = library / "ssd"
+    metadata = library / "foto-meta"
+    # Sin worker de arranque: entregamos los datos como lo haría la señal.
+    monkeypatch.setattr(
+        app_module.MainWindow, "_start_library_load", lambda *args, **kwargs: None
+    )
+    window = app_module.MainWindow(
+        ssd,
+        AppConfig(config_path=library / "config.toml", library_path=ssd, version=2),
+        metadata,
+    )
+    try:
+        window.show()
+        photos = load_photos(ssd, metadata)
+        tags = load_tags(ssd, metadata)
+        locations = load_locations(metadata)
+        app_module.MainWindow._on_library_loaded(
+            window, photos, tags, locations, len(photos), False
+        )
+        assert window.banner.isVisible()
+        assert "usb" in window._banner_text
+
+        window._dispatch("escape")
+        assert window.banner.is_dismissed()
+        assert not window.banner.isVisible()
+
+        # La recarga por filtro entrega de nuevo las ubicaciones ausentes al
+        # mismo recorrido del banner; el aviso debe seguir cerrado.
+        window._filter_pending = True
+        window._filter_generation = window._filter_expected_generation = 1
+        window._filter_pending_expr = parse_filter("#fav")
+        window._filter_pending_input = "#fav"
+        app_module.MainWindow._on_filter_loaded(
+            window, photos, tags, locations, len(photos), False
+        )
+
+        assert window._banner_text and "usb" in window._banner_text
+        assert window.banner.is_dismissed()
+        assert not window.banner.isVisible()
+        assert not window.banner._autohide.isActive()
+        # El estado sigue consultable por teclado.
+        window._toggle_locations()
+        assert window.locations_overlay.isVisible()
+        assert "usb" in window.locations_overlay.body.toPlainText()
+    finally:
+        window.close()
 
 
 def test_ghost_cells_carry_the_unavailable_role(qapp, library):
