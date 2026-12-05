@@ -402,7 +402,7 @@ class PhotoViewer(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setAccessibleName("visor de fotos")
+        self.setAccessibleName("visor de medios")
         self.canvas = PhotoCanvas(self)
 
         layout = QVBoxLayout(self)

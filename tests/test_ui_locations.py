@@ -124,7 +124,7 @@ def test_banner_lists_the_unavailable_location_and_opens_the_panel(qapp, library
     assert window.banner.isVisible()
     text = window.banner.text()
     assert "Ubicación «usb» no disponible" in text
-    assert "1 foto no visible" in text
+    assert "1 medio no visible" in text
 
     # El banner abre el panel (clic); el comando ``:locations`` es la vía de
     # teclado y se comprueba en el test siguiente.
@@ -169,7 +169,7 @@ def test_banner_has_no_mouse_only_actions_and_keeps_the_adr_text(qapp, library):
     # pruebas) aunque la tarjeta muestre el titular y el detalle por partes.
     text = window.banner.text()
     assert "Ubicación «usb» no disponible" in text
-    assert "1 foto no visible" in text
+    assert "1 medio no visible" in text
     assert window.banner.accessibleDescription() == text
     window.close()
 

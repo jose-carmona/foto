@@ -828,7 +828,7 @@ def test_banner_uses_the_adr_format_with_the_degraded_count():
     text = location_banner_text(locations, photos)
 
     assert text == (
-        "Ubicación «usb» no disponible: /Volumes/usb. 2 fotos no visibles"
+        "Ubicación «usb» no disponible: /Volumes/usb. 2 medios no visibles"
     )
 
 
@@ -838,9 +838,9 @@ def test_banner_counts_in_singular_and_formats_thousands():
 
     text = location_banner_text(locations, photos)
 
-    assert text.endswith(". 1 234 fotos no visibles")
+    assert text.endswith(". 1 234 medios no visibles")
     one = location_banner_text(locations, (_ghost("a.jpg", "usb"),))
-    assert one.endswith(". 1 foto no visible")
+    assert one.endswith(". 1 medio no visible")
 
 
 def test_banner_skips_deleted_locations_and_zero_counts():
@@ -886,7 +886,7 @@ def test_banner_parts_summarize_one_location_with_path_and_count():
 
     assert parts == (
         "Ubicación «usb» no disponible",
-        "/Volumes/usb · 2 fotos no visibles",
+        "/Volumes/usb · 2 medios no visibles",
     )
 
 
@@ -912,7 +912,7 @@ def test_banner_parts_join_locations_and_count_in_plural():
 
     assert parts == (
         "2 ubicaciones no disponibles: usb, nas",
-        "2 fotos no visibles",
+        "2 medios no visibles",
     )
 
 
@@ -955,11 +955,11 @@ def test_banner_text_counts_ghosts_only_with_missing_location(monkeypatch):
 
     assert llamadas["n"] == 1
     assert text == (
-        "Ubicación «usb» no disponible: /Volumes/usb. 2 fotos no visibles"
+        "Ubicación «usb» no disponible: /Volumes/usb. 2 medios no visibles"
     )
     assert location_banner_parts(locations, photos) == (
         "Ubicación «usb» no disponible",
-        "/Volumes/usb · 2 fotos no visibles",
+        "/Volumes/usb · 2 medios no visibles",
     )
 
 

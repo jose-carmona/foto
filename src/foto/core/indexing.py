@@ -1,4 +1,4 @@
-"""Orquestación del indexado de la fototeca como pipeline de fases.
+"""Orquestación del indexado de la biblioteca como pipeline de fases.
 
 Fases (ADR 0005): ``scan`` (recorrido, hashing, ubicaciones, metadatos y
 reconciliación), ``geocode`` (geocodificación inversa de las fotos con GPS)

@@ -29,7 +29,7 @@ TIER_KEY = "tier"
 LATEST_CONFIG_VERSION = 2
 
 #: Nombre de la única ubicación que equivale a ``[library].path`` en v1
-#: (ADR 0010): la fototeca preexistente es la principal.
+#: (ADR 0010): la biblioteca preexistente es la principal.
 DEFAULT_LOCATION_NAME = "default"
 #: Tier de compatibilidad de la ubicación ``default`` de una config v1: gana
 #: los desempates canónicos si luego se declara una ubicación ``archive``.
@@ -100,7 +100,7 @@ class ApplePhotosSettings:
 
 @dataclass(frozen=True)
 class Location:
-    """Una ubicación declarada de la fototeca (ADR 0010).
+    """Una ubicación declarada de la biblioteca (ADR 0010).
 
     ``name`` es su identidad estable (``path`` y ``tier`` pueden cambiar);
     ``path`` llega ya expandida y absoluta. ``tier`` (`fast`/`archive`) es la
@@ -283,7 +283,7 @@ def _validate_metadata_section(data: dict[str, object], base_dir: Path) -> Path 
     """Valida ``[metadata]`` (ADR 0008) y devuelve la ruta expandida o ``None``.
 
     La sección es opt-in: si no existe, la metainformación se deriva de la
-    fototeca. ``path`` admite ``~`` y rutas relativas al directorio del
+    biblioteca. ``path`` admite ``~`` y rutas relativas al directorio del
     fichero de configuración, igual que ``[library].path``.
     """
     if METADATA_SECTION not in data:
@@ -389,7 +389,7 @@ def load_config(config_path: Path | None = None) -> AppConfig:
     apple_photos = _validate_apple_photos_section(data)
 
     # ADR 0010: en v1, ``[library].path`` equivale a una única ubicación
-    # ``default`` (fast): la fototeca preexistente es la principal.
+    # ``default`` (fast): la biblioteca preexistente es la principal.
     if version < 2 and library_path is not None and not locations:
         locations = (
             Location(
@@ -455,7 +455,7 @@ def _render_canonical(version: int, library_path: Path | None) -> str:
     if library_path is not None:
         lines.append(f"{PATH_KEY} = {_escape_toml_string(str(library_path))}")
     else:
-        lines.append(f'# {PATH_KEY} = "/ruta/a/fototeca"')
+        lines.append(f'# {PATH_KEY} = "/ruta/a/biblioteca"')
     return "\n".join(lines) + "\n"
 
 
@@ -520,7 +520,7 @@ def _update_library_path(text: str, library_path: Path | None) -> str:
     def new_line(eol: str = "\n", trailing: str = "") -> str:
         if library_path is not None:
             return f"{PATH_KEY} = {active_value}{trailing}{eol}"
-        return f"# {PATH_KEY} = \"/ruta/a/fototeca\"{eol}"
+        return f"# {PATH_KEY} = \"/ruta/a/biblioteca\"{eol}"
 
     lines = text.splitlines(keepends=True)
     if not lines:
@@ -556,7 +556,7 @@ def _update_library_path(text: str, library_path: Path | None) -> str:
                 if library_path is not None:
                     result.append(f"{PATH_KEY} = {active_value}{trailing}{line_eol}")
                 else:
-                    result.append(f"# {PATH_KEY} = \"/ruta/a/fototeca\"{line_eol}")
+                    result.append(f"# {PATH_KEY} = \"/ruta/a/biblioteca\"{line_eol}")
                 replaced = True
                 continue
 

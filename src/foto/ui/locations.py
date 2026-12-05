@@ -1,4 +1,4 @@
-"""Panel de ubicaciones de la fototeca (ADR 0010, Decisión 7).
+"""Panel de ubicaciones de la biblioteca (ADR 0010, Decisión 7).
 
 ``LocationsOverlay`` muestra el estado de cada ubicación del catálogo
 (nombre, ``tier``, ruta, estado y nº de fotos). Solo presenta: los datos
@@ -81,7 +81,7 @@ def render_locations(rows: Sequence[tuple[str, str, str, str, int]]) -> str:
 
 
 class LocationsOverlay(QFrame):
-    """Estado de las ubicaciones de la fototeca, en un overlay desplazable."""
+    """Estado de las ubicaciones de la biblioteca, en un overlay desplazable."""
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)

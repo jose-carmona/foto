@@ -1,6 +1,7 @@
 # foto
 
-Una fototeca local-first para sustituir a Apple Photos, escrita en Python + Qt.
+Una biblioteca (media library, directorio de fotos y vídeos a indexar)
+local-first para sustituir a Apple Photos, escrita en Python + Qt.
 
 `foto` nace como herramienta personal: quiero gestionar mi archivo fotográfico sin
 depender de iCloud, del ecosistema Apple ni de una base de datos opaca. Los
@@ -13,7 +14,7 @@ sin conexión.
 > ordenación por fecha/cámara/lugar, ayuda integrada y temas claro/oscuro.
 > `foto-index` es un pipeline de fases (`scan` + `geocode`) que identifica las
 > fotos por el hash de su contenido, mantiene un catálogo SQLite incremental y
-> cachea las miniaturas en `<fototeca>/.foto/thumbs/`. Los favoritos (`f`) se
+> cachea las miniaturas en `<biblioteca>/.foto/thumbs/`. Los favoritos (`f`) se
 > escriben en el catálogo y `:filter <expresión>` consulta etiquetas, lugares
 > y texto en SQL antes de materializar la biblioteca
 > ([ADR 0006](docs/adr/0006-etiquetas.md)). Falta: poda de la caché de
@@ -75,7 +76,7 @@ forma de publicación o compartición.
       fotos con GPS ([ADR 0005](docs/adr/0005-fases-y-geocodificacion.md))
   - [x] Generación y caché de miniaturas desde el catálogo
     - [x] Generación asíncrona de las miniaturas visibles y decodificación escalada
-    - [x] Caché persistente en `<fototeca>/.foto/thumbs/`
+    - [x] Caché persistente en `<biblioteca>/.foto/thumbs/`
     - [ ] Poda y límite de tamaño de la caché
   - [ ] Endurecer el rendimiento para bibliotecas grandes
     - [x] Ventana de miniaturas en memoria y navegación con índices O(1)
@@ -133,7 +134,7 @@ forma de publicación o compartición.
     - Visualización de caras (personas) en la UI, a partir de las
       etiquetas `person` importadas al catálogo
   - Caras, escenas y OCR ejecutados en local
-- [ ] **Fase 6 — De fototeca a fotovideoteca**
+- [ ] **Fase 6 — Vídeo en la biblioteca: soporte de extremo a extremo**
   - Soporte de vídeo de extremo a extremo: tipos de archivo y metadatos en
     el indexador, esquema del catálogo y reproducción en el visor
 
@@ -171,7 +172,7 @@ forma de publicación o compartición.
   visor lee también de él el lugar resuelto (`place_*`, con el `address`
   completo que devolvió el servicio), con el que busca por
   municipio/región/país y ordena con `:sort location`.
-- **Miniaturas:** derivados JPEG en `<fototeca>/.foto/thumbs/`, nombrados por
+- **Miniaturas:** derivados JPEG en `<biblioteca>/.foto/thumbs/`, nombrados por
   hash de contenido, tamaño y versión. También son reconstruibles y nunca
   sustituyen al original; la caché todavía no se poda automáticamente. En
   memoria solo se conserva una ventana acotada alrededor de lo visible.
@@ -180,7 +181,7 @@ forma de publicación o compartición.
   ([ADR 0006](docs/adr/0006-etiquetas.md)); la exportación a XMP es futurible.
 - **Copias de seguridad:** destino local y, opcionalmente, S3.
 - **Configuración:** TOML en el directorio de configuración del usuario; lo
-  específico de cada biblioteca vive en `<fototeca>/.foto/`. Ver
+  específico de cada biblioteca vive en `<biblioteca>/.foto/`. Ver
   `docs/adr/0001-configuracion.md`, `docs/adr/0002-indexado.md`,
   `docs/adr/0003-consumo-del-indice-desde-el-visor.md`,
   `docs/adr/0004-cache-de-miniaturas.md` y
@@ -226,13 +227,13 @@ foto/
   - `0007-exportar-importar-metadatos.md` — exportación e importación JSON de
     tags y lugares: dos ficheros, merge aditivo idempotente y migración v5.
   - `0008-resolucion-de-ubicaciones.md` — las tres cadenas de resolución de
-    rutas (configuración, fototeca y metainformación) y la preparación para
-    la fototeca de Apple Photos.
+    rutas (configuración, biblioteca y metainformación) y la preparación para
+    la biblioteca de Apple Photos.
   - `0009-indexado-apple-photos.md` — política de escaneo de un paquete
     `.photoslibrary` (solo `originals/`), metainformación obligatoriamente
     externa y la fase `apple-import` de favoritos y personas.
   - `0000-terminologia.md` — terminología: biblioteca / media library, definición, glosario y renombrado.
-  - `0010-bibliotecas-distribuidas.md` — la fototeca en varias ubicaciones
+  - `0010-bibliotecas-distribuidas.md` — la biblioteca en varias ubicaciones
     con nombre: declaración en config v2, sincronización config ↔ catálogo,
     esquema v6 del catálogo, indexado y prune multi-ubicación, tolerancia
     a ubicaciones ausentes y retirada de `library.toml`.
@@ -259,7 +260,7 @@ uv run foto --metadata ~/Fotos.foto
 
 La UI acepta `--config PATH` y `--metadata PATH` (mismas cadenas que los CLIs,
 [ADR 0008](docs/adr/0008-resolucion-de-ubicaciones.md)); lanzar sin argumentos
-sigue funcionando desde el Finder o el lanzador. La fototeca se declara solo
+sigue funcionando desde el Finder o el lanzador. La biblioteca se declara solo
 en `config.toml` ([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)):
 `--library` ya no existe. Los overrides de línea de comandos no se persisten:
 el diálogo de primera ejecución (sin config o con ficheros v1) sigue
@@ -269,9 +270,9 @@ escribiendo solo `[library].path`; la UI nunca escribe `[metadata].path` ni
 `PYTHONPATH=src .venv/bin/python -m foto.ui.prototype` abre la demo con fotos
 falsas para revisar la interfaz sin tocar discos.
 
-## Ubicaciones: configuración, fototeca y metainformación
+## Ubicaciones: configuración, biblioteca y metainformación
 
-La fototeca se declara **solo en `config.toml`**
+La biblioteca se declara **solo en `config.toml`**
 ([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)): `[[library.locations]]`
 en `version = 2`, o `[library].path` en `version = 1` (una única ubicación
 `default`); `--library` y `FOTO_LIBRARY` ya no existen (definir esta variable
@@ -284,7 +285,7 @@ mismos resolutores en `storage/resolver.py`.
 | Ubicación | Cadena | Valor por defecto |
 | --- | --- | --- |
 | Configuración | `--config` → `FOTO_CONFIG` | `platformdirs.user_config_dir("foto")/config.toml` |
-| Fototeca | `[[library.locations]]` / `[library].path` de `config.toml` (única fuente, ADR 0010; sin CLI ni entorno) | diálogo de primera ejecución (solo UI, ficheros v1) |
+| Biblioteca | `[[library.locations]]` / `[library].path` de `config.toml` (única fuente, ADR 0010; sin CLI ni entorno) | diálogo de primera ejecución (solo UI, ficheros v1) |
 | Metainformación | `--metadata` → `FOTO_METADATA` → `[metadata].path` | `<única ubicación declarada>/.foto`; con varias, obligatorio concretarla |
 
 - El override de metadatos redirige el **directorio completo**:
@@ -310,7 +311,7 @@ mismos resolutores en `storage/resolver.py`.
   path = "~/Pictures/Photos Library.photoslibrary"
 
   [metadata]
-  # Solo hace falta si la metainformación no va dentro de la fototeca.
+  # Solo hace falta si la metainformación no va dentro de la biblioteca.
   # Admite "~" y rutas relativas al directorio de este fichero, como [library].
   path = "~/Fotos/ApplePhotos.foto"
   ```
@@ -335,10 +336,10 @@ mismos resolutores en `storage/resolver.py`.
   # Único para TODAS las ubicaciones; con varias es obligatorio.
   ```
 
-- Si la fototeca es un paquete de Apple Photos (`.photoslibrary`), la
+- Si la biblioteca es un paquete de Apple Photos (`.photoslibrary`), la
   metainformación no puede caer dentro del paquete por ninguna vía de la
   cadena ([ADR 0009](docs/adr/0009-indexado-apple-photos.md)): el nivel por
-  defecto `<fototeca>/.foto` y cualquier override que apunte dentro fallan
+  defecto `<biblioteca>/.foto` y cualquier override que apunte dentro fallan
   con un error explícito que pide una ruta externa. La regla se aplica por
   ubicación: con varias declaradas, ninguna raíz puede ser un paquete cuyo
   interior reciba la metainformación (ADR 0010).
@@ -377,7 +378,7 @@ ficheros—; `--prune` limpia solo filas del catálogo transcurrida la ventana
 reactivada cuyo escaneo aún no ha corrido se muestra vacía (sus filas siguen
 `deleted` hasta que el escaneo las repuebla).
 
-### Fototeca de Apple Photos
+### Biblioteca de Apple Photos
 
 `Photos Library.photoslibrary` es un **paquete** protegido por TCC: para leer
 su contenido el proceso necesita *Full Disk Access* (requisito del entorno,
@@ -419,7 +420,7 @@ sin interferencias con Photos. El comportamiento está decidido en el
 
 Para usarla hoy:
 
-Con la fototeca declarada en `config.toml`
+Con la biblioteca declarada en `config.toml`
 (`[library].path = "~/Pictures/Photos Library.photoslibrary"` o su
 `[[library.locations]]` equivalente) y la importación activada si se
 quieren favoritos y caras:
@@ -452,7 +453,7 @@ metainformación. Identifica cada foto por el SHA-256 de sus bytes: dos copias
 idénticas son una foto con dos ubicaciones. No modifica, mueve ni borra
 originales; solo escribe en el directorio de metainformación.
 
-Con la fototeca declarada en `config.toml` (`[library].path` o
+Con la biblioteca declarada en `config.toml` (`[library].path` o
 `[[library.locations]]`, [ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)):
 
 ```sh
@@ -546,7 +547,7 @@ Cron:
 
 ```ini
 [Unit]
-Description=Indexa la fototeca con foto-index
+Description=Indexa la biblioteca con foto-index
 After=local-fs.target
 
 [Service]
@@ -558,7 +559,7 @@ ExecStart=%h/wrk/foto/.venv/bin/foto-index --quiet
 
 ```ini
 [Unit]
-Description=Indexa la fototeca cada noche
+Description=Indexa la biblioteca cada noche
 
 [Timer]
 OnCalendar=daily
@@ -608,7 +609,7 @@ uv run foto-import --tags a.json --dry-run --verbose
 | Opción (export) | Comportamiento |
 | --- | --- |
 | `--tags` / `--places` | Selección; por defecto se exportan ambos, a ficheros separados. |
-| `--out DIR` | Directorio de destino; por defecto `<fototeca>/.foto/exports/`. |
+| `--out DIR` | Directorio de destino; por defecto `<biblioteca>/.foto/exports/`. |
 | `--dry-run` | Calcula y valida todo, no escribe ficheros. |
 | `--json` | Resumen JSON en stdout; los logs a stderr. |
 | `--quiet` / `--verbose` | Menos o más detalle. |

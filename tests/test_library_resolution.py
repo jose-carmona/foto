@@ -2,7 +2,7 @@
 
 La config es la única fuente de ubicaciones: ``resolve_locations()`` la lee
 (v1 = única ``default``; v2 = lista) y ``FOTO_LIBRARY`` definida es un error
-explícito. Los tests ya no inyectan la fototeca por entorno: usan configs de
+explícito. Los tests ya no inyectan la biblioteca por entorno: usan configs de
 fixture que los binarios reciben con ``--config``.
 """
 

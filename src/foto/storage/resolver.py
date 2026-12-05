@@ -1,6 +1,6 @@
 """Resolución de ubicaciones y metainformación compartida por los binarios.
 
-Con el ADR 0010 la fototeca se declara **solo en el fichero de
+Con el ADR 0010 la biblioteca se declara **solo en el fichero de
 configuración** — ``[[library.locations]]`` en v2; ``[library].path`` en v1
 equivale a una única ubicación ``default`` — y ``resolve_locations()`` es su
 única lectura. Desaparecen ``--library`` y ``FOTO_LIBRARY``: la presencia de
@@ -96,7 +96,7 @@ def resolve_locations(
     sources = os.environ if environment is None else environment
     if sources.get(ENVIRONMENT_LIBRARY):
         raise ConfigError(
-            "FOTO_LIBRARY ya no declara la fototeca: declara las ubicaciones "
+            "FOTO_LIBRARY ya no declara la biblioteca: declara las ubicaciones "
             "en '[[library.locations]]' de config.toml ('[library].path' en "
             "un fichero 'version = 1')"
         )

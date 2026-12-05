@@ -1696,7 +1696,7 @@ class PhotoWindow(QMainWindow):
         """
         photo = self._current_photo()
         if photo is None:
-            self.status.show_message("no hay fotos", 2000)
+            self.status.show_message("no hay medios", 2000)
             return
         if photo.gps_latitude is None or photo.gps_longitude is None:
             self.status.show_message("la foto no tiene ubicación GPS", 3000)
@@ -1725,7 +1725,7 @@ class PhotoWindow(QMainWindow):
             return
         photo = self._current_photo()
         if photo is None:
-            self.status.show_message("no hay fotos", 2000)
+            self.status.show_message("no hay medios", 2000)
             return
         if not self._open_if_available(photo):
             return
@@ -2106,7 +2106,7 @@ class PhotoWindow(QMainWindow):
             self._toggle_help(contextual=False)
             return
         if command == "locations":
-            # Estado de las ubicaciones de la fototeca (ADR 0010, Decisión 7).
+            # Estado de las ubicaciones de la biblioteca (ADR 0010, Decisión 7).
             self._toggle_locations()
             return
         if command == "sort" or command.startswith("sort "):

@@ -1281,7 +1281,7 @@ def test_set_library_rebuilds_the_unavailable_locations_banner(qapp):
 
         assert "usb" in window._banner_text
         assert "fantasma" not in window._banner_text
-        assert "1 foto no visible" in window._banner_text
+        assert "1 medio no visible" in window._banner_text
         assert not window.banner.isHidden()
         assert len(window._locations) == 1
     finally:

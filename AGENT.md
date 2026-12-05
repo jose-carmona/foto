@@ -2,7 +2,8 @@
 
 Instrucciones para agentes de IA que trabajen en este repositorio.
 
-`foto` es una fototeca local-first en Python + Qt que aspira a sustituir a Apple
+`foto` es una biblioteca (media library, directorio de fotos y vídeos a indexar)
+local-first en Python + Qt que aspira a sustituir a Apple
 Photos. Es una herramienta personal, no un producto: prioriza claridad,
 corrección y que la biblioteca sea inspeccionable por su dueño.
 
@@ -48,7 +49,7 @@ arquitectura y roadmap. Para cualquier cambio de interfaz, lee también
   ADR 0009) lee `Photos.sqlite` del paquete en solo lectura estricta
   (`storage/apple_photos.py`) e importa solo favoritos y personas al
   catálogo, con revocación import-only y respeto absoluto de lo manual.
-- El catálogo vive en `<fototeca>/.foto/catalog.sqlite`. Es reconstruible en lo
+- El catálogo vive en `<biblioteca>/.foto/catalog.sqlite`. Es reconstruible en lo
   que deriva del contenido (fotos, ubicaciones, metadatos, lugares); las
   etiquetas y los favoritos no se regeneran y exigen copia de seguridad: la vía
   de respaldo y de migración entre bibliotecas es `foto-export`/`foto-import`
@@ -59,7 +60,7 @@ arquitectura y roadmap. Para cualquier cambio de interfaz, lee también
   aplica merge aditivo idempotente (nunca borra; las filas que crea nacen
   `source='import'`). El indexador no importa Qt.
 - El visor **consume el catálogo** (`ADR 0003`): lee solo desde
-  `<fototeca>/.foto/catalog.sqlite` (apariciones `present` de ubicaciones
+  `<biblioteca>/.foto/catalog.sqlite` (apariciones `present` de ubicaciones
   activas; las rutas absolutas salen del join con `locations.path`, ADR
   0010). El arranque es **progresivo** ([ADR
   0011](docs/adr/0011-arranque-progresivo.md)): la ventana se muestra
@@ -85,7 +86,7 @@ arquitectura y roadmap. Para cualquier cambio de interfaz, lee también
 - La imagen grande del visor se decodifica en segundo plano. Las miniaturas
   visibles de la rejilla se generan en un pool de trabajo, pidiendo al lector
   una decodificación ya escalada, y se guardan en una caché persistente en
-  `<fototeca>/.foto/thumbs/` indexada por hash de contenido, tamaño y versión.
+  `<biblioteca>/.foto/thumbs/` indexada por hash de contenido, tamaño y versión.
   La caché es un derivado reconstruible; todavía no tiene poda ni límite de
   tamaño. En memoria solo se mantiene una ventana acotada de miniaturas y la
   navegación usa índices de las filas visibles. XMP no está implementado.
@@ -198,13 +199,13 @@ uv run ruff check .
 ## Configuración
 
 Decisión completa en `docs/adr/0001-configuracion.md`; las tres cadenas de
-resolución (configuración, fototeca y metainformación), en
+resolución (configuración, biblioteca y metainformación), en
 `docs/adr/0008-resolucion-de-ubicaciones.md`. Resumen operativo:
 
 - **Global del usuario:** `config.toml` en `platformdirs.user_config_dir("foto")`.
   Formato TOML, legible y editable a mano. Sección opcional `[metadata]` con
   `path` (opt-in; `save_config` nunca la escribe ni la reordena). La
-  fototeca se declara aquí —y solo aquí—: `[[library.locations]]` en
+  biblioteca se declara aquí —y solo aquí—: `[[library.locations]]` en
   `version = 2`, `[library].path` en `version = 1` (una única ubicación
   `default`); las ubicaciones de la lista se editan a mano
   ([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)).
@@ -216,15 +217,15 @@ resolución (configuración, fototeca y metainformación), en
   catálogo»: `foto-index` la sincroniza al arrancar, dentro del lock.
 - **Metainformación:** `catalog.sqlite`, `thumbs/`, `index.lock` y
   `exports/` viven juntos en el directorio resuelto, que por
-  defecto es `<fototeca>/.foto` (con una sola ubicación declarada,
+  defecto es `<biblioteca>/.foto` (con una sola ubicación declarada,
   `<única ubicación>/.foto`; con varias, obligatorio concretarla con
   `--metadata`/`FOTO_METADATA`/`[metadata].path`) y puede vivir fuera de la
-  fototeca (p. ej. la fototeca de Apple Photos: allí es obligatorio, ADR 0009,
+  biblioteca (p. ej. la biblioteca de Apple Photos: allí es obligatorio, ADR 0009,
   y *Full Disk Access* es requisito del entorno). Nunca dentro de una
   ubicación `archive` ni de un paquete Apple (ADR 0010).
 - **Secretos:** llavero del sistema o variables de entorno. Nunca en `config.toml`.
 - **Precedencia (override CLI → entorno → `config.toml` → por defecto):**
-  fototeca: sin CLI ni entorno: `[[library.locations]]` / `[library].path` de
+  biblioteca: sin CLI ni entorno: `[[library.locations]]` / `[library].path` de
   `config.toml` es la única fuente; `FOTO_LIBRARY` definida es error explícito
   y `--library` ya no existe (ADR 0010). Sin declaración, el diálogo de
   primera ejecución (solo UI, solo ficheros v1) persiste `[library].path`.
@@ -249,7 +250,7 @@ Resumen operativo:
   `apple_uuid` del v7, ADR 0009) por `(location_id, rel_path)`,
   con la tabla `locations` de ubicaciones con nombre como única referencia
   de ubicaciones.
-- **Escrituras:** solo en `<fototeca>/.foto/`. Nunca se modifican, mueven ni
+- **Escrituras:** solo en `<biblioteca>/.foto/`. Nunca se modifican, mueven ni
   borran originales. El catálogo es un índice reconstruible.
 - **Incremental:** firma `(size, mtime_ns, inode, device)`; el hash solo se
   calcula para altas y cambios. `--full` fuerza un rehash completo y reextrae
@@ -267,7 +268,7 @@ Resumen operativo:
   ubicaciones verificadas presentes en esa ejecución y de ubicaciones
   `deleted` (ventana `--prune-after` medida desde el `deleted_at` de la
   ubicación).
-- **Fototeca de Apple Photos** ([ADR 0009](docs/adr/0009-indexado-apple-photos.md)):
+- **Biblioteca de Apple Photos** ([ADR 0009](docs/adr/0009-indexado-apple-photos.md)):
   si la raíz es un paquete `.photoslibrary`, el escaneo se restringe a
   `originals/` con una `ScanPolicy` declarativa (`core/scanner.py`), inyectada
   en el `Indexer` como el resto de dependencias; la metainformación no puede

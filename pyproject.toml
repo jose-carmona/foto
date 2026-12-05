@@ -1,7 +1,7 @@
 [project]
 name = "foto"
 version = "0.1.0"
-description = "Fototeca local-first en Python + Qt"
+description = "Biblioteca local-first en Python + Qt"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }

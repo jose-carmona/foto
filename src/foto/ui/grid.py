@@ -196,7 +196,7 @@ class PhotoGrid(QListWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setAccessibleName("rejilla de fotos")
+        self.setAccessibleName("rejilla de medios")
         # Con el panel de foto abierto, la rejilla aparta las teclas del visor
         # (H/J/K/L paneo, +/−/z zoom), porque el foco sigue en la rejilla. La
         # composición de la rejilla no cambia: es la misma vista, solo recortada.

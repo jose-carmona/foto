@@ -50,7 +50,7 @@ def test_save_preserves_comments_unknown_keys_and_sections(tmp_path):
         "version = 1\n"
         "\n"
         "[library]\n"
-        'path = "/vieja/fototeca"  # pista del disco externo\n'
+        'path = "/vieja/biblioteca"  # pista del disco externo\n'
         'display = "grande"       # clave desconocida dentro de la sección\n'
         "\n"
         "# Sección desconocida para la app\n"
@@ -59,7 +59,7 @@ def test_save_preserves_comments_unknown_keys_and_sections(tmp_path):
         encoding="utf-8",
     )
 
-    new_path = tmp_path / "nueva-fototeca"
+    new_path = tmp_path / "nueva-biblioteca"
     save_config(_with_library(config, new_path))
 
     text = config.config_path.read_text(encoding="utf-8")
@@ -70,14 +70,14 @@ def test_save_preserves_comments_unknown_keys_and_sections(tmp_path):
     assert 'display = "grande"' in text
     assert "# pista del disco externo" in text
     assert f'path = "{new_path}"' in text
-    assert "/vieja/fototeca" not in text
+    assert "/vieja/biblioteca" not in text
 
     loaded = load_config(config.config_path)
     assert loaded.library_path == new_path.resolve()
 
 
 def test_save_is_idempotent(tmp_path):
-    config = _with_library(_config(tmp_path), tmp_path / "fototeca")
+    config = _with_library(_config(tmp_path), tmp_path / "biblioteca")
 
     save_config(config)
     first = config.config_path.read_text(encoding="utf-8")
@@ -87,11 +87,11 @@ def test_save_is_idempotent(tmp_path):
 
     assert first == second
     library = load_config(config.config_path).library_path
-    assert library == (tmp_path / "fototeca").resolve()
+    assert library == (tmp_path / "biblioteca").resolve()
 
 
 def test_save_rewrites_file_without_duplicating_paths(tmp_path):
-    config = _with_library(_config(tmp_path), tmp_path / "fototeca")
+    config = _with_library(_config(tmp_path), tmp_path / "biblioteca")
 
     save_config(config)
     save_config(config)
@@ -104,7 +104,7 @@ def test_save_rewrites_file_without_duplicating_paths(tmp_path):
 def test_save_rejects_future_version_instead_of_overwriting(tmp_path):
     config = _config(tmp_path)
     config.config_path.write_text(
-        "version = 99\n\n[library]\npath = \"/fototeca\"\n",
+        "version = 99\n\n[library]\npath = \"/biblioteca\"\n",
         encoding="utf-8",
     )
 
@@ -162,7 +162,7 @@ def test_save_rejects_broken_toml_instead_of_rewriting(tmp_path):
     config.config_path.write_text("version = [", encoding="utf-8")
 
     with pytest.raises(ConfigError, match="No se pudo leer"):
-        save_config(_with_library(config, tmp_path / "fototeca"))
+        save_config(_with_library(config, tmp_path / "biblioteca"))
 
     assert config.config_path.read_text(encoding="utf-8") == "version = ["
 
@@ -200,7 +200,7 @@ def test_save_inserts_path_in_existing_section_without_path(tmp_path):
         encoding="utf-8",
     )
 
-    library = tmp_path / "fototeca"
+    library = tmp_path / "biblioteca"
     save_config(_with_library(config, library))
 
     text = config.config_path.read_text(encoding="utf-8")
@@ -218,7 +218,7 @@ def test_save_adds_library_section_when_missing(tmp_path):
         encoding="utf-8",
     )
 
-    library = tmp_path / "fototeca"
+    library = tmp_path / "biblioteca"
     save_config(_with_library(config, library))
 
     text = config.config_path.read_text(encoding="utf-8")
@@ -304,7 +304,7 @@ def test_load_rejects_metadata_not_a_table(tmp_path):
 def test_save_preserves_metadata_section_byte_for_byte(tmp_path):
     metadata_block = (
         "[metadata]\n"
-        "# Solo hace falta si la metainformación no va dentro de la fototeca.\n"
+        "# Solo hace falta si la metainformación no va dentro de la biblioteca.\n"
         'path = "~/Fotos/externa.foto"  # disco externo\n'
     )
     config = _config(tmp_path)
@@ -313,17 +313,17 @@ def test_save_preserves_metadata_section_byte_for_byte(tmp_path):
         "version = 1\n"
         "\n"
         "[library]\n"
-        'path = "/vieja/fototeca"\n'
+        'path = "/vieja/biblioteca"\n'
         "\n"
         + metadata_block,
         encoding="utf-8",
     )
 
-    save_config(_with_library(config, tmp_path / "nueva-fototeca"))
+    save_config(_with_library(config, tmp_path / "nueva-biblioteca"))
 
     text = config.config_path.read_text(encoding="utf-8")
     assert metadata_block in text
-    assert f'path = "{tmp_path / "nueva-fototeca"}"' in text
+    assert f'path = "{tmp_path / "nueva-biblioteca"}"' in text
     loaded = load_config(config.config_path)
     assert loaded.metadata_path == Path("~/Fotos/externa.foto").expanduser()
 
@@ -331,7 +331,7 @@ def test_save_preserves_metadata_section_byte_for_byte(tmp_path):
 def test_canonical_file_has_no_metadata_section(tmp_path):
     config = _config(tmp_path, "nuevo.toml")
 
-    save_config(_with_library(config, tmp_path / "fototeca"))
+    save_config(_with_library(config, tmp_path / "biblioteca"))
 
     text = config.config_path.read_text(encoding="utf-8")
     assert "[metadata]" not in text
@@ -378,7 +378,7 @@ def test_load_v2_without_locations_or_path_is_valid_and_empty(tmp_path):
 
 def test_load_v2_rejects_bare_library_path(tmp_path):
     config = _config(tmp_path)
-    _write_v2(config.config_path, '[library]\npath = "/fototeca"\n')
+    _write_v2(config.config_path, '[library]\npath = "/biblioteca"\n')
 
     with pytest.raises(ConfigError, match="suelto no es válido"):
         load_config(config.config_path)
@@ -388,7 +388,7 @@ def test_load_v2_rejects_bare_library_path_even_with_the_list(tmp_path):
     config = _config(tmp_path)
     _write_v2(
         config.config_path,
-        '[library]\npath = "/fototeca"\n\n[[library.locations]]\n'
+        '[library]\npath = "/biblioteca"\n\n[[library.locations]]\n'
         'name = "ssd"\npath = "/otra"\ntier = "fast"\n',
     )
 
@@ -504,14 +504,14 @@ def test_save_config_refuses_library_path_on_a_v2_file(tmp_path):
     before = original.read_text(encoding="utf-8")
 
     with pytest.raises(ConfigError, match="version = 2"):
-        save_config(_with_library(config, tmp_path / "fototeca"))
+        save_config(_with_library(config, tmp_path / "biblioteca"))
 
     assert original.read_text(encoding="utf-8") == before
 
 
 def test_save_config_refuses_library_path_when_creating_a_v2_file(tmp_path):
     config = replace(
-        _config(tmp_path, "nuevo.toml"), version=2, library_path=tmp_path / "fototeca"
+        _config(tmp_path, "nuevo.toml"), version=2, library_path=tmp_path / "biblioteca"
     )
 
     with pytest.raises(ConfigError, match="version = 2"):

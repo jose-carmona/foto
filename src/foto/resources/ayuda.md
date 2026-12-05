@@ -17,7 +17,7 @@ Funcionan en cualquier vista.
 | --- | --- |
 | `?` / `F1` | Mostrar u ocultar esta ayuda |
 | `:` | Línea de comandos |
-| `/` | Buscar fotos |
+| `/` | Buscar medios |
 | `i` | Mostrar u ocultar el panel de metadatos |
 | `f` | Marcar o desmarcar la foto como favorita (se guarda en el catálogo) |
 | `g m` | Abrir la ubicación de la foto en el navegador (Google Maps) |
@@ -81,8 +81,8 @@ historial, `Enter` ejecuta y `Esc` cancela.
 | --- | --- |
 | `:q` / `:quit` | Salir de la aplicación |
 | `:sort` date / camera / location | Ordenar por fecha / cámara / ubicación |
-| `:filter` / `:filter off` | Filtrar fotos con una expresión, o quitar el filtro. `off` también funciona como argumento. La app abre con `#fav` aplicado si hay favoritas |
-| `:locations` | Estado de las ubicaciones de la fototeca |
+| `:filter` / `:filter off` | Filtrar medios con una expresión, o quitar el filtro. `off` también funciona como argumento. La app abre con `#fav` aplicado si hay favoritas |
+| `:locations` | Estado de las ubicaciones de la biblioteca |
 | `:help` | Abrir esta ayuda |
 
 **Lenguaje de consulta.** El argumento de `:filter` admite `#etiqueta`, `%lugar` y `/texto/`. Un espacio
@@ -101,7 +101,7 @@ nombres deben existir en el catálogo.
 
 ## Ubicaciones
 
-La fototeca puede repartirse en varios discos (`[[library.locations]]` en
+La biblioteca puede repartirse en varios discos (`[[library.locations]]` en
 `config.toml`, ADR 0010). Si un disco no está a mano —un USB desmontado, por
 ejemplo—, la ventana lo avisa con una tarjeta sobre la rejilla que se cierra
 con `Esc` —también con la «✕», o sola a los 30 segundos—: esas fotos se marcan

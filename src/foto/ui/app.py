@@ -50,7 +50,7 @@ _RAW_EXTENSIONS = {".arw", ".cr2", ".dng", ".nef", ".raf"}
 # Mismas cadenas que los CLIs (ADR 0008 y ADR 0010): la UI comparte
 # resolutores, y sus overrides de CLI no se persisten en config.toml.
 UI_EPILOG = """\
-ubicaciones de la fototeca (ADR 0010): se declaran solo en config.toml
+ubicaciones de la biblioteca (ADR 0010): se declaran solo en config.toml
   [[library.locations]] (version = 2) o [library].path (version = 1).
   No existe --library: si FOTO_LIBRARY está definida, error explícito.
   Sin declaración, el diálogo de primera ejecución persiste [library].path
@@ -69,7 +69,7 @@ def _build_ui_parser() -> argparse.ArgumentParser:
     """Parser de ``foto``: se ejecuta antes de construir nada de Qt."""
     parser = argparse.ArgumentParser(
         prog="foto",
-        description="Visor de la fototeca local.",
+        description="Visor de la biblioteca local.",
         epilog=UI_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -197,7 +197,7 @@ def load_photos(library_path: Path, metadata_dir: Path | None = None) -> list[Ph
     catalog_path = resolved_dir / CATALOG_FILE_NAME
     if not catalog_path.exists():
         raise FileNotFoundError(
-            "No hay catálogo en la metainformación de la fototeca. Ejecuta "
+            "No hay catálogo en la metainformación de la biblioteca. Ejecuta "
             "'foto-index' para crearlo."
         )
 
@@ -333,7 +333,7 @@ def load_library(
     catalog_path = resolved_dir / CATALOG_FILE_NAME
     if not catalog_path.exists():
         raise FileNotFoundError(
-            "No hay catálogo en la metainformación de la fototeca. Ejecuta "
+            "No hay catálogo en la metainformación de la biblioteca. Ejecuta "
             "'foto-index' para crearlo."
         )
 
@@ -431,7 +431,7 @@ def load_library_phases(
     catalog_path = resolved_dir / CATALOG_FILE_NAME
     if not catalog_path.exists():
         raise FileNotFoundError(
-            "No hay catálogo en la metainformación de la fototeca. Ejecuta "
+            "No hay catálogo en la metainformación de la biblioteca. Ejecuta "
             "'foto-index' para crearlo."
         )
 
@@ -540,7 +540,7 @@ def load_locations(metadata_dir: Path) -> tuple[LocationStatus, ...]:
     catalog_path = metadata_dir / CATALOG_FILE_NAME
     if not catalog_path.exists():
         raise FileNotFoundError(
-            "No hay catálogo en la metainformación de la fototeca. Ejecuta "
+            "No hay catálogo en la metainformación de la biblioteca. Ejecuta "
             "'foto-index' para crearlo."
         )
 
@@ -565,8 +565,8 @@ def load_tags(library_path: Path, metadata_dir: Path | None = None) -> list[Tag]
     catalog_path = _metadata_dir_for(library_path, metadata_dir) / CATALOG_FILE_NAME
     if not catalog_path.exists():
         raise FileNotFoundError(
-            "No se encontró el índice de la fototeca. Ejecuta 'foto-index' "
-            "para crear <fototeca>/.foto/catalog.sqlite."
+            "No se encontró el índice de la biblioteca. Ejecuta 'foto-index' "
+            "para crear <biblioteca>/.foto/catalog.sqlite."
         )
 
     try:
@@ -1167,7 +1167,7 @@ def main() -> None:
 
         directory = QFileDialog.getExistingDirectory(
             None,
-            "Seleccionar fototeca",
+            "Seleccionar biblioteca",
             str(Path.home()),
         )
         if not directory:

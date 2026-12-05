@@ -202,7 +202,7 @@ def location_rows(
 
 
 def _ghost_counts(photos: Sequence[Photo] | None) -> dict[str, int]:
-    """Fotos fantasma por ubicación canónica (cada una sabe quién la sirve)."""
+    """Medios fantasma por ubicación canónica (cada una sabe quién la sirve)."""
     ghosts: dict[str, int] = {}
     if photos is not None:
         for photo in photos:
@@ -214,7 +214,7 @@ def _ghost_counts(photos: Sequence[Photo] | None) -> dict[str, int]:
 
 
 def _degraded_count_label(count: int) -> str:
-    noun = "foto" if count == 1 else "fotos"
+    noun = "medio" if count == 1 else "medios"
     participle = "no visible" if count == 1 else "no visibles"
     return f"{_format_count(count)} {noun} {participle}"
 

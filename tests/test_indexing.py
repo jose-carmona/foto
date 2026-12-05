@@ -357,7 +357,7 @@ def test_move_library_preserves_relative_paths_and_photos(tmp_path):
     moved = tmp_path / "biblioteca-movida"
     original.rename(moved)
     # ADR 0010 (Decisión C): las rutas son relativas y el catálogo las
-    # sobrevive; al relocalizar la fototeca, el dueño redeclara la
+    # sobrevive; al relocalizar la biblioteca, el dueño redeclara la
     # ubicación (o reescanea): las filas siguen siendo válidas.
     summary = run_index(moved)
 

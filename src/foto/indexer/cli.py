@@ -30,7 +30,7 @@ from foto.storage.resolver import ORIGIN_DEFAULT, resolve_locations, resolve_met
 logger = logging.getLogger("foto.indexer")
 
 EPILOG = """\
-ubicaciones de la fototeca (ADR 0010): se declaran solo en config.toml
+ubicaciones de la biblioteca (ADR 0010): se declaran solo en config.toml
   [[library.locations]] (version = 2) o [library].path (version = 1).
   No existe --library: si FOTO_LIBRARY está definida, error explícito.
   Al arrancar, foto-index sincroniza la declaración con el catálogo:
@@ -46,7 +46,7 @@ precedencia de la metainformación (.foto, ADR 0008):
      hay que concretarla: --metadata, FOTO_METADATA o [metadata].path)
 Para el fichero de configuración: --config PATH, FOTO_CONFIG o platformdirs.
 
-fototeca de Apple Photos (.photoslibrary, ADR 0009): la política
+biblioteca de Apple Photos (.photoslibrary, ADR 0009): la política
   (solo originals/) se aplica por ubicación; la metainformación debe vivir
   fuera del paquete (--metadata, FOTO_METADATA o [metadata].path). Sin
   «Acceso total al disco» (Full Disk Access) el paquete no se puede leer.
@@ -57,7 +57,7 @@ fototeca de Apple Photos (.photoslibrary, ADR 0009): la política
 fases del pipeline (todas por defecto); --skip FASE las excluye:
   scan          recorrido del filesystem, hashing, metadatos y ausencias
   geocode       geocodificación inversa (OpenStreetMap/Nominatim) de las fotos con GPS
-  apple-import  favoritos y personas de una fototeca Apple (opt-in, ver arriba)
+  apple-import  favoritos y personas de una biblioteca Apple (opt-in, ver arriba)
 
 códigos de salida:
   0  éxito, con o sin cambios (una ubicación ausente no es error)
@@ -90,7 +90,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="foto-index",
         description=(
-            "Indexa una fototeca local: calcula el hash de contenido, guarda "
+            "Indexa una biblioteca local: calcula el hash de contenido, guarda "
             "ubicaciones relativas y extrae metadatos con exiftool."
         ),
         epilog=EPILOG,
@@ -172,7 +172,7 @@ def _check_apple_package(root: Path) -> None:
     if not present:
         raise LibraryError(
             "La raíz parece un paquete de Apple Photos pero no contiene "
-            "originals/: paquete anómalo o no es una fototeca de Photos"
+            "originals/: paquete anómalo o no es una biblioteca de Photos"
         )
 
 

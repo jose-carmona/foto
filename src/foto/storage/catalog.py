@@ -1,4 +1,4 @@
-"""Catálogo SQLite reconstruible de la fototeca.
+"""Catálogo SQLite reconstruible de la biblioteca.
 
 Esquema v6 (ADR 0010): la tabla per-foto se renombra a ``files`` —
 apariciones de fichero con clave compuesta ``(location_id, rel_path)`` y

@@ -1,4 +1,4 @@
-"""Indexado de una fototeca de Apple Photos (ADR 0009, paso 2).
+"""Indexado de una biblioteca de Apple Photos (ADR 0009, paso 2).
 
 Cubre la inyección del scanner en el ``Indexer``, el flujo incremental sobre
 ``originals/`` y la CLI con una biblioteca Apple sintética en

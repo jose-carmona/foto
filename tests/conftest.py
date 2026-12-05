@@ -152,9 +152,9 @@ def write_photos_sqlite(
 
 
 def write_v1_config(path: Path, library: Path) -> Path:
-    """Escribe un ``config.toml`` v1 que declara ``library`` como fototeca.
+    """Escribe un ``config.toml`` v1 que declara ``library`` como biblioteca.
 
-    Con el ADR 0010 la fototeca se declara solo en la configuración (sin
+    Con el ADR 0010 la biblioteca se declara solo en la configuración (sin
     ``--library`` ni ``FOTO_LIBRARY``): los tests de CLI usan este helper y
     pasan ``--config``.
     """

@@ -29,7 +29,7 @@ from foto.transfer.exporter import export_library
 logger = logging.getLogger("foto.transfer")
 
 EPILOG = """\
-ubicaciones de la fototeca (ADR 0010): se declaran solo en config.toml
+ubicaciones de la biblioteca (ADR 0010): se declaran solo en config.toml
   [[library.locations]] (version = 2) o [library].path (version = 1).
   No existe --library: si FOTO_LIBRARY está definida, error explícito.
 precedencia de la metainformación (.foto, ADR 0008):
@@ -84,7 +84,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--out",
         metavar="DIR",
         type=Path,
-        help="directorio de destino (por defecto: <fototeca>/.foto/exports/)",
+        help="directorio de destino (por defecto: <biblioteca>/.foto/exports/)",
     )
     parser.add_argument(
         "--dry-run", action="store_true", help="calcula y valida todo sin escribir ficheros"

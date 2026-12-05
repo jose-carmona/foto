@@ -16,7 +16,7 @@ from foto.core.library import IMAGE_EXTENSIONS
 
 logger = logging.getLogger(__name__)
 
-#: Sufijo del paquete de fototeca de Apple Photos (ADR 0009).
+#: Sufijo del paquete de biblioteca de Apple Photos (ADR 0009).
 APPLE_LIBRARY_SUFFIX = ".photoslibrary"
 
 #: Patrón de las variantes editadas ``<UUID>_<n>`` que el ADR 0009 excluye
@@ -28,7 +28,7 @@ APPLE_VARIANT_PATTERN: Pattern[str] = re.compile(
 
 
 def is_apple_photos_library(root: Path) -> bool:
-    """Detecta un paquete de fototeca de Apple Photos por su sufijo.
+    """Detecta un paquete de biblioteca de Apple Photos por su sufijo.
 
     Único sitio de la detección (ADR 0009, § 2): lo consumen la política de
     escaneo, el resolvedor de metainformación y la CLI. Sin mayúsculas
@@ -57,7 +57,7 @@ class ScanPolicy:
 
 
 def apple_photos_scan_policy() -> ScanPolicy:
-    """Política de escaneo de una fototeca de Apple Photos (ADR 0009, § 1).
+    """Política de escaneo de una biblioteca de Apple Photos (ADR 0009, § 1).
 
     Solo ``originals/``; dentro, se excluyen las variantes editadas
     ``<UUID>_<n>`` para preservar el invariante «un hash = una foto». Las
@@ -113,11 +113,11 @@ def _directory_error_reason(root: Path, rel_dir: str, exc: OSError) -> str:
     «Operation not permitted» anónimo.
     """
     if isinstance(exc, PermissionError) and is_apple_photos_library(root):
-        target = "el paquete de la fototeca" if not rel_dir else f"«{rel_dir}» del paquete"
+        target = "el paquete de la biblioteca" if not rel_dir else f"«{rel_dir}» del paquete"
         return (
             f"Acceso denegado por macOS (TCC) al listar {target}: concede "
             "«Acceso total al disco» (Full Disk Access) al proceso para "
-            "indexar una fototeca de Apple Photos"
+            "indexar una biblioteca de Apple Photos"
         )
     return _reason(exc)
 

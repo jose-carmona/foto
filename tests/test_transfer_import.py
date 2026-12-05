@@ -791,7 +791,7 @@ def test_cli_metadata_imports_into_the_external_dir(tmp_path, monkeypatch, capsy
     assert summary["totals"]["tags_created"] == 2
     # ADR 0010 (Decisión 8): foto-import no crea nada — sin descriptor nuevo.
     assert not (external / "library.toml").exists()
-    # La fototeca no recibe escrituras.
+    # La biblioteca no recibe escrituras.
     assert not (root / ".foto").exists()
 
 

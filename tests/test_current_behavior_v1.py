@@ -1,6 +1,6 @@
 """Caracterización del estado actual: la cadena v1 de raíz única.
 
-Antes de la fototeca distribuida (ADR 0010), fija el comportamiento
+Antes de la biblioteca distribuida (ADR 0010), fija el comportamiento
 observable de la cadena v1 —resolución, bootstrap, escaneo incremental,
 prune y carga en la UI—. La resolución se actualizó en el paso 2 (T2.2: la
 config es la única fuente y ``FOTO_LIBRARY`` es error) y el bootstrap pasó
@@ -76,7 +76,7 @@ def test_foto_library_environment_is_rejected(tmp_path, monkeypatch):
 
 def test_indexer_creates_the_catalog_directly(tmp_path):
     """Con el descriptor retirado, el catálogo se crea y abre directamente."""
-    root = tmp_path / "fototeca"
+    root = tmp_path / "biblioteca"
     root.mkdir()
     write_image(root / "una.jpg", b"bootstrap")
     (root / ".foto").mkdir()
@@ -103,7 +103,7 @@ def test_indexer_creates_the_catalog_directly(tmp_path):
 
 def test_second_run_is_idempotent_for_the_declaration(tmp_path):
     """Dos pasadas seguidas con la misma config no cambian la declaración."""
-    root = tmp_path / "fototeca"
+    root = tmp_path / "biblioteca"
     root.mkdir()
     write_image(root / "una.jpg", b"bootstrap")
     (root / ".foto").mkdir()
@@ -141,7 +141,7 @@ def test_second_run_is_idempotent_for_the_declaration(tmp_path):
 @pytest.fixture()
 def indexed_library(tmp_path):
     """Biblioteca v1 con dos imágenes indexadas y su catálogo abierto."""
-    root = tmp_path / "fototeca"
+    root = tmp_path / "biblioteca"
     root.mkdir()
     write_image(root / "2024" / "una.jpg", b"contenido-uno")
     write_image(root / "2025" / "dos.jpg", b"contenido-dos")

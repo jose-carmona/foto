@@ -59,7 +59,7 @@ class PhotoTag:
 
 @dataclass(frozen=True)
 class LocationStatus:
-    """Estado de una ubicación de la fototeca para la presentación (ADR 0010).
+    """Estado de una ubicación de la biblioteca para la presentación (ADR 0010).
 
     Los datos lógicos (nombre, ``tier``, ruta, estado, nº de fotos) salen de
     la tabla ``locations`` del catálogo —la única referencia de ubicaciones—;

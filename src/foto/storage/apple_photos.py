@@ -27,7 +27,7 @@ from foto.core.errors import ApplePhotosError
 
 logger = logging.getLogger(__name__)
 
-#: Ruta de la base de datos dentro del paquete de la fototeca.
+#: Ruta de la base de datos dentro del paquete de la biblioteca.
 DB_RELATIVE_PATH = Path("database") / "Photos.sqlite"
 
 #: Tablas y columnas que la fase necesita; el resto del modelo se ignora.

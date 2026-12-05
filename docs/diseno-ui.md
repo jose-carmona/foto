@@ -1,12 +1,13 @@
 # Diseño de la interfaz de usuario
 
 - **Estado:** vigente para el MVP
-- **Fecha:** 2026-11-19 (revisado para la fototeca distribuida; versión
+- **Fecha:** 2026-11-19 (revisado para la biblioteca (media library, directorio
+  de fotos y vídeos a indexar) distribuida; versión
   original 2026-10-29)
 - **Ámbito:** interfaz de `foto` en Omarchy (Arch + Hyprland/Wayland) y macOS.
   Complementa a `README.md`, a `docs/adr/0001-configuracion.md` y a
   `docs/adr/0010-bibliotecas-distribuidas.md`; no decide almacenamiento ni modelo
-  de datos: las ubicaciones de la fototeca, su disponibilidad y la verdad del
+  de datos: las ubicaciones de la biblioteca, su disponibilidad y la verdad del
   catálogo siguen al ADR 0010.
 - **Audiencia:** quien implemente, revise o amplíe la UI.
 
@@ -65,7 +66,7 @@ cambia la regla aquí o no se implementa.
   globales de pantalla ni capturas de escritorio.
 - **Una instancia.** Abrir otra foto reutiliza la ventana; no se abren
   ventanas nuevas. `foto` solo acepta `--config` y `--metadata` (ADR 0010):
-  la fototeca se declara en `config.toml` y no hay ruta por CLI.
+  la biblioteca se declara en `config.toml` y no hay ruta por CLI.
 
 ## Modelo de interacción
 
@@ -330,8 +331,8 @@ Vocabulario mínimo:
 | --- | --- |
 | `:q`, `:quit` | Salir de la aplicación |
 | `:sort date`, `:sort camera`, `:sort location` | Cambiar el orden de la rejilla (por defecto, fecha) |
-| `:filter`, `:filter off` | Filtrar fotos con una expresión o quitar el filtro. Sin argumento hace lo mismo que `off`. La aplicación abre con `#fav` cuando hay favoritas: la rejilla arranca solo con ellas y la carga sigue siendo ligera |
-| `:locations` | Estado de las ubicaciones de la fototeca (nombre, tier, ruta, estado y nº de fotos; ver «Panel de ubicaciones») |
+| `:filter`, `:filter off` | Filtrar medios con una expresión o quitar el filtro. Sin argumento hace lo mismo que `off`. La aplicación abre con `#fav` cuando hay favoritas: la rejilla arranca solo con ellas y la carga sigue siendo ligera |
+| `:locations` | Estado de las ubicaciones de la biblioteca (nombre, tier, ruta, estado y nº de medios; ver «Panel de ubicaciones») |
 | `:help` | Abrir la ayuda |
 
 #### Lenguaje de consulta
@@ -651,7 +652,7 @@ metainformación (ADR 0008): el catálogo es la fuente de verdad de ubicaciones,
 fotos, rutas y etiquetas (ADR 0010). Cuatro estados de arranque:
 
 - **Sin config:** diálogo de primera ejecución. Pide la carpeta de la
-  fototeca y persiste `[library].path` en un fichero v1, como hoy. Nunca
+  biblioteca y persiste `[library].path` en un fichero v1, como hoy. Nunca
   escribe `[[library.locations]]` ni `[metadata].path`; con una config v2 el
   diálogo no aparece.
 - **Config v1 sin `[library].path`:** el diálogo lo completa y persiste el
@@ -700,7 +701,7 @@ describen en las fases B y C.
 
 ### Panel de ubicaciones
 
-Muestra el estado de las ubicaciones de la fototeca leído del catálogo
+Muestra el estado de las ubicaciones de la biblioteca leído del catálogo
 (nombre, `tier`, ruta, estado `available`/`unavailable` y nº de fotos por
 ubicación): la UI no resuelve ni lista la declaración de `config.toml`
 (ADR 0010). Se abre con `:locations` o con un clic en el banner de ausencia,

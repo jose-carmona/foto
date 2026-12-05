@@ -128,7 +128,7 @@ def test_v5_migration_with_a_v1_config_uses_default(tmp_path):
     """Solo la config v1 produce la ubicación ``default`` (T1.6)."""
     path = tmp_path / "catalog.sqlite"
     _build_v5_catalog(path, [("una.jpg", HASH_A, "present")])
-    declared = (Location("default", tmp_path / "fototeca", "fast"),)
+    declared = (Location("default", tmp_path / "biblioteca", "fast"),)
 
     catalog = Catalog.open(path, declared_locations=declared)
     try:

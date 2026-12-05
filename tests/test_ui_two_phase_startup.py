@@ -770,7 +770,7 @@ def test_banner_uses_full_library_after_phase_two(qapp, tmp_path):
             qapp, lambda: len(window.photos) == 3 and not window._populate_active
         )
         assert "usb" in window._banner_text
-        assert "2 fotos no visibles" in window._banner_text
+        assert "2 medios no visibles" in window._banner_text
         degradadas = [photo for photo in window.photos.values() if not photo.available]
         assert len(degradadas) == 2
         assert all(photo.canonical_location == "usb" for photo in degradadas)

@@ -1,4 +1,4 @@
-"""Indexador de la fototeca, independiente de Qt."""
+"""Indexador de la biblioteca, independiente de Qt."""
 
 from __future__ import annotations
 

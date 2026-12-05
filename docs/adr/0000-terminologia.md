@@ -70,6 +70,21 @@ muestra N filas. No es el conjunto de ítems; ese conjunto se nombra con
 | campo `photo` / `photo_hash` del JSON de transfer | `media` / `media_hash` (formato v2) | `transfer/model.py`, exporter, importer, ADR 0007 |
 | `docs/adr/0010-fototeca-distribuida.md` | `docs/adr/0010-bibliotecas-distribuidas.md` | README, AGENT, ADR, tests |
 | variables de `scripts/bench_arranque.py` | familia `media_library_*` | bench |
+| `LibraryError` | `MediaLibraryError` | `core/errors.py`, `storage/resolver.py`, `core/scanner.py`, `indexer/cli.py` |
+| `ENVIRONMENT_LIBRARY` | `ENVIRONMENT_MEDIA_LIBRARY` | `storage/resolver.py` |
+| módulo `storage/library.py` | `storage/media_library.py` | imports, resolver, tests |
+| módulo `core/library.py` | `core/media_library.py` | imports, UI, tests |
+| `CatalogPhoto` | `CatalogMedia` | `core/library.py`, UI, tests |
+| `export_library` | `export_media_library` | `transfer/`, CLI |
+| `LIBRARY_SECTION`, `LOCATIONS_KEY`, `_validate_library_section`, `_update_library_path`, `AppConfig.library_path` | sustituidos por el lector y el escritor de config v3 | `storage/config.py` |
+| `load_library`, `load_library_phases`, `LibraryFirstPhase`, `LibraryLoadPhases`, `LibraryLoadWorker`, `LibraryLoadCancelled`, `set_library`, `set_library_loading`, `library_complete`, `_library_loading`, `_library_snapshot`, `_start_library_load`, `_on_library_*` | la misma familia con `media_library`: `load_media_library`, `MediaLibraryLoadWorker`, `MediaLibraryLoadCancelled`, … | `ui/app.py`, `core/library.py`, bench, tests |
+| `Location` (`storage/config.py`), `LocationStatus` (`ui/models.py`), `AppConfig.locations` | `MediaLibrary`, `MediaLibraryStatus`, `AppConfig.media_libraries` | config, UI, tests |
+| columna `files.location_id` e índice `files_location_idx` | `files.media_library_id` y `files_media_library_idx`, en el paso v8 | `catalog.py`, SQL |
+| `resolve_locations`, `read_locations`, `sync_locations`, `declared_locations`, `_enforce_location_rules` | la misma familia: `resolve_media_libraries`, … | `core/library.py`, `storage/sync.py`, `catalog.py` |
+| `insert_named_location`, `NamedLocationRow`, `mark_location_scanned`, `_scan_location`, `location_roots`, `frozen_locations`, `canonical_location`, `default_location`, `DEFAULT_LOCATION_NAME`, `DEFAULT_LOCATION_TIER`, … | la misma familia con `media_library` | `catalog.py`, `core/indexing.py`, `core/library.py` |
+| `LocationsOverlay`, `LocationBanner`, `location_banner_text`, `set_locations`, `load_locations`, `render_locations`, … | familia con `librar`: `LibrariesOverlay`, `LibraryBanner`, `library_banner_text`, `set_libraries`, … | `ui/locations.py`, `ui/window.py`, `ui/presentation.py` |
+| contadores del resumen `locations_total`, `pruned_locations`, `locations_scanned` | `media_libraries_total`, `pruned_media_libraries`, `media_libraries_scanned` | `core/indexing.py`, resumen JSON, CLI |
+| auxiliares de tests con `library` (`_seeded_library`, `fake_load_library_phases`, `_with_library`, …) | renombrados con el identificador de producción que ejercitan | `tests/` |
 
 **Congelado explícitamente:** `.foto/`, el nombre de la app `foto`,
 `FOTO_CONFIG`, `FOTO_METADATA`, los nombres de producto de Apple
@@ -83,9 +98,15 @@ muestra N filas. No es el conjunto de ítems; ese conjunto se nombra con
   (`[[library.locations]]`) con un aviso y se reescriben en v3.
   `FOTO_LIBRARY` pasa de error a lectura heredada con aviso;
   `FOTO_MEDIA_LIBRARY` manda si ambas están definidas. `--library` no existe.
-- **Catálogo:** `SCHEMA_VERSION = 8`; migración in situ desde v7 en una sola
-  transacción, conservando ids, etiquetas, favoritos, lugares y estados
-  `present`/`missing`. El catálogo no se descarta ni se regenera.
+- **Catálogo:** la migración avanza **un paso por ADR que toca el esquema**,
+  siempre in situ y en una transacción única, conservando ids,
+  `created_at`/`updated_at`, etiquetas, favoritos, lugares y estados
+  `present`/`missing`: **v8** en ADR 0010 (tabla de raíces `locations` →
+  `media_libraries`; columna `files.location_id` → `media_library_id` e
+  índice), **v9** en ADR 0002 (`photos` → `media`; `files.photo_hash` →
+  `files.media_hash`) y **v10** en ADR 0006 (`photo_tags` → `media_tags`).
+  El catálogo no se descarta ni se regenera. Los pasos históricos
+  `_migrate_to_v2`…`_migrate_to_v7` no se tocan.
 - **Export/import:** `FORMAT_VERSION = 2`; el importador acepta v1 (`photo`,
   `photo_hash`) y v2 (`media`, `media_hash`); el exportador escribe solo v2.
 
@@ -119,5 +140,7 @@ crea ADR 0012.
   tabla de renombrado única; las decisiones de los 11 ADR quedan intactas.
 - Negativas: tres contratos versionados (config v3, esquema v8, formato v2)
   exigen lectura retrocompatible; el renombrado tiene coste en código y tests.
-- Pendientes: las Fases B, C y D del informe ejecutan la prosa, la UI y el
-  renombrado de identificadores; este ADR solo los autoriza y los describe.
+- Pendientes: la ejecución sigue el plan por ADR de
+  `prompts/media-library-terminologia-por-adr.md` (§ 8): una fase por ADR,
+  con prompts `prompts/ejecutar-media-library-adr-NNNN.md`; este ADR ya no
+  describe fases por tipo de fichero.

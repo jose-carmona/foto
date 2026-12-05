@@ -256,7 +256,7 @@ class ThumbnailService(QObject):
         self.busy.emit(busy)
 
     def set_cache_dir(self, cache_dir: Path | None) -> None:
-        """Cambia la caché persistente al abrir otra fototeca."""
+        """Cambia la caché persistente al abrir otra biblioteca."""
         self._cache = (
             ThumbnailCache(cache_dir, self._target)
             if cache_dir is not None
