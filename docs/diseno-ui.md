@@ -5,7 +5,7 @@
   original 2026-10-29)
 - **Ámbito:** interfaz de `foto` en Omarchy (Arch + Hyprland/Wayland) y macOS.
   Complementa a `README.md`, a `docs/adr/0001-configuracion.md` y a
-  `docs/adr/0010-fototeca-distribuida.md`; no decide almacenamiento ni modelo
+  `docs/adr/0010-bibliotecas-distribuidas.md`; no decide almacenamiento ni modelo
   de datos: las ubicaciones de la fototeca, su disponibilidad y la verdad del
   catálogo siguen al ADR 0010.
 - **Audiencia:** quien implemente, revise o amplíe la UI.

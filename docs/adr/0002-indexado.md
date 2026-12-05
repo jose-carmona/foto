@@ -7,6 +7,8 @@
   Quedan fuera las miniaturas, la lectura/escritura de XMP, los tags, las caras
   y la IA. La integración con el visor queda regulada por `ADR 0003`.
 
+> Vocabulario: biblioteca / media library; véase [ADR 0000](0000-terminologia.md).
+
 ## Contexto
 
 El MVP necesita saber qué fotos hay en una biblioteca, cuáles son la misma foto

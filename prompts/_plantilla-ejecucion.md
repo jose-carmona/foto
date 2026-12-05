@@ -114,7 +114,7 @@ def {{funcion}}(..., {{parametro}}: {{Tipo}} | None = None) -> None: ...
 - Cambios de esquema, migraciones, ADRs, `README.md` ni `docs/diseno-ui.md`.
 - Cambios de teclas, comandos `:`, textos visibles o apariencia (salvo {{excepción invisible para el usuario}}).
 - {{Subsistemas vecinos que no se tocan y por qué}}.
-- Nuevas dependencias, commits, pushes o escritura en los originales de la fototeca del dueño.
+- Nuevas dependencias, commits, pushes o escritura en los originales de la biblioteca del dueño.
 
 ---
 

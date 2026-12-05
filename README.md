@@ -231,7 +231,8 @@ foto/
   - `0009-indexado-apple-photos.md` — política de escaneo de un paquete
     `.photoslibrary` (solo `originals/`), metainformación obligatoriamente
     externa y la fase `apple-import` de favoritos y personas.
-  - `0010-fototeca-distribuida.md` — la fototeca en varias ubicaciones
+  - `0000-terminologia.md` — terminología: biblioteca / media library, definición, glosario y renombrado.
+  - `0010-bibliotecas-distribuidas.md` — la fototeca en varias ubicaciones
     con nombre: declaración en config v2, sincronización config ↔ catálogo,
     esquema v6 del catálogo, indexado y prune multi-ubicación, tolerancia
     a ubicaciones ausentes y retirada de `library.toml`.
@@ -248,7 +249,7 @@ en segundo plano. La búsqueda `/` y las ordenaciones `:sort` se aplican contra
 lo cargado del índice; `g m` abre la ubicación en el navegador y `?` abre la
 ayuda integrada. Con una ubicación ausente (USB desmontado) la ventana se
 degrada y avisa —banner, `:locations` y fotos fantasma—; ver «Tolerancia» más
-abajo ([ADR 0010](docs/adr/0010-fototeca-distribuida.md)).
+abajo ([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)).
 
 ```sh
 uv sync
@@ -259,7 +260,7 @@ uv run foto --metadata ~/Fotos.foto
 La UI acepta `--config PATH` y `--metadata PATH` (mismas cadenas que los CLIs,
 [ADR 0008](docs/adr/0008-resolucion-de-ubicaciones.md)); lanzar sin argumentos
 sigue funcionando desde el Finder o el lanzador. La fototeca se declara solo
-en `config.toml` ([ADR 0010](docs/adr/0010-fototeca-distribuida.md)):
+en `config.toml` ([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)):
 `--library` ya no existe. Los overrides de línea de comandos no se persisten:
 el diálogo de primera ejecución (sin config o con ficheros v1) sigue
 escribiendo solo `[library].path`; la UI nunca escribe `[metadata].path` ni
@@ -271,7 +272,7 @@ falsas para revisar la interfaz sin tocar discos.
 ## Ubicaciones: configuración, fototeca y metainformación
 
 La fototeca se declara **solo en `config.toml`**
-([ADR 0010](docs/adr/0010-fototeca-distribuida.md)): `[[library.locations]]`
+([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)): `[[library.locations]]`
 en `version = 2`, o `[library].path` en `version = 1` (una única ubicación
 `default`); `--library` y `FOTO_LIBRARY` ya no existen (definir esta variable
 es un error explícito). Para el resto de ubicaciones se mantiene el patrón:
@@ -452,7 +453,7 @@ idénticas son una foto con dos ubicaciones. No modifica, mueve ni borra
 originales; solo escribe en el directorio de metainformación.
 
 Con la fototeca declarada en `config.toml` (`[library].path` o
-`[[library.locations]]`, [ADR 0010](docs/adr/0010-fototeca-distribuida.md)):
+`[[library.locations]]`, [ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)):
 
 ```sh
 uv sync
@@ -510,7 +511,7 @@ sin marcar error en ninguna foto; la siguiente pasada continúa por las
 `language`, `user_agent`, `request_interval_seconds` y `timeout_seconds`.
 
 La biblioteca se declara solo en `config.toml`
-([ADR 0010](docs/adr/0010-fototeca-distribuida.md)): `[[library.locations]]`
+([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)): `[[library.locations]]`
 en `version = 2`, `[library].path` en `version = 1`. `--library` ya no existe
 y `FOTO_LIBRARY` definida es un error explícito. El fichero de configuración,
 con `--config` → `FOTO_CONFIG` → `platformdirs`.

@@ -7,6 +7,8 @@
   al ADR 0003 (consumo del índice), que no cambia en lo que respecta a *qué* lee
   el visor ni *desde dónde*: solo decide *cuándo* y *en qué hilo*.
 
+> Vocabulario: biblioteca / media library; véase [ADR 0000](0000-terminologia.md).
+
 ## Contexto
 
 Tras el paso 1 de quick wins, el arranque con 25 000 fotos sigue siendo

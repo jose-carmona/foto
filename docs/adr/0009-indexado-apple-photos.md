@@ -19,6 +19,8 @@
   anotada en el roadmap, Fase 5), la visualización de caras en la UI, el ML
   local y la descarga de originales desde iCloud.
 
+> Vocabulario: biblioteca / media library; véase [ADR 0000](0000-terminologia.md).
+
 ## Contexto
 
 La fototeca de Apple Photos es un **paquete** de macOS protegido por TCC: sin
@@ -185,7 +187,7 @@ no puede caer dentro del paquete**, sea cual sea el origen de la cadena
 ### 9. Esquema v7: una columna de vínculo, sin tablas nuevas
 
 > Renumerado (2026-11-18): este esquema era «v6» cuando se redactó el ADR;
-> el número 6 lo toma el [ADR 0010](0010-fototeca-distribuida.md), que se
+> el número 6 lo toma el [ADR 0010](0010-bibliotecas-distribuidas.md), que se
 > implementa antes. Ver la nota de corrección al final.
 
 - `SCHEMA_VERSION = 7` con migración idempotente al estilo `_migrate_to_vN`
@@ -434,7 +436,7 @@ propios de Photos), `metaSchema.db`, `photos.db` (iPhoto), `protection/`,
 
 Renumeración de esquema. Redactado el 2026-11-15, este ADR definía su
 migración como «v5 → v6» (`SCHEMA_VERSION = 6`; Decisión 9, columna
-`photos.apple_uuid`). El [ADR 0010](0010-fototeca-distribuida.md)
+`photos.apple_uuid`). El [ADR 0010](0010-bibliotecas-distribuidas.md)
 (fototeca distribuida en varias ubicaciones) definió después otro cambio
 de esquema con el mismo número (renombre `locations` → `files`, tabla
 `locations` de ubicaciones con nombre, columna `location_id`, PK

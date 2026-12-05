@@ -17,6 +17,8 @@
   entre ubicaciones (feature futura), el soporte de volúmenes remotos y el
   vídeo.
 
+> Vocabulario: biblioteca / media library; véase [ADR 0000](0000-terminologia.md).
+
 ## Contexto
 
 La fototeca es hoy **una única raíz**: `--library` → `FOTO_LIBRARY` →

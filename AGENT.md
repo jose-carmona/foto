@@ -207,7 +207,7 @@ resolución (configuración, fototeca y metainformación), en
   fototeca se declara aquí —y solo aquí—: `[[library.locations]]` en
   `version = 2`, `[library].path` en `version = 1` (una única ubicación
   `default`); las ubicaciones de la lista se editan a mano
-  ([ADR 0010](docs/adr/0010-fototeca-distribuida.md)).
+  ([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)).
 - **De la biblioteca:** la tabla `locations` del catálogo (esquema v7) es la
   única referencia de ubicaciones (nombre, path, tier, estado). El
   descriptor `library.toml` ya no existe (ADR 0010): no se crea, no se lee

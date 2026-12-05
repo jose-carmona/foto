@@ -14,6 +14,8 @@
   la baja (`--sync`/`--replace`, descartada) y la copia de seguridad automática
   de la Fase 3. El pipeline de fases del indexador no cambia.
 
+> Vocabulario: biblioteca / media library; véase [ADR 0000](0000-terminologia.md).
+
 ## Contexto
 
 El ADR 0006 dejó el catálogo como **fuente de verdad de las etiquetas y los

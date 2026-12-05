@@ -39,6 +39,8 @@
 > solo de sesión y el arranque sigue aplicando `#fav` por defecto; retirada
 > total de `:tag` sin alias; sin cambios de esquema.
 
+> Vocabulario: biblioteca / media library; véase [ADR 0000](0000-terminologia.md).
+
 ## Contexto
 
 El visor tiene un favorito que solo vive en memoria (`favorite: bool` en el

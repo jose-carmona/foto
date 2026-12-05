@@ -6,6 +6,8 @@
 - **Ámbito:** miniaturas derivadas de la rejilla. Quedan fuera las imágenes
   originales del visor, XMP y los metadatos de usuario.
 
+> Vocabulario: biblioteca / media library; véase [ADR 0000](0000-terminologia.md).
+
 ## Contexto
 
 La rejilla ya genera las miniaturas visibles en segundo plano y pide al lector

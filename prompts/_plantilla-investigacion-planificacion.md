@@ -15,7 +15,7 @@
 > **Reglas de este tipo de prompt:** distinguir siempre lo **medido** de la
 > **hipótesis** y de la **propuesta**; toda cifra lleva un comando reproducible
 > y las decisiones pendientes llevan recomendación. Sin tocar originales ni la
-> fototeca del dueño, sin dependencias nuevas, sin commits ni pushes.
+> biblioteca del dueño, sin dependencias nuevas, sin commits ni pushes.
 
 ---
 

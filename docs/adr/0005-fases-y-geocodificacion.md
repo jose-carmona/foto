@@ -9,6 +9,8 @@
   del lugar en XMP. La integración en el visor (buscar y ordenar por ubicación)
   se decide aquí y se implementa en la misma entrega, en un segundo paso.
 
+> Vocabulario: biblioteca / media library; véase [ADR 0000](0000-terminologia.md).
+
 ## Contexto
 
 El indexador actual es un proceso de una sola pasada que hace tres trabajos

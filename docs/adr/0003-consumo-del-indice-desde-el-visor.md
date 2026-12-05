@@ -5,6 +5,8 @@
 - **Decide:** Jose
 - **Ámbito:** integración del visualizador con el catálogo SQLite. Quedan fuera las miniaturas, XMP, valoraciones, favoritos y la gestión de metadatos de usuario.
 
+> Vocabulario: biblioteca / media library; véase [ADR 0000](0000-terminologia.md).
+
 ## Contexto
 
 El indexador (`foto-index`) ya genera y mantiene `<fototeca>/.foto/catalog.sqlite` con las fotos, sus ubicaciones, metadatos normalizados y estado de indexado. Sin embargo, el visor actual (`src/foto/ui/app.py`) sigue recorriendo el sistema de ficheros directamente con `core.library.list_images()` para construir la rejilla.

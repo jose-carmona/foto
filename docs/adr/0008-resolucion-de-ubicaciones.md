@@ -12,6 +12,8 @@
   (ADR 0002), la exportación/importación (ADR 0007) y cualquier detalle de
   indexado específico de la fototeca de Apple Photos (solo se deja apuntado).
 
+> Vocabulario: biblioteca / media library; véase [ADR 0000](0000-terminologia.md).
+
 ## Contexto
 
 La aplicación resuelve hoy dos ubicaciones con precedencia bien definida y

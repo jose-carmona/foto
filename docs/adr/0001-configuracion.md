@@ -6,6 +6,8 @@
 - **Ámbito:** configuración de la aplicación. No cubre metadatos de fotos ni el
   catálogo, que se rigen por `README.md`.
 
+> Vocabulario: biblioteca / media library; véase [ADR 0000](0000-terminologia.md).
+
 ## Contexto
 
 `foto` es una aplicación de escritorio local-first, mono-usuario, que debe
