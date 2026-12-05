@@ -100,7 +100,7 @@ arranca desde ahí.
 
 | Orden | Fase | Qué cambia en el ADR | Consecuencias en el código | Esfuerzo |
 | --- | --- | --- | --- | --- |
-| 1 | ADR 0000 | § 5 (migración por pasos) y § 4 (filas nuevas), según N1, N4 y N5 | Solo texto: prosa, docstrings y cadenas visibles con «fototeca» y con «foto» para los ítems; test de regresión terminológico | M |
+| 1 | ADR 0000 | § 5 (migración por pasos) y § 4 (filas nuevas de N4 y N5) | Solo texto: prosa, docstrings y cadenas visibles con «fototeca» y con «foto» para los ítems; test de regresión terminológico | M |
 | 2 | ADR 0001 | Configuración v3 y lectura de v1 y v2 | `storage/config.py`: `[[media_library]]`, conversión de v1 y v2, aviso y escritura en v3 | M |
 | 3 | ADR 0010 | Título y modelo: una biblioteca por raíz declarada | Esquema v8 (`locations` pasa a `media_libraries`), sincronización, panel y `:libraries` | L |
 | 4 | ADR 0008 | Título y cadena 2: `FOTO_MEDIA_LIBRARY` con lectura heredada | `storage/resolver.py`: variable de entorno, `media_library_path`, `MediaLibraryError` | M |
@@ -251,13 +251,13 @@ de verdad son fotos. Las tres lagunas se resuelven en § 6 (N4, N5 y N7).
 
 ### 3.0 Reglas comunes a todas las fases
 
-1. **El ADR.** Se reescribe in situ con el vocabulario y el modelo nuevos. El
-   cuerpo pasa a los nombres vigentes; los nombres antiguos solo quedan en los
-   párrafos que describen la lectura de versiones anteriores o la historia del
-   esquema. Se conservan el número, el estado y la fecha del ADR. La enmienda se
-   registra con una entrada fechada en la sección «Enmiendas» (el precedente es
-   el ADR 0003) y con una línea `- **Enmendado:**` en los metadatos (decisión
-   N2). La primera mención de «biblioteca» en el ADR lleva la glosa de ADR-0000.
+1. **El ADR.** Se reescribe por completo con el vocabulario y el modelo
+   vigentes (N2). El cuerpo no conserva nombres antiguos, salvo los que el ADR
+   describa como lectura de versiones anteriores. La situación anterior queda
+   registrada como entrada fechada en la sección «Alternativas descartadas»,
+   con el motivo y la referencia a ADR-0000. Se conservan el número, el estado
+   y la fecha del ADR. La primera mención de «biblioteca» lleva la glosa de
+   ADR-0000.
 2. **El código.** Renombrado sin cambio de comportamiento: mismos filtros,
    recuentos, orden, teclas y rutas de ficheros derivados.
 3. **Los tests.** Se actualizan los que usan un identificador o un texto
@@ -304,7 +304,7 @@ identificadores `ApplePhotosLibrary`, `is_apple_photos_library`,
 `apple_library_factory`), `:sort location` y los nombres de las etiquetas del
 sistema.
 
-### 3.2 Ampliación propuesta de la tabla (decisiones N4 y N5)
+### 3.2 Ampliación de la tabla (decidida en N4 y N5)
 
 **N4: identificadores con `library` que la tabla no lista.** Regla de familia:
 `library` pasa a `media_library`.
@@ -346,9 +346,9 @@ aparezca en un texto se deja como esté hasta la fase de su ADR.
 
 **En el ADR.**
 
-1. Si se adopta N1, reescribir § 5 «Catálogo»: la migración se describe como un
-   paso por ADR (v8, v9 y v10), siempre in situ y conservando datos.
-2. Si se adoptan N4 o N5, añadir a la tabla de § 4 las filas de § 3.2.
+1. Reescribir § 5 «Catálogo»: la migración es un paso por ADR (v8, v9 y v10),
+   siempre in situ y conservando datos (N1).
+2. Añadir a la tabla de § 4 las filas de § 3.2 (N4 y N5).
 3. En «Consecuencias», sustituir el párrafo de pendientes por una referencia a
    este plan.
 
@@ -394,7 +394,7 @@ aparezca en un texto se deja como esté hasta la fase de su ADR.
 `tests/test_config_persistence.py`. La aserción «cargando el resto» de
 `tests/test_ui_progressive.py` sigue siendo válida. Los 31 «fototeca» de
 `tests/` (comentarios, docstrings y nombres locales) pasan a «biblioteca».
-Nuevo, si se adopta N3: `tests/test_media_library_terminology.py`, que lee
+Nuevo: `tests/test_media_library_terminology.py`, que lee
 ficheros sin Qt y falla si aparece «fototeca» o «fotovideoteca» fuera de
 ADR-0000 o si algún fichero de `docs/` lleva ese nombre. Cada fase siguiente
 le añade sus identificadores retirados.
@@ -475,15 +475,15 @@ nombre y se remite al ADR 0008 (regla 5 de § 2).
 **En el código.**
 
 1. **Esquema v8** en `storage/catalog.py`: nuevo `_migrate_to_v8` con
-   `ALTER TABLE locations RENAME TO media_libraries`. Con N5, el mismo paso
-   renombra la columna `files.location_id` y el índice. Una sola transacción,
+   `ALTER TABLE locations RENAME TO media_libraries`. El mismo paso renombra
+   la columna `files.location_id` y el índice (N5). Una sola transacción,
    siguiendo el patrón de `Catalog._migrate`.
 2. **Atención:** `_migrate_to_v6` también renombra una tabla `locations`, pero
    es la de apariciones de ficheros de los esquemas v1 a v5, que pasó a llamarse
    `files`. No se toca.
 3. SQL que usa la tabla de raíces: `storage/catalog.py`, `core/indexing.py`,
    `storage/sync.py`, `storage/filter_sql.py` y `core/library.py`.
-4. Con N5, los identificadores de raíz de § 3.2.
+4. Los identificadores de raíz de § 3.2 (N5).
 5. **Panel y comando:** `git mv src/foto/ui/locations.py src/foto/ui/libraries.py`;
    el título del panel pasa a «Panel de bibliotecas de medios». El comando
    cambia en el mismo cambio: `Command("libraries", "bibliotecas de medios
@@ -493,12 +493,13 @@ nombre y se remite al ADR 0008 (regla 5 de § 2).
 6. Se conservan `:sort location` y su descripción «ordenar por ubicación».
 
 **Tests.** `tests/test_ui_locations.py`, que pasa a llamarse
-`tests/test_ui_libraries.py` con N8, `tests/test_ui_help.py`,
-`tests/test_catalog_v6.py`, `tests/test_multi_location.py`,
-`tests/test_catalog_sync.py`, `tests/test_ui_tolerancia.py` y
-`tests/test_ui_two_phase_startup.py`. Nuevo: migración de un catálogo v7 con
-varias raíces, ficheros presentes y ausentes; se comprueban los recuentos antes
-y después y que `PRAGMA foreign_key_check` no devuelve filas.
+`tests/test_ui_libraries.py` (N8); `tests/test_ui_help.py`;
+`tests/test_catalog_v6.py`; `tests/test_multi_location.py`, que pasa a
+llamarse `tests/test_multi_library.py` (N8); `tests/test_catalog_sync.py`,
+`tests/test_ui_tolerancia.py` y `tests/test_ui_two_phase_startup.py`. Nuevo:
+migración de un catálogo v7 con varias raíces, ficheros presentes y ausentes;
+se comprueban los recuentos antes y después y que `PRAGMA foreign_key_check`
+no devuelve filas.
 
 **Documentación viva.** En `AGENT.md`: la viñeta de tolerancia del «Estado
 actual», «De la biblioteca» y «Multi-ubicación» de «Indexador y catálogo». En
@@ -530,14 +531,14 @@ definir `FOTO_LIBRARY` era un error; ahora se lee como valor heredado con aviso.
 2. `library_path` pasa a `media_library_path` (70 apariciones).
 3. `LibraryError` pasa a `MediaLibraryError`; también donde se lanza y se
    captura: `core/errors.py`, `core/scanner.py` e `indexer/cli.py`.
-4. Con N4, `storage/library.py` pasa a `storage/media_library.py`.
+4. `storage/library.py` pasa a `storage/media_library.py` (N4).
 
 **Tests.** `tests/test_library_resolution.py`, `tests/test_metadata_resolution.py`,
 `tests/test_library_path_cache.py`, `tests/test_ui_arguments.py` y los tests de
 `FOTO_LIBRARY` de `tests/test_cli.py`, que hoy esperan un error y pasan a
-esperar lectura con aviso. Con N8, los dos primeros cambian de nombre a
-`tests/test_media_library_resolution.py` y
-`tests/test_media_library_path_cache.py`.
+esperar lectura con aviso. Los que llevan `library` en el nombre pasan a
+`tests/test_media_library_resolution.py` y `tests/test_media_library_path_cache.py`
+(N8).
 
 **Documentación viva.** El párrafo de precedencia de «Configuración» en
 `AGENT.md` y la tabla de resolución de README.
@@ -582,8 +583,8 @@ nombra las claves del resumen JSON, así que no cambia en esta fase.
 ### Fase ADR 0006 — Etiquetas
 
 **En el ADR.** § 3 pasa a describir `tags` y `media_tags`. La historia de las
-migraciones v4 y v5 conserva los nombres de su época dentro de las entradas
-fechadas.
+migraciones v4 y v5 y sus nombres de la época quedan en una entrada fechada de
+«Alternativas descartadas» (N2).
 
 **En el código.**
 
@@ -607,13 +608,14 @@ README.
 
 **En el ADR.** § 3 pasa a «Formato de los ficheros (v2)» y declara la lectura
 de v1. Los ejemplos JSON usan `media` y `"counts": {"media": …}`. § 8
-(migración v5) conserva sus nombres históricos.
+(migración v5) queda como entrada fechada en «Alternativas descartadas», con
+sus nombres históricos (N2).
 
 **En el código (`src/foto/transfer/`).**
 
 1. `FORMAT_VERSION = 2`. El exportador escribe `media` y `media_hash`.
 2. El importador acepta v1 (`photo`, `photo_hash`) y v2.
-3. Con N4, `export_library` pasa a `export_media_library`.
+3. `export_library` pasa a `export_media_library` (N4).
 
 **Tests.** `tests/test_transfer_export.py` y `tests/test_transfer_import.py`.
 Nuevo: un fichero v1 se importa igual que antes y la exportación escribe v2.
@@ -652,12 +654,15 @@ se han modificado.
    `MediaViewer`. `ui/grid.py`: `PhotoGrid` pasa a `MediaGrid`. `ui/window.py`:
    `PhotoWindow` pasa a `MediaWindow`.
 5. `tests/ui_factories.py`: `make_photo` pasa a `make_media_item`.
-6. Con N7, se conservan los identificadores con `photo` que no están en la
-   tabla (`window.photos`, `set_photos`, `load_photos`, `PhotoMetadata`,
+6. Se conservan, por decisión N7, los identificadores con `photo` que no están
+   en la tabla (`window.photos`, `set_photos`, `load_photos`, `PhotoMetadata`,
    `PHOTO_ROLE`, las funciones SQL `photo_*`).
 
 **Tests.** Todos los de UI, porque importan `PhotoWindow` o `Photo`;
 `tests/test_presentation.py` tiene las 40 líneas con identificadores.
+`tests/test_library_taken_format.py` pasa a llamarse
+`tests/test_media_library_taken_format.py` (N8), porque ejercita el módulo que
+se renombra.
 
 **Documentación viva.** «Estado actual» de `AGENT.md` (el modelo de UI y sus
 clases) y la mención a `PhotoGrid` de `docs/diseno-ui.md`.
@@ -729,10 +734,10 @@ No corresponde a un ADR. Recoge los extremos que ninguna fase cubre sola.
 | «fototeca» o «fotovideoteca» en README, `AGENT.md`, `pyproject.toml`, `docs/diseno-ui.md`, `src/` y `tests/` | 115 líneas | 0 | 0 | Medida / objetivo |
 | «fototeca» o «fotovideoteca» en los ADR 0001–0011 | 68 líneas | 68 | 0 | Medida / objetivo |
 | Identificadores con `library` fuera de las excepciones | 319 apariciones de la palabra y 65 identificadores más | Sin cambio | 0 | Medida / objetivo |
-| Identificadores con `location` que nombran raíces | Unas 1300 apariciones | Sin cambio | 0 con N5; sin cambio sin N5 | Estimación a completar con `grep` / decisión N5 |
-| Versiones de configuración, esquema y formato | 2 / 7 / 1 | 2 / 7 / 1 | 3 / 10 / 2 con N1 | Diseño |
+| Identificadores con `location` que nombran raíces | Unas 1300 apariciones | Sin cambio | 0 (N5) | Estimación a completar con `grep` |
+| Versiones de configuración, esquema y formato | 2 / 7 / 1 | 2 / 7 / 1 | 3 / 10 / 2 (N1) | Diseño |
 | Tests | 1321 (registrado el 2026-12-03) | 1321 más el test de regresión | 1321 más los tests de migración | Registro / propuesta |
-| ADR reescritos con enmienda fechada | 0 de 11 | 0 de 11 | 11 de 11 | Objetivo |
+| ADR reescritos con su situación anterior en «Alternativas descartadas» | 0 de 11 | 0 de 11 | 11 de 11 | Objetivo |
 
 **Protocolo de medición:** ejecutar los comandos de § 1 antes de la primera
 fase, al cerrar cada fase y al cerrar el plan; anotar el recuento por grupo. La
@@ -760,19 +765,20 @@ intermitente conocido, con el recolector de basura desactivado, como documenta
    ADR-0000; el DDL histórico y las migraciones `_migrate_to_v2` a
    `_migrate_to_v7` de `storage/catalog.py`; los lectores de formatos antiguos
    (v1 y v2 en `storage/config.py`, `FOTO_LIBRARY` en `storage/resolver.py`,
-   formato v1 en `transfer/`); los nombres de producto de Apple; los párrafos
-   fechados de los ADR que cuentan historia. El test de regresión es la
+   formato v1 en `transfer/`); los nombres de producto de Apple; las entradas
+   fechadas de «Alternativas descartadas» de los ADR. El test de regresión es la
    definición operativa de esta lista.
 3. **Versiones.** Configuración `version = 3` con `[[media_library]]` y lectura
    de v1 y v2 con aviso; `FOTO_MEDIA_LIBRARY` con lectura heredada de
    `FOTO_LIBRARY`; formato de export/import v2 con lectura de v1; esquema
-   migrado in situ desde v7 hasta la versión final, con un paso por ADR si se
-   adopta N1. `--library` sigue sin existir.
+   migrado in situ desde v7 hasta la versión final (v10), con un paso por ADR
+   (N1). `--library` sigue sin existir.
 4. **Contrato de comandos.** `COMMANDS`, `ayuda.md` y `docs/diseno-ui.md`
    coinciden en los dos sentidos; `:libraries` se describe como «bibliotecas de
    medios disponibles»; `:sort location` y el resto de atajos no cambian.
-5. **Por fase.** El ADR lleva su entrada de enmienda con fecha y conserva
-   número, estado y fecha originales; suite completa y `ruff` en verde.
+5. **Por fase.** El ADR queda reescrito y su situación anterior registrada en
+   «Alternativas descartadas» con fecha; conserva número, estado y fecha
+   originales; suite completa y `ruff` en verde.
 6. **Sin efectos colaterales.** Ningún ADR 0012, ninguna dependencia nueva,
    ningún commit ni push, ningún original modificado.
 7. **`prompts/`.** Solo se añaden los prompts de ejecución de este plan. El
@@ -795,22 +801,25 @@ D16 (lectura antigua con aviso, migración in situ, formato v2 con lectura de
 v1) se mantiene en su sustancia. Solo cambia la cifra de la versión final del
 esquema, que depende de N1.
 
-### Nuevas, pendientes de cerrar antes de escribir el primer prompt
+### Cerradas el 2026-12-05
 
-| # | Decisión | Recomendación | Alternativa | Afecta a |
-| --- | --- | --- | --- | --- |
-| N1 | Cuántos pasos de migración tiene el esquema | Uno por ADR que lo toque: v8 (ADR 0010), v9 (ADR 0002) y v10 (ADR 0006). Es el patrón del repositorio y mantiene cada fase autónoma | Una sola migración de v7 a v8 en la fase ADR 0002, que renombraría también tablas de otros dos ADR | Fases ADR 0010, 0002 y 0006; § 5 de ADR-0000 |
-| N2 | Forma de la enmienda de cada ADR | Reescritura in situ, entrada fechada en «Enmiendas» y línea «Enmendado» en los metadatos | Conservar el texto original y añadir solo una sección de enmienda; los nombres antiguos seguirían en el cuerpo | Las once fases con ADR |
-| N3 | Cuándo nace el test de regresión terminológico | En la fase ADR 0000, y cada fase lo amplía | Crearlo solo en el cierre; hasta entonces nada impide que el término vuelva | Todas |
-| N4 | Identificadores con `library` que la tabla de ADR-0000 no lista | Renombrarlos con la regla de familia `media_library` (§ 3.2). Sin ello no se cumple el criterio 2 | Dejarlos | Fases ADR 0001, 0003, 0007, 0008 y 0011 |
-| N5 | Identificadores con `location` en el sentido de raíz | Renombrarlos en la fase ADR 0010 (§ 3.2). La tabla se llamará `media_libraries` y el código debe decir lo mismo | Dejarlos: la tabla cambiaría de nombre y el código seguiría diciendo `location_id`, `Location` y `sync_locations` | Fase ADR 0010 (en torno a 1300 apariciones, tests incluidos) |
-| N6 | «Ubicación» en la prosa cuando nombra una raíz | Escribir «biblioteca»; conservar «ubicación» solo en el sentido geográfico | Cambiar solo la forma prohibida «ubicación de la biblioteca» | Prosa de los ADR y de la documentación viva |
-| N7 | Identificadores con `photo` que la tabla no lista (`window.photos`, `set_photos`, `load_photos`, `PhotoMetadata`, `PHOTO_ROLE`, funciones SQL `photo_*`) | No renombrarlos ahora: hoy todos los ítems son fotos. Se revisan con el soporte de vídeo de la Fase 6 del roadmap | Ampliar el renombrado a toda la familia `photo` | Fases ADR 0002 y 0003 |
-| N8 | Ficheros de test cuyo nombre contiene un identificador renombrado | Renombrarlos con él (`test_ui_libraries.py`, `test_media_library_resolution.py`, `test_media_library_path_cache.py`) | Conservar los nombres | Fases ADR 0003, 0008, 0010 y 0011 |
+| # | Decisión | Elección | Alternativa descartada |
+| --- | --- | --- | --- |
+| N1 | Pasos de migración del esquema | Uno por ADR que lo toque: v8 (ADR 0010), v9 (ADR 0002) y v10 (ADR 0006). Es el patrón del repositorio; la versión final es 10 y ADR-0000 § 5 se actualiza en la fase ADR 0000 | Una sola migración de v7 a v8 en la fase ADR 0002 |
+| N2 | Forma de la enmienda de cada ADR | Reescritura completa del cuerpo con el vocabulario y el modelo vigentes; la situación anterior queda registrada como entrada fechada en «Alternativas descartadas», con el motivo y la referencia a ADR-0000. Número, estado y fecha se conservan | Reescritura parcial con entrada en «Enmiendas»; conservar el texto original y añadir solo una sección de enmienda |
+| N3 | Test de regresión terminológico | Nace en la fase ADR 0000 y cada fase lo amplía con sus identificadores retirados | Crearlo solo en el cierre |
+| N4 | Identificadores con `library` fuera de la tabla de ADR-0000 | Se renombran con la regla de familia `media_library` (§ 3.2), para poder cumplir el criterio 2 | Dejarlos |
+| N5 | Identificadores con `location` que nombran raíces | Se renombran en la fase ADR 0010 (§ 3.2), incluida la columna `files.location_id`; el sentido geográfico se conserva | Dejarlos |
+| N6 | «Ubicación» en la prosa | «Biblioteca» cuando nombra una raíz; «ubicación» solo en el sentido geográfico. Los títulos siguen la regla (ADR 0008 «Resolución de rutas…», ADR 0010 «Bibliotecas distribuidas…») | Cambiar solo la forma prohibida |
+| N7 | Identificadores con `photo` fuera de la tabla | No se renombran ahora: hoy todos los ítems son fotos. Se revisan con el soporte de vídeo de la Fase 6 del roadmap | Renombrar toda la familia `photo` |
+| N8 | Ficheros de test con identificadores renombrados | Se renombran con él: `test_ui_libraries.py`, `test_multi_library.py`, `test_media_library_resolution.py`, `test_media_library_path_cache.py` y `test_media_library_taken_format.py`. Se conservan `test_apple_library.py` (producto de Apple) y `test_ui_load_photos.py` (`load_photos`, por N7) | Conservar los nombres |
 
-**Detalles que fija cada prompt sin abrir estas decisiones:** el mecanismo del
-aviso de formato antiguo (§ 3, fase ADR 0001), la lista completa de auxiliares
-de tests que se renombran y el texto exacto de cada entrada de «Enmiendas».
+### Abiertas
+
+Ninguna. Los detalles de implementación que queden (el mecanismo del aviso de
+formato antiguo de la fase ADR 0001, la lista completa de auxiliares de tests
+que se renombran y el texto de cada entrada de «Alternativas descartadas») los
+fija el prompt de cada fase.
 
 ---
 
@@ -835,22 +844,21 @@ de tests que se renombran y el texto exacto de cada entrada de «Enmiendas».
 
 ## 8. Orden de ejecución recomendado
 
-1. **Cerrar N1–N8.** Hasta entonces no se escribe ningún prompt.
-2. **Fase ADR 0000**, prompt `prompts/ejecutar-media-library-adr-0000.md`.
+1. **Fase ADR 0000**, prompt `prompts/ejecutar-media-library-adr-0000.md`.
    Retira el término prohibido de toda la documentación que no es un ADR, del
    código y de los tests, y crea el test de regresión.
-3. **Fases ADR 0001 y ADR 0010**, en ese orden: la configuración v3 y, a
+2. **Fases ADR 0001 y ADR 0010**, en ese orden: la configuración v3 y, a
    continuación, el ADR que describe el modelo de varias bibliotecas. Van
    juntas para que el ADR 0010 no quede describiendo la configuración antigua.
-4. **Fases ADR 0008, 0002, 0006 y 0007**: resolución, indexado, etiquetas y
+3. **Fases ADR 0008, 0002, 0006 y 0007**: resolución, indexado, etiquetas y
    exportación. Las tres últimas estrenan un paso de migración o una versión de
    formato.
-5. **Fases ADR 0009, 0004 y 0005**: solo texto del ADR. Se ejecutan seguidas.
-6. **Fases ADR 0003 y 0011**: el visor y su arranque. Van al final porque sus
+4. **Fases ADR 0009, 0004 y 0005**: solo texto del ADR. Se ejecutan seguidas.
+5. **Fases ADR 0003 y 0011**: el visor y su arranque. Van al final porque sus
    identificadores se usan en todos los tests de UI.
-7. **Cierre**, prompt `prompts/ejecutar-media-library-cierre.md`.
+6. **Cierre**, prompt `prompts/ejecutar-media-library-cierre.md`.
 
-Los prompts de los pasos 3 a 6 se llaman
+Los prompts de los pasos 1 a 5 se llaman
 `prompts/ejecutar-media-library-adr-NNNN.md`, con el número del ADR. Sin
 commits ni pushes.
 
