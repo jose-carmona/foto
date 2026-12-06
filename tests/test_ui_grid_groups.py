@@ -14,18 +14,18 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
-from foto.ui.grid import PhotoGrid
-from foto.ui.window import PhotoWindow
-from tests.ui_factories import make_photo
+from foto.ui.grid import MediaGrid
+from foto.ui.window import MediaWindow
+from tests.ui_factories import make_media_item
 
 # Tres grupos por mes: mayo (3), junio (2), julio (1). Ordenados por fecha.
 PHOTOS = [
-    make_photo("amanece.jpg", "2024-05-01 08:00"),
-    make_photo("bruma.jpg", "2024-05-02 08:00"),
-    make_photo("claros.jpg", "2024-05-03 08:00"),
-    make_photo("duna.jpg", "2024-06-01 08:00"),
-    make_photo("estuario.jpg", "2024-06-02 08:00"),
-    make_photo("farol.jpg", "2024-07-01 08:00"),
+    make_media_item("amanece.jpg", "2024-05-01 08:00"),
+    make_media_item("bruma.jpg", "2024-05-02 08:00"),
+    make_media_item("claros.jpg", "2024-05-03 08:00"),
+    make_media_item("duna.jpg", "2024-06-01 08:00"),
+    make_media_item("estuario.jpg", "2024-06-02 08:00"),
+    make_media_item("farol.jpg", "2024-07-01 08:00"),
 ]
 
 
@@ -38,7 +38,7 @@ def qapp():
 
 @pytest.fixture()
 def window(qapp):
-    return PhotoWindow(
+    return MediaWindow(
         PHOTOS,
         thumbnails={},
         placeholder_icon=None,
@@ -109,7 +109,7 @@ def test_group_movement_respects_the_active_filter(window):
 # La fila del visor comparte la rejilla: mismos límites de grupo
 # ----------------------------------------------------------------------
 def test_group_edges_in_the_viewer_row(qapp):
-    viewer_window = PhotoWindow(
+    viewer_window = MediaWindow(
         PHOTOS,
         thumbnails={},
         placeholder_icon=None,
@@ -133,7 +133,7 @@ def test_group_edges_in_the_viewer_row(qapp):
 # La fila comprimida muestra la cabecera del grupo de la foto mostrada
 # ----------------------------------------------------------------------
 def test_viewer_row_shows_the_group_header(qapp):
-    viewer_window = PhotoWindow(
+    viewer_window = MediaWindow(
         PHOTOS,
         thumbnails={},
         placeholder_icon=None,
@@ -179,13 +179,13 @@ def test_vertical_navigation_reuses_the_layout_cache(qapp, window, monkeypatch):
     window.grid._invalidate_layout_cache()
 
     llamadas: list = []
-    original = PhotoGrid._compute_visual_layout
+    original = MediaGrid._compute_visual_layout
 
     def espia(self):
         llamadas.append(1)
         return original(self)
 
-    monkeypatch.setattr(PhotoGrid, "_compute_visual_layout", espia)
+    monkeypatch.setattr(MediaGrid, "_compute_visual_layout", espia)
 
     inicial = window.grid.currentItem()
     window._dispatch("j")
@@ -207,13 +207,13 @@ def test_layout_cache_is_invalidated_on_resize_filter_and_sort(
     window.grid._invalidate_layout_cache()
 
     llamadas: list = []
-    original = PhotoGrid._compute_visual_layout
+    original = MediaGrid._compute_visual_layout
 
     def espia(self):
         llamadas.append(1)
         return original(self)
 
-    monkeypatch.setattr(PhotoGrid, "_compute_visual_layout", espia)
+    monkeypatch.setattr(MediaGrid, "_compute_visual_layout", espia)
 
     # Un resize cambia la composición: la caché se reconstruye.
     window.resize(window.width() + 160, window.height())
@@ -253,13 +253,13 @@ def test_layout_cache_is_invalidated_on_resize_filter_and_sort(
 def test_same_sort_key_does_not_repopulate(qapp, window, monkeypatch):
     """Repetir ``:sort`` con la clave vigente muestra el mensaje y no repuebla."""
     llamadas: list = []
-    original = PhotoWindow._populate_grid
+    original = MediaWindow._populate_grid
 
     def espia(self, photos):
         llamadas.append(1)
         return original(self, photos)
 
-    monkeypatch.setattr(PhotoWindow, "_populate_grid", espia)
+    monkeypatch.setattr(MediaWindow, "_populate_grid", espia)
 
     window._sort_grid(window._sort_key)
 
@@ -271,13 +271,13 @@ def test_same_sort_key_does_not_repopulate(qapp, window, monkeypatch):
 def test_different_sort_key_still_repopulates(qapp, window, monkeypatch):
     """Cambiar de clave sí repuebla, como siempre."""
     llamadas: list = []
-    original = PhotoWindow._populate_grid
+    original = MediaWindow._populate_grid
 
     def espia(self, photos):
         llamadas.append(1)
         return original(self, photos)
 
-    monkeypatch.setattr(PhotoWindow, "_populate_grid", espia)
+    monkeypatch.setattr(MediaWindow, "_populate_grid", espia)
 
     window._sort_grid("camera")
 
@@ -303,7 +303,7 @@ def test_vertical_navigation_after_filter_uses_the_new_rows(qapp, window):
 
 
 def test_viewer_row_header_hides_without_current_photo(qapp):
-    viewer_window = PhotoWindow(
+    viewer_window = MediaWindow(
         [],
         thumbnails={},
         placeholder_icon=None,

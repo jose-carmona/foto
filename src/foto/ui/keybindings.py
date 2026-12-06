@@ -10,7 +10,7 @@ La misma tecla significa cosas distintas según el modo/widget, de modo que la
 tabla es **con contexto explícito**: ``(contexto, tecla, modificadores) →
 acción``. Los contextos son los cuatro traductores que existían dispersos en
 ``window.py``: la rejilla normal (``grid``), la rejilla con la fila del visor
-abierta (``grid_viewer``, ``PhotoGrid.viewer_keys``), el panel de metadatos
+abierta (``grid_viewer``, ``MediaGrid.viewer_keys``), el panel de metadatos
 (``panel``), el lienzo del visor (``viewer``) y la ventana-fallback
 (``window``).
 """
@@ -168,7 +168,7 @@ def _build_table() -> tuple[Binding, ...]:
         """Filas de navegación compartidas por rejilla, fila del visor y
         ventana-fallback.
 
-        Es la misma vista en dos geometrías (mismo ``PhotoGrid``), y la
+        Es la misma vista en dos geometrías (mismo ``MediaGrid``), y la
         ventana-fallback reutiliza las mismas filas desde R6, de modo que
         reaccionen las filas completas si ninguna widget-hija se queda la
         tecla. Los modificadores siguen la regla única del módulo (§7.3/R11):

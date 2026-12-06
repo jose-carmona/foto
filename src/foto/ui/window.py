@@ -1,6 +1,6 @@
 """Ventana principal de la UI de `foto`: el orquestador.
 
-`PhotoWindow` monta y conecta los widgets de los módulos enfocados —la rejilla
+`MediaWindow` monta y conecta los widgets de los módulos enfocados —la rejilla
 (``grid.py``), el visor (`canvas.py`), los paneles de metadatos y de estado
 (``panels.py``) y la ayuda integrada (`help.py`)—, aplica el tema de la capa
 de tokens (`theme.py`) y ejecuta el vocabulario de comandos (`commands.py`).
@@ -15,11 +15,11 @@ la zona de rejilla; su comportamiento —navegación, grupos, scroll,
 selección— es idéntico en todos los estados, y la miniatura seleccionada
 queda siempre a la vista.
 
-`Photo.path` y las miniaturas las aporta la app real, que consume el catálogo
+`MediaItem.path` y las miniaturas las aporta la app real, que consume el catálogo
 y arranca con los paneles ocultos, como fija docs/diseno-ui.md. La demo con
 datos falsos `python -m foto.ui.prototype` está aparte, en `prototype.py`.
 
-El modelo `Photo` y las reglas puras (orden, grupos, búsqueda, navegación
+El modelo `MediaItem` y las reglas puras (orden, grupos, búsqueda, navegación
 vertical, teclas de grupo y el color atenuado) siguen en los módulos sin Qt
 `models.py`, `presentation.py` y `keybindings.py`.
 """
@@ -83,7 +83,7 @@ from foto.core.filter_query import (
 from foto.core.thumbnails import eviction_candidates
 from foto.storage.tags import Tag, normalize_filter_term, toggle_favorite
 from foto.ui.activity import ActivityTracker
-from foto.ui.canvas import ImageLoadTask, PhotoViewer
+from foto.ui.canvas import ImageLoadTask, MediaViewer
 from foto.ui.grid import (
     FAVORITE_ROLE,
     GRID_MARGIN,
@@ -96,7 +96,7 @@ from foto.ui.grid import (
     THUMB_H,
     THUMB_W,
     UNAVAILABLE_ROLE,
-    PhotoGrid,
+    MediaGrid,
     ThumbnailDelegate,
     default_thumbnail,
 )
@@ -107,7 +107,7 @@ from foto.ui.keybindings import (
     key_action,
 )
 from foto.ui.libraries import LibrariesOverlay
-from foto.ui.models import MediaLibraryStatus, Photo, map_url
+from foto.ui.models import MediaItem, MediaLibraryStatus, map_url
 from foto.ui.panels import MetadataPanel, StatusBar
 from foto.ui.presentation import (
     DEFAULT_SORT,
@@ -177,7 +177,7 @@ class _PopulateState:
     difirió.
     """
 
-    ordered: list[Photo]
+    ordered: list[MediaItem]
     index: int = 0
     row: int = 0
     current_group: str | None = None
@@ -379,10 +379,10 @@ class LibraryBanner(QFrame):
         self.detail_label.show()
 
 
-class PhotoWindow(QMainWindow):
+class MediaWindow(QMainWindow):
     def __init__(
         self,
-        photos: list[Photo],
+        photos: list[MediaItem],
         *,
         thumbnails: dict[str, QIcon] | None = None,
         placeholder_icon: QIcon | None = None,
@@ -474,7 +474,7 @@ class PhotoWindow(QMainWindow):
         # inserción de ítems y deja respirar el hilo de UI entre lotes. La
         # sesión en curso vive en ``_populate_state``; ``_populate_active``
         # la marca para que los llamadores difieran su trabajo post-populate.
-        self._library_loading = False
+        self._media_library_loading = False
         self._populate_active = False
         self._populate_state: _PopulateState | None = None
         # Fase B (B.4): instantáneo del filtro efectivo al abrir cada sesión
@@ -486,7 +486,7 @@ class PhotoWindow(QMainWindow):
         # la fase 1, fotos de la fase 2 esperando a que acabe el populate en
         # curso y cierre diferido del estado de carga tras el append.
         self._total_count: int | None = None
-        self._pending_append: list[Photo] = []
+        self._pending_append: list[MediaItem] = []
         # Fase B: la fase 2 preparada por el worker espera junto al append
         # diferido para no recalcular índice ni orden en el hilo de UI.
         self._pending_prepared: PreparedPhotos | None = None
@@ -513,7 +513,7 @@ class PhotoWindow(QMainWindow):
         self.content_blocker.setFocusPolicy(Qt.NoFocus)
         self.content_blocker.hide()
         self.content.resized.connect(self._layout_content)
-        self.grid = PhotoGrid(self.content)
+        self.grid = MediaGrid(self.content)
         self.grid.setViewMode(QListWidget.IconMode)
         self.grid.setFlow(QListWidget.LeftToRight)
         self.grid.setWrapping(True)
@@ -528,7 +528,7 @@ class PhotoWindow(QMainWindow):
         self.grid.setVerticalScrollMode(QListWidget.ScrollPerPixel)
         self.grid.setItemDelegate(ThumbnailDelegate(self.grid))
 
-        self.viewer = PhotoViewer(self.content)
+        self.viewer = MediaViewer(self.content)
         if grid_row:
             # La rejilla es la dueña del foco y de la navegación también en el visor.
             self.viewer.canvas.setFocusPolicy(Qt.NoFocus)
@@ -722,7 +722,7 @@ class PhotoWindow(QMainWindow):
         return item
 
     def _populate_grid(
-        self, photos: list[Photo], *, prepared: PreparedPhotos | None = None
+        self, photos: list[MediaItem], *, prepared: PreparedPhotos | None = None
     ) -> bool:
         """Ordena una vez e inserta la rejilla: síncrona o por lotes (T2.4).
 
@@ -780,7 +780,7 @@ class PhotoWindow(QMainWindow):
         return True
 
     def append_photos(
-        self, photos: list[Photo], *, prepared: PreparedPhotos | None = None
+        self, photos: list[MediaItem], *, prepared: PreparedPhotos | None = None
     ) -> None:
         """Funde la fase 2 en la rejilla sin repoblarla (A.3/A.4).
 
@@ -1024,7 +1024,7 @@ class PhotoWindow(QMainWindow):
         self._end_activity("populate")
         # Con la rejilla completa ya no hay nada que cargar: el estado de
         # carga del arranque progresivo acaba aquí (T2.2).
-        self._library_loading = False
+        self._media_library_loading = False
         self.grid.update_header_widths()
         # Normalización final del filtro (T2.4): cada ítem nace con la
         # visibilidad del filtro de su lote. B.4: si el filtro no cambió
@@ -1053,7 +1053,7 @@ class PhotoWindow(QMainWindow):
             self._pending_prepared = None
             self.append_photos(pending, prepared=prepared)
             if self._populate_active:
-                self._library_loading = True
+                self._media_library_loading = True
 
     def _cancel_populate(self, *, end_token: bool = True) -> None:
         """Cancela cualquier populate por lotes en curso (T2.4, T2.6).
@@ -1095,7 +1095,7 @@ class PhotoWindow(QMainWindow):
         if (needle, self._filter_input) != self._populate_filter_snapshot:
             self._filter_changed_during_populate = True
 
-    def _matches_filter(self, photo: Photo, needle: str) -> bool:
+    def _matches_filter(self, photo: MediaItem, needle: str) -> bool:
         """Visibilidad de una foto bajo el filtro SQL y la búsqueda ``/``.
 
         El conjunto de claves ``_filter_keys`` es el resultado que entregó el
@@ -1125,7 +1125,7 @@ class PhotoWindow(QMainWindow):
         self.row_header.setText(label)
         self.row_header.setVisible(bool(label))
 
-    def set_library_loading(self, loading: bool) -> None:
+    def set_media_library_loading(self, loading: bool) -> None:
         """Estado de carga del catálogo (T2.2, arranque progresivo).
 
         Mientras no hay nada en la rejilla, el estado vacío muestra el
@@ -1133,13 +1133,13 @@ class PhotoWindow(QMainWindow):
         conforme a docs/diseno-ui.md). En cuanto el primer lote deja ítems
         visibles, el texto se retira y la rejilla manda.
         """
-        self._library_loading = loading
+        self._media_library_loading = loading
         self._update_empty_state()
 
-    def _refresh_library_banner(self, photos: list[Photo]) -> None:
+    def _refresh_library_banner(self, photos: list[MediaItem]) -> None:
         """Recompone el banner de bibliotecas ausentes (ADR 0010, Decisión 6).
 
-        Usa las mismas funciones puras que ``set_library``. Tras la fase 2
+        Usa las mismas funciones puras que ``set_media_library``. Tras la fase 2
         hay que repetirlo con la biblioteca completa: con solo las favoritas
         de la fase 1 el recuento de «medios no visibles» saldría corto.
 
@@ -1160,9 +1160,9 @@ class PhotoWindow(QMainWindow):
         else:
             self.banner.hide()
 
-    def set_library(
+    def set_media_library(
         self,
-        photos: list[Photo],
+        photos: list[MediaItem],
         *,
         tags: Sequence[Tag] = (),
         media_libraries: Sequence[MediaLibraryStatus] = (),
@@ -1207,7 +1207,7 @@ class PhotoWindow(QMainWindow):
 
     def set_photos(
         self,
-        photos: list[Photo],
+        photos: list[MediaItem],
         thumbnails: dict[str, QIcon] | None = None,
         *,
         filter_expr: FilterExpr | None = None,
@@ -1477,7 +1477,7 @@ class PhotoWindow(QMainWindow):
             self.panel.set_photo(self._current_photo())
         self.panel.focus_scroll()
 
-    def _current_photo(self) -> Photo | None:
+    def _current_photo(self) -> MediaItem | None:
         item = self.grid.currentItem()
         if item is None:
             return None
@@ -1739,7 +1739,7 @@ class PhotoWindow(QMainWindow):
         self._focus_current_view()
         self.status.show_message("visor · h/j/k/l mover · q volver", 2500)
 
-    def _open_if_available(self, photo: Photo) -> bool:
+    def _open_if_available(self, photo: MediaItem) -> bool:
         """Guardia T4.3: las acciones que exigen el fichero no abren nada.
 
         Las fotos fantasma (biblioteca desmontada) se muestran con sus datos
@@ -1804,7 +1804,7 @@ class PhotoWindow(QMainWindow):
                 self._show_viewer_photo(photo)
         self._trim_thumbnails()
 
-    def _fallback_pixmap(self, photo: Photo) -> QPixmap | None:
+    def _fallback_pixmap(self, photo: MediaItem) -> QPixmap | None:
         icon = self.thumbnails.get(photo.key)
         if icon is None or icon.isNull():
             item = self._grid_item(photo.key)
@@ -1814,11 +1814,11 @@ class PhotoWindow(QMainWindow):
             return None
         return icon.pixmap(QSize(THUMB_W, THUMB_H))
 
-    def _sync_tag_regions(self, photo: Photo) -> None:
+    def _sync_tag_regions(self, photo: MediaItem) -> None:
         """Entrega al lienzo las regiones visibles de la foto actual."""
         self.viewer.canvas.set_tag_regions(visible_tag_regions(photo))
 
-    def _show_viewer_photo(self, photo: Photo) -> None:
+    def _show_viewer_photo(self, photo: MediaItem) -> None:
         if not self._viewer_visible:
             return
         # Antes del retorno anticipado: la misma foto con imagen ya cargada
@@ -1842,7 +1842,7 @@ class PhotoWindow(QMainWindow):
         self._pending_image_key = photo.key
         self._ensure_image_loaded(photo)
 
-    def _ensure_image_loaded(self, photo: Photo) -> None:
+    def _ensure_image_loaded(self, photo: MediaItem) -> None:
         # Una decodificación tardía tras el apagado no debe reabrir el token.
         if self._closing:
             return
@@ -1904,7 +1904,7 @@ class PhotoWindow(QMainWindow):
             oldest = self._image_cache_order.pop(0)
             self._image_cache.pop(oldest, None)
 
-    def _prefetch_neighbors(self, photo: Photo) -> None:
+    def _prefetch_neighbors(self, photo: MediaItem) -> None:
         keys = self._visible_keys()
         index = self._visible_positions_by_key.get(photo.key)
         if index is None:
@@ -1949,7 +1949,7 @@ class PhotoWindow(QMainWindow):
         )
 
     def _update_empty_state(self) -> None:
-        if self._library_loading:
+        if self._media_library_loading:
             # Estado de carga del arranque progresivo (T2.2): texto
             # discreto en la rejilla mientras no hay nada que mostrar.
             # Con el primer lote visible la rejilla manda y el texto cesa.
@@ -2495,8 +2495,8 @@ class PhotoWindow(QMainWindow):
             self.libraries_overlay.raise_()
             self.libraries_overlay.setFocus()
 
-    def _apply_photo_update(self, photo: Photo) -> None:
-        """Aplica una ``Photo`` a todas sus proyecciones (A1).
+    def _apply_photo_update(self, photo: MediaItem) -> None:
+        """Aplica una ``MediaItem`` a todas sus proyecciones (A1).
 
         Única ruta para que la foto de ``photos``, el índice de búsqueda, el
         ítem de la rejilla, el panel visible, el lienzo del visor y el

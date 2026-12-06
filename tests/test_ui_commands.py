@@ -11,7 +11,7 @@ import inspect
 from pathlib import Path
 
 from foto.ui.commands import COMMANDS
-from foto.ui.window import PhotoWindow
+from foto.ui.window import MediaWindow
 from tests.conftest import write_image
 from tests.test_ui_load_photos import _seed_catalog, load_photos
 
@@ -29,7 +29,7 @@ def test_rescan_is_not_in_the_command_vocabulary():
 
 
 def test_window_does_not_accept_on_rescan():
-    parameters = inspect.signature(PhotoWindow.__init__).parameters
+    parameters = inspect.signature(MediaWindow.__init__).parameters
 
     assert "on_rescan" not in parameters
 

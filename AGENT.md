@@ -19,7 +19,7 @@ arquitectura y roadmap. Para cualquier cambio de interfaz, lee también
   (`help.py`)— con tokens, tipografía y QSS de los widgets en `theme.py` y el
   vocabulario de comandos de `:` en `commands.py`; demo con datos falsos en
   `prototype.py`.
-  El modelo de UI (`Photo`) vive en `ui/models.py`, las
+  El modelo de UI (`MediaItem`) vive en `ui/models.py`, las
   reglas de presentación pura (orden, grupos, búsqueda, navegación vertical,
   teclas de grupo y la aritmética del color atenuado) en `ui/presentation.py`
   y la tabla unificada de teclas con contexto explícito (`(contexto, tecla,
@@ -67,7 +67,7 @@ arquitectura y roadmap. Para cualquier cambio de interfaz, lee también
   0011](docs/adr/0011-arranque-progresivo.md)): la ventana se muestra
   inmediatamente con un estado de carga, la carga corre en un hilo worker
   con cancelación cooperativa (`should_continue` →
-  `LibraryLoadCancelled`) y la rejilla se popular por lotes de 500 ítems
+  `MediaLibraryLoadCancelled`) y la rejilla se popular por lotes de 500 ítems
   con coherencia de búsqueda, favoritos y navegación a medio populate. Si no existe el catálogo, la app avisa y se cierra. Con una
   biblioteca declarada no disponible (USB desmontado) la ventana se degrada
   y avisa: banner sobre la rejilla, panel de bibliotecas (`:libraries` o

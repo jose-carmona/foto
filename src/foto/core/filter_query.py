@@ -4,7 +4,7 @@ Sin Qt, sin SQL y sin catálogo: el parser es puramente sintáctico. La
 validación de etiquetas contra ``tag_catalog`` vive en la UI (Fase C) y la
 compilación a SQL en ``storage/`` (Fase B), según la enmienda del ADR 0006 del
 2026-11-29. Reutiliza el plegado de acentos de ``storage.tags`` (D6) con el
-mismo patrón de importación que ``core.library``.
+mismo patrón de importación que ``core.media_library``.
 """
 
 from __future__ import annotations

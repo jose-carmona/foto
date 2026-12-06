@@ -30,7 +30,7 @@ from foto.ui.help import (
     help_sections,
     render_help,
 )
-from foto.ui.models import MediaLibraryStatus, Photo
+from foto.ui.models import MediaItem, MediaLibraryStatus
 from foto.ui.presentation import library_rows
 from foto.ui.theme import (
     _apply_system_font,
@@ -39,7 +39,7 @@ from foto.ui.theme import (
     apply_dark_palette,
     apply_light_palette,
 )
-from foto.ui.window import PhotoWindow
+from foto.ui.window import MediaWindow
 
 
 @pytest.fixture(scope="module")
@@ -60,9 +60,9 @@ def _ensure_qapp(qapp):
     return qapp
 
 
-def _make_window(qapp) -> PhotoWindow:
+def _make_window(qapp) -> MediaWindow:
     """Ventana real con una foto: la rejilla tiene el foco al arrancar."""
-    photo = Photo(
+    photo = MediaItem(
         name="a.jpg",
         taken="2024-05-01 08:00",
         camera="Nikon Z 6",
@@ -78,7 +78,7 @@ def _make_window(qapp) -> PhotoWindow:
         location="",
         media_hash="sha256:a",
     )
-    window = PhotoWindow(
+    window = MediaWindow(
         [photo],
         thumbnails={},
         placeholder_icon=None,

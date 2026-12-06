@@ -1,6 +1,6 @@
 """Modelo de UI de una foto del catálogo.
 
-``Photo`` es el modelo inmutable con el que la interfaz consume el catálogo
+``MediaItem`` es el modelo inmutable con el que la interfaz consume el catálogo
 (ADR 0003): una entrada por foto, con sus metadatos normalizados y su clave
 de identidad. Vive deliberadamente en la capa de UI —no en ``foto.core``—
 porque es el modelo de presentación del visor, no lógica de negocio, y sus
@@ -86,7 +86,7 @@ def map_url(latitude: float, longitude: float) -> str:
 
 
 @dataclass(frozen=True)
-class Photo:
+class MediaItem:
     name: str
     taken: str
     camera: str
@@ -138,11 +138,11 @@ class Photo:
         return str(self.path) if self.path is not None else self.name
 
     @classmethod
-    def from_catalog(cls, *, tags: Sequence[Any] = (), **fields: Any) -> Photo:
+    def from_catalog(cls, *, tags: Sequence[Any] = (), **fields: Any) -> MediaItem:
         """Modelo de UI desde los campos que ya calculó el catálogo (T1.4).
 
         Fábrica inyectada en ``load_from_catalog``: recibe los argumentos
-        nombrados que ese loader prepara —los mismos campos de ``Photo``,
+        nombrados que ese loader prepara —los mismos campos de ``MediaItem``,
         con las etiquetas como tupla de asignaciones del catálogo— y
         construye el objeto **una sola vez**. Sustituye a la copia campo a
         campo de ``_to_ui_photo``: la única conversión que queda es la de

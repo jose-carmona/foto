@@ -19,7 +19,7 @@ IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".heic", ".raf", ".cr2", ".nef", ".arw", ".
 T = TypeVar("T")
 
 
-class LibraryLoadCancelled(Exception):
+class MediaLibraryLoadCancelled(Exception):
     """Señal de control de la carga del catálogo (T2.3 del prompt de arranque,
     ADR 0011).
 
@@ -32,7 +32,7 @@ class LibraryLoadCancelled(Exception):
 
 
 @dataclass(frozen=True)
-class CatalogPhoto:
+class CatalogMedia:
     """Foto cargada desde el catálogo para la UI."""
 
     name: str
@@ -72,7 +72,7 @@ class CatalogPhoto:
     def favorite(self) -> bool:
         """Favorito según la etiqueta de sistema (ADR 0006, Decisión 8).
 
-        Misma regla que ``Photo.favorite`` en la UI; se duplica aquí a
+        Misma regla que ``MediaItem.favorite`` en la UI; se duplica aquí a
         propósito para que el núcleo no dependa del modelo de presentación.
         """
         return any(
@@ -234,7 +234,7 @@ def _tier_rank(tier: str | None) -> int:
 
 def load_from_catalog[T](
     catalog: Catalog,
-    factory: Callable[..., T] = CatalogPhoto,  # type: ignore[assignment]
+    factory: Callable[..., T] = CatalogMedia,  # type: ignore[assignment]
     should_continue: Callable[[], bool] | None = None,
     *,
     system_tag: str | None = None,
@@ -260,14 +260,14 @@ def load_from_catalog[T](
     metadatos, fecha y etiquetas del catálogo.
 
     ``factory`` (T1.4 del prompt de arranque, opción b): el constructor de
-    los objetos de salida. Por defecto ``CatalogPhoto``; la UI inyecta
-    ``Photo.from_catalog`` para que los 25k objetos se materialicen una
+    los objetos de salida. Por defecto ``CatalogMedia``; la UI inyecta
+    ``MediaItem.from_catalog`` para que los 25k objetos se materialicen una
     sola vez, sin la copia campo a campo que hacía ``_to_ui_photo``. El
     núcleo no conoce el modelo de UI: solo recibe el callable.
 
     ``should_continue`` (T2.3, ADR 0011): guardia de cancelación cooperativa,
     comprobada por foto. Cuando devuelve ``False`` se corta con
-    ``LibraryLoadCancelled`` y no se devuelve lista parcial. Es un callable
+    ``MediaLibraryLoadCancelled`` y no se devuelve lista parcial. Es un callable
     puro: el núcleo sigue sin conocer Qt ni a la UI.
 
     ``system_tag`` (A.1/A.2 del informe de arranque, ADR 0006) es el nombre
@@ -275,7 +275,7 @@ def load_from_catalog[T](
     ``catalog.list_present_files(system_tag=...)`` y el diccionario
     ``grouped`` se recorta **antes** del bucle que llama a ``factory``, de
     modo que no se construye ningún objeto para las fotos que no cumplen. El
-    predicado es el de ``CatalogPhoto.favorite`` más la comprobación del
+    predicado es el de ``CatalogMedia.favorite`` más la comprobación del
     nombre normalizado: ``kind='system'``, estado ``confirmed``/``suggested``
     y nombre igual al solicitado (``fav`` es hoy la única etiqueta de sistema,
     pero comprobar el nombre mantiene la paridad con la cláusula SQL). Con
@@ -342,7 +342,7 @@ def load_from_catalog[T](
     photos: list[T] = []
     for media_hash, items in grouped.items():
         if should_continue is not None and not should_continue():
-            raise LibraryLoadCancelled
+            raise MediaLibraryLoadCancelled
         items_sorted = sorted(
             items,
             key=lambda r: (

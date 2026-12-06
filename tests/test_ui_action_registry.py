@@ -17,8 +17,8 @@ import pytest
 from PySide6.QtWidgets import QApplication
 
 from foto.ui.keybindings import TABLE
-from foto.ui.window import PhotoWindow
-from tests.ui_factories import make_photo
+from foto.ui.window import MediaWindow
+from tests.ui_factories import make_media_item
 
 # Únicas acciones que llegan al dispatcher sin producirse por una tecla:
 # ``:help`` desde la línea de comandos. ``COMMAND_REACHABLE`` debe ampliarse
@@ -27,7 +27,7 @@ COMMAND_REACHABLE = {"help"}
 
 
 PHOTOS = [
-    make_photo(f"un-{index}.jpg", f"2024-06-{index + 1:02d} 08:00") for index in range(4)
+    make_media_item(f"un-{index}.jpg", f"2024-06-{index + 1:02d} 08:00") for index in range(4)
 ]
 
 
@@ -40,7 +40,7 @@ def qapp():
 
 @pytest.fixture(scope="module")
 def window(qapp):
-    photo_window = PhotoWindow(
+    photo_window = MediaWindow(
         PHOTOS,
         thumbnails={},
         placeholder_icon=None,

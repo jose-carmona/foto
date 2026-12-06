@@ -117,8 +117,8 @@ def _library_from_environment(
     """
     resolved = Path(path_value).expanduser().resolve()
     name = resolved.name or DEFAULT_MEDIA_LIBRARY_NAME
-    for library in declared:
-        if library.name == name:
+    for media_library in declared:
+        if media_library.name == name:
             raise ConfigError(
                 f"El nombre de biblioteca '{name}' está duplicado: la variable "
                 f"{ENVIRONMENT_MEDIA_LIBRARY} declara una biblioteca cuyo "
@@ -133,7 +133,7 @@ def _library_from_environment(
 def _path_already_declared(path_value: str, declared: tuple[MediaLibrary, ...]) -> bool:
     """¿La ruta del entorno, expandida y absoluta, ya está declarada?"""
     resolved = Path(path_value).expanduser().resolve()
-    return any(library.path == resolved for library in declared)
+    return any(media_library.path == resolved for media_library in declared)
 
 
 def resolve_media_libraries(
@@ -278,20 +278,20 @@ def _enforce_media_library_rules(
     if directory is None:
         return resolution
     resolved_dir = Path(directory).expanduser().resolve()
-    for library in media_libraries:
-        root = library.path
+    for media_library in media_libraries:
+        root = media_library.path
         inside = resolved_dir == root or resolved_dir.is_relative_to(root)
         if not inside:
             continue
-        if library.tier == "archive":
+        if media_library.tier == "archive":
             raise MediaLibraryError(
                 f"La metainformación (origen {resolution.origin}) no puede "
-                f"vivir en la biblioteca de archivo '{library.name}' ({root}): "
+                f"vivir en la biblioteca de archivo '{media_library.name}' ({root}): "
                 "reubícala con --metadata PATH, FOTO_METADATA o [metadata].path"
             )
         if is_apple_photos_library(root):
             raise MediaLibraryError(
-                f"La biblioteca '{library.name}' es un paquete de Apple "
+                f"La biblioteca '{media_library.name}' es un paquete de Apple "
                 "Photos y la metainformación (origen "
                 f"{resolution.origin}) no puede vivir dentro de él: usa "
                 "--metadata PATH, FOTO_METADATA o [metadata].path apuntando "

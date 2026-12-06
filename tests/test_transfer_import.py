@@ -609,7 +609,7 @@ def test_read_tags_file_rejects_invalid_json(tmp_path):
 # ----------------------------------------------------------------------
 # CLI
 # ----------------------------------------------------------------------
-def _seeded_library(root: Path) -> Path:
+def _seeded_media_library(root: Path) -> Path:
     (root / ".foto").mkdir(parents=True)
     catalog = Catalog.open(root / ".foto" / "catalog.sqlite")
     try:
@@ -642,7 +642,7 @@ def _config_for(tmp_path: Path, root: Path) -> Path:
 
 def test_cli_imports_both_files(tmp_path, capsys):
     root = tmp_path / "biblioteca"
-    _seeded_library(root)
+    _seeded_media_library(root)
     tags_path, places_path = _write_files(tmp_path)
 
     code = main(
@@ -677,7 +677,7 @@ def test_cli_imports_a_v1_file_with_the_same_counters(tmp_path, capsys):
     y no cambia el código de salida (enmienda del ADR 0007, 2026-12-06).
     """
     root = tmp_path / "biblioteca"
-    _seeded_library(root)
+    _seeded_media_library(root)
     tags_path, places_path = _write_files(tmp_path)
     for path in (tags_path, places_path):
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -714,7 +714,7 @@ def test_cli_imports_a_v1_file_with_the_same_counters(tmp_path, capsys):
 
 def test_cli_import_is_idempotent_through_the_cli(tmp_path, capsys):
     root = tmp_path / "biblioteca"
-    _seeded_library(root)
+    _seeded_media_library(root)
     tags_path, _ = _write_files(tmp_path)
     main(["--config", str(_config_for(tmp_path, root)), "--tags", str(tags_path), "--json"])
     capsys.readouterr()
@@ -732,7 +732,7 @@ def test_cli_import_is_idempotent_through_the_cli(tmp_path, capsys):
 
 def test_cli_dry_run_does_not_write(tmp_path, capsys):
     root = tmp_path / "biblioteca"
-    _seeded_library(root)
+    _seeded_media_library(root)
     tags_path, _ = _write_files(tmp_path)
 
     code = main(
@@ -754,7 +754,7 @@ def test_cli_dry_run_does_not_write(tmp_path, capsys):
 
 def test_cli_without_lock_available_returns_3(tmp_path):
     root = tmp_path / "biblioteca"
-    _seeded_library(root)
+    _seeded_media_library(root)
     tags_path, _ = _write_files(tmp_path)
 
     lock = IndexerLock(root / ".foto" / "index.lock")
@@ -772,7 +772,7 @@ def test_cli_without_lock_available_returns_3(tmp_path):
 
 def test_cli_invalid_file_returns_2_without_writes(tmp_path, capsys):
     root = tmp_path / "biblioteca"
-    _seeded_library(root)
+    _seeded_media_library(root)
     tags_path, _ = _write_files(tmp_path)
     payload = json.loads(tags_path.read_text(encoding="utf-8"))
     payload["version"] = 3  # más nueva que la soportada
@@ -792,7 +792,7 @@ def test_cli_invalid_file_returns_2_without_writes(tmp_path, capsys):
 
 def test_cli_requires_at_least_one_file(tmp_path):
     root = tmp_path / "biblioteca"
-    _seeded_library(root)
+    _seeded_media_library(root)
     with pytest.raises(SystemExit) as raised:
         main(["--config", str(root / "config.toml")])
     assert raised.value.code == 2
@@ -800,7 +800,7 @@ def test_cli_requires_at_least_one_file(tmp_path):
 
 def test_cli_force_fills_error_places(tmp_path):
     root = tmp_path / "biblioteca"
-    _seeded_library(root)
+    _seeded_media_library(root)
     _, places_path = _write_files(tmp_path)
 
     code = main(
@@ -818,7 +818,7 @@ def test_cli_force_fills_error_places(tmp_path):
 
 def test_cli_summary_has_no_names_or_addresses(tmp_path, capsys):
     root = tmp_path / "biblioteca"
-    _seeded_library(root)
+    _seeded_media_library(root)
     tags_path, places_path = _write_files(tmp_path)
 
     main(

@@ -32,10 +32,10 @@ from foto.storage.tags import (
 )
 from foto.ui import app as app_module
 from foto.ui.app import MainWindow, load_tags
-from foto.ui.canvas import PhotoCanvas
+from foto.ui.canvas import MediaCanvas
 from foto.ui.chips import PANEL_CHIP_H, TagChipFlow
 from foto.ui.grid import FAVORITE_ROLE
-from foto.ui.models import MediaTag, Photo
+from foto.ui.models import MediaItem, MediaTag
 from foto.ui.presentation import (
     find_tag_in_catalog,
     photo_matches_tag_name,
@@ -44,9 +44,9 @@ from foto.ui.presentation import (
     tag_chips,
     with_favorite_tag,
 )
-from foto.ui.prototype import make_photos
+from foto.ui.prototype import make_media_items
 from foto.ui.theme import CHIP_FAVORITE_COLOR
-from foto.ui.window import PhotoWindow
+from foto.ui.window import MediaWindow
 from tests.conftest import write_image
 from tests.test_ui_load_photos import load_photos
 
@@ -58,9 +58,9 @@ HASH_B = "sha256:" + "b" * 64
 # ----------------------------------------------------------------------
 # Utilidades
 # ----------------------------------------------------------------------
-def _pure_photo(tags: tuple[MediaTag, ...]) -> Photo:
-    """Photo mínima para las reglas puras, sin catálogo ni ficheros."""
-    return Photo(
+def _pure_photo(tags: tuple[MediaTag, ...]) -> MediaItem:
+    """MediaItem mínima para las reglas puras, sin catálogo ni ficheros."""
+    return MediaItem(
         name="a.jpg",
         taken="2024-05-01 12:34",
         camera="Nikon Z 6",
@@ -157,10 +157,10 @@ def qapp():
     yield app
 
 
-def _window(qapp, root) -> PhotoWindow:
+def _window(qapp, root) -> MediaWindow:
     """Ventana real: catálogo v4, conexión RW y vocabulario cargado."""
     photos = load_photos(root)
-    return PhotoWindow(
+    return MediaWindow(
         photos,
         tag_connection=connect_read_write(root / ".foto" / "catalog.sqlite"),
         tag_catalog=load_tags(root),
@@ -199,11 +199,11 @@ def _filter(qapp, window: MainWindow, argument: str) -> None:
     assert _bombear(qapp, lambda: not window._filter_pending), "la consulta no terminó"
 
 
-def _select(window: PhotoWindow, index: int) -> None:
+def _select(window: MediaWindow, index: int) -> None:
     window._select_key(window._visible_keys_cache[index])
 
 
-def _photo_by_name(window: PhotoWindow, name: str) -> Photo:
+def _photo_by_name(window: MediaWindow, name: str) -> MediaItem:
     for photo in window.photos.values():
         if photo.name == name:
             return photo
@@ -312,7 +312,7 @@ def test_tag_chips_without_favorite_have_no_heart_chip():
 
 
 def test_prototype_photos_still_carry_the_favorite_tag():
-    photos = make_photos()
+    photos = make_media_items()
 
     favorites = [photo for photo in photos if photo.favorite]
     assert len(favorites) == 6
@@ -482,7 +482,7 @@ def test_favorite_follows_persisted_state(qapp, library):
 
 def test_favorite_with_hidden_panel_refreshes_on_open(qapp, library):
     """El panel oculto se rellena al abrirlo, no al cambiar la foto."""
-    window = PhotoWindow(
+    window = MediaWindow(
         load_photos(library),
         tag_connection=connect_read_write(library / ".foto" / "catalog.sqlite"),
         tag_catalog=load_tags(library),
@@ -504,7 +504,7 @@ def test_favorite_with_hidden_panel_refreshes_on_open(qapp, library):
 
 
 def test_favorite_toggle_without_connection_stays_in_memory(qapp, library):
-    window = PhotoWindow(load_photos(library))
+    window = MediaWindow(load_photos(library))
     _select(window, 0)
     assert window._current_photo().favorite is True
 
@@ -781,7 +781,7 @@ def test_chip_flow_paints_and_shows_the_tooltip(qapp):
 
 
 def test_canvas_paints_the_favorite_chip(qapp):
-    canvas = PhotoCanvas()
+    canvas = MediaCanvas()
     pixmap = QPixmap(200, 120)
     pixmap.fill(Qt.darkGray)
     canvas.resize(200, 120)
@@ -829,7 +829,7 @@ def test_filter_replaces_the_in_memory_library_with_the_sql_result(qapp, library
 def test_pinned_and_indicator_during_and_after_the_query(qapp, library, monkeypatch):
     window = _main_window(qapp, library)
     compuerta = threading.Event()
-    real = app_module.load_library_phases
+    real = app_module.load_media_library_phases
 
     def pausada(*args, **kwargs):
         callback = kwargs.get("on_first_phase")
@@ -844,7 +844,7 @@ def test_pinned_and_indicator_during_and_after_the_query(qapp, library, monkeypa
 
     try:
         inicial = window.activity.transition_count
-        monkeypatch.setattr(app_module, "load_library_phases", pausada)
+        monkeypatch.setattr(app_module, "load_media_library_phases", pausada)
         window._run_command("filter #playa")
         assert _bombear(
             qapp,
@@ -876,7 +876,7 @@ def test_filter_failure_reports_and_releases_the_indicator(qapp, library, monkey
 
     try:
         inicial = window.activity.transition_count
-        monkeypatch.setattr(app_module, "load_library_phases", falla)
+        monkeypatch.setattr(app_module, "load_media_library_phases", falla)
         _filter(qapp, window, "#playa")
 
         assert window.status.error_text == "consulta rota"
@@ -892,7 +892,7 @@ def test_filter_failure_reports_and_releases_the_indicator(qapp, library, monkey
 def test_escape_cancels_the_query_without_partial_results(qapp, library, monkeypatch):
     window = _main_window(qapp, library)
     compuerta = threading.Event()
-    real = app_module.load_library_phases
+    real = app_module.load_media_library_phases
 
     def pausada(*args, **kwargs):
         callback = kwargs.get("on_first_phase")
@@ -906,7 +906,7 @@ def test_escape_cancels_the_query_without_partial_results(qapp, library, monkeyp
         return real(*args, **kwargs)
 
     try:
-        monkeypatch.setattr(app_module, "load_library_phases", pausada)
+        monkeypatch.setattr(app_module, "load_media_library_phases", pausada)
         window._run_command("filter #playa")
         assert _bombear(qapp, lambda: window._filter_pending)
 

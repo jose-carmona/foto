@@ -19,7 +19,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
 from foto.core.filter_query import parse_filter
-from foto.core.library import LibraryLoadCancelled, load_from_catalog
+from foto.core.media_library import MediaLibraryLoadCancelled, load_from_catalog
 from foto.storage.catalog import CATALOG_FILE_NAME, Catalog
 from foto.storage.config import AppConfig, MediaLibrary
 from foto.storage.tags import FAVORITE_TAG, connect_read_write, toggle_favorite
@@ -28,9 +28,9 @@ from foto.ui import window as window_module
 from foto.ui.grid import HEADER_ROLE, PHOTO_ROLE
 from foto.ui.models import MediaTag
 from foto.ui.presentation import sorted_photos
-from foto.ui.window import PhotoWindow
+from foto.ui.window import MediaWindow
 from tests.conftest import write_image
-from tests.ui_factories import make_photo
+from tests.ui_factories import make_media_item
 
 NOW = "2026-11-26T12:00:00+00:00"
 
@@ -154,7 +154,7 @@ def _seed(
 def _pausar_entre_fases(monkeypatch):
     """Deja al worker detenido justo tras entregar la fase 1."""
     compuerta = threading.Event()
-    real = app_module.load_library_phases
+    real = app_module.load_media_library_phases
 
     def pausada(*args, **kwargs):
         callback = kwargs.get("on_first_phase")
@@ -167,20 +167,20 @@ def _pausar_entre_fases(monkeypatch):
         kwargs["on_first_phase"] = on_first
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(app_module, "load_library_phases", pausada)
+    monkeypatch.setattr(app_module, "load_media_library_phases", pausada)
     return compuerta
 
 
 def _contar_clear(monkeypatch):
     """Cuenta los ``grid.clear()`` para probar que la fase 2 no repuebla."""
-    original = window_module.PhotoGrid.clear
+    original = window_module.MediaGrid.clear
     llamadas: list[int] = []
 
     def contada(self):
         llamadas.append(1)
         return original(self)
 
-    monkeypatch.setattr(window_module.PhotoGrid, "clear", contada)
+    monkeypatch.setattr(window_module.MediaGrid, "clear", contada)
     return llamadas
 
 
@@ -257,24 +257,24 @@ def test_count_present_photos_counts_photos_not_appearances(catalogo_memoria):
     assert len(catalog.list_present_files()) == 2
 
 
-def test_load_library_phases_splits_favorites_and_remaining(tmp_path, monkeypatch):
+def test_load_media_library_phases_splits_favorites_and_remaining(tmp_path, monkeypatch):
     """Fase 1 = favoritas, ``remaining`` sin sus claves, unión con ``total`` únicos."""
     root = tmp_path / "biblioteca"
     hashes = _hashes(4)
     metadata = _seed(root, hashes, favorites=(0, 2))
     orden: list[str] = []
-    real = app_module._library_snapshot
+    real = app_module._media_library_snapshot
 
     def observada(*args, **kwargs):
         orden.append("materializa")
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(app_module, "_library_snapshot", observada)
+    monkeypatch.setattr(app_module, "_media_library_snapshot", observada)
 
     def on_first(first):
         orden.append("fase 1")
 
-    phases = app_module.load_library_phases(
+    phases = app_module.load_media_library_phases(
         root, metadata, on_first_phase=on_first
     )
 
@@ -289,7 +289,7 @@ def test_load_library_phases_splits_favorites_and_remaining(tmp_path, monkeypatc
     assert orden == ["materializa", "fase 1", "materializa"]
 
 
-def test_load_library_phases_opens_one_connection(tmp_path, monkeypatch):
+def test_load_media_library_phases_opens_one_connection(tmp_path, monkeypatch):
     """Una sola apertura de solo lectura para las dos fases (ADR 0011)."""
     root = tmp_path / "biblioteca"
     hashes = _hashes(3)
@@ -303,23 +303,23 @@ def test_load_library_phases_opens_one_connection(tmp_path, monkeypatch):
         return real.__func__(cls, path)
 
     monkeypatch.setattr(Catalog, "open_read_only", contada)
-    app_module.load_library_phases(root, metadata)
+    app_module.load_media_library_phases(root, metadata)
     assert len(aperturas) == 1
 
 
-def test_load_library_phases_without_favorites_skips_phase_two(tmp_path):
+def test_load_media_library_phases_without_favorites_skips_phase_two(tmp_path):
     """Sin favoritas la fase 1 ya es la biblioteca completa."""
     root = tmp_path / "biblioteca"
     hashes = _hashes(3)
     metadata = _seed(root, hashes)
-    phases = app_module.load_library_phases(root, metadata)
+    phases = app_module.load_media_library_phases(root, metadata)
 
     assert phases.first.has_more is False
     assert len(phases.first.photos) == 3
     assert phases.remaining == []
 
 
-def test_load_library_phases_cancellation_between_phases(tmp_path):
+def test_load_media_library_phases_cancellation_between_phases(tmp_path):
     """Si se cancela tras la fase 1 no se entrega ``remaining``."""
     root = tmp_path / "biblioteca"
     hashes = _hashes(3)
@@ -332,8 +332,8 @@ def test_load_library_phases_cancellation_between_phases(tmp_path):
     def on_first(first):
         entregada.append(True)
 
-    with pytest.raises(LibraryLoadCancelled):
-        app_module.load_library_phases(
+    with pytest.raises(MediaLibraryLoadCancelled):
+        app_module.load_media_library_phases(
             root, metadata, should_continue=should_continue, on_first_phase=on_first
         )
     assert len(entregada) == 1
@@ -433,18 +433,18 @@ def test_filter_removed_mid_phase_two_ends_canonical(
 
 
 # ----------------------------------------------------------------------
-# PhotoWindow (S4): append_photos sin repoblar ni perder estado
+# MediaWindow (S4): append_photos sin repoblar ni perder estado
 # ----------------------------------------------------------------------
 def _favoritas(cantidad: int) -> list:
     tag = MediaTag(name="fav", kind="system", status="confirmed", source="manual")
     return [
-        make_photo(f"fav{indice}.jpg", "2024-05-01 08:00", tags=(tag,))
+        make_media_item(f"fav{indice}.jpg", "2024-05-01 08:00", tags=(tag,))
         for indice in range(cantidad)
     ]
 
 
 def _ventana_vacia(qapp):
-    return PhotoWindow(
+    return MediaWindow(
         [],
         thumbnails={},
         placeholder_icon=None,
@@ -456,7 +456,7 @@ def _ventana_vacia(qapp):
 
 
 def test_append_photos_keeps_selection_filter_and_scroll(qapp, monkeypatch):
-    """Fase 2 sobre PhotoWindow: sin ``clear()``, sin duplicados ni pérdidas."""
+    """Fase 2 sobre MediaWindow: sin ``clear()``, sin duplicados ni pérdidas."""
     window = _ventana_vacia(qapp)
     try:
         favoritas = _favoritas(4)
@@ -468,7 +468,7 @@ def test_append_photos_keeps_selection_filter_and_scroll(qapp, monkeypatch):
 
         window.append_photos(
             [
-                make_photo(f"extra{indice}.jpg", "2024-06-01 08:00")
+                make_media_item(f"extra{indice}.jpg", "2024-06-01 08:00")
                 for indice in range(6)
             ]
         )
@@ -510,7 +510,7 @@ def test_append_photos_extends_search_index_without_rescan(qapp, monkeypatch):
             return real(photos)
 
         monkeypatch.setattr(window_module, "build_search_index", contada)
-        añadida = make_photo("no-favorita-unica.jpg", "2024-06-01 08:00")
+        añadida = make_media_item("no-favorita-unica.jpg", "2024-06-01 08:00")
         window.append_photos([añadida])
         # Solo se indexan las fotos nuevas, nunca las dos ya cargadas.
         assert consultados == [1]
@@ -558,7 +558,7 @@ def test_two_phase_startup_loads_favorites_only_first(qapp, tmp_path, monkeypatc
         assert window._filter_expr == parse_filter("#fav")
         assert "1 de 3" in window.status._idle_right
         assert "cargando el resto" in window.status._pinned
-        assert window._library_loading is True
+        assert window._media_library_loading is True
 
         compuerta.set()
         assert _bombear(
@@ -572,7 +572,7 @@ def test_two_phase_startup_loads_favorites_only_first(qapp, tmp_path, monkeypatc
         assert window.status._pinned == "filtro: #fav"
         assert window._visible_keys_cache == [favorita.key]
         assert "1 de 3" in window.status._idle_right
-        assert window._library_loading is False
+        assert window._media_library_loading is False
     finally:
         compuerta.set()
         window.close()
@@ -595,7 +595,7 @@ def test_no_favorites_skips_second_phase(qapp, tmp_path):
         assert window.status._pinned == ""
         assert len(window._grid_items) == 3
         assert window._visible_count() == 3
-        assert window._library_loading is False
+        assert window._media_library_loading is False
     finally:
         window.close()
 
@@ -708,7 +708,7 @@ def test_pending_append_when_first_populate_is_still_running(
         ), "el append pendiente no se aplicó"
         assert clears == []
         assert window.grid.currentItem().data(PHOTO_ROLE) == seleccion
-        assert window._library_loading is False
+        assert window._media_library_loading is False
         assert window._visible_count() == 3  # sigue el filtro fav
     finally:
         compuerta.set()
@@ -721,7 +721,7 @@ def test_quit_and_close_cancel_both_phases(qapp, tmp_path, monkeypatch, via):
     root = tmp_path / "biblioteca"
     hashes = _hashes(3)
     metadata = _seed(root, hashes, favorites=(0,))
-    real = app_module.load_library_phases
+    real = app_module.load_media_library_phases
 
     def en_vuelo(*args, **kwargs):
         callback = kwargs.get("on_first_phase")
@@ -733,12 +733,12 @@ def test_quit_and_close_cancel_both_phases(qapp, tmp_path, monkeypatch, via):
             time.sleep(0.2)
             should_continue = kwargs.get("should_continue")
             if should_continue is not None and not should_continue():
-                raise LibraryLoadCancelled
+                raise MediaLibraryLoadCancelled
 
         kwargs["on_first_phase"] = on_first
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(app_module, "load_library_phases", en_vuelo)
+    monkeypatch.setattr(app_module, "load_media_library_phases", en_vuelo)
     window = app_module.MainWindow(root, _config(root), metadata)
     window.show()
     qapp.processEvents()
@@ -825,7 +825,7 @@ def test_indicator_stays_on_across_both_phases(progresivo, tmp_path, monkeypatch
 
 
 def test_single_phase_releases_catalog_token(qapp, tmp_path):
-    """Sin fase 2, ``_on_library_complete`` libera ``catalog`` y detiene el timer."""
+    """Sin fase 2, ``_on_media_library_complete`` libera ``catalog`` y detiene el timer."""
     root = tmp_path / "biblioteca"
     metadata = _seed(root, _hashes(2))  # sin favoritas: has_more == False
 

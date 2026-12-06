@@ -300,7 +300,7 @@ QScrollBar::handle:vertical {
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 """
 
-# Fondo y selección de la rejilla. Consumidor: ``PhotoGrid`` (grid.py).
+# Fondo y selección de la rejilla. Consumidor: ``MediaGrid`` (grid.py).
 GRID_QSS = """
 QListWidget { background: palette(window); }
 QListWidget::item:selected { background: transparent; }

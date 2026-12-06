@@ -4,9 +4,9 @@ Vigila que el término prohibido (el nombre histórico del directorio y su
 variante con «vídeo», construidos abajo por concatenación) no reaparezca en la
 documentación viva, en las cadenas de ``src/foto/`` ni en los tests, ni en el
 nombre de ningún fichero de ``docs/``. El vigilado alcanza a ``docs/adr/``
-excepto a los dos ficheros que aún pueden citar el término: ADR-0000
-(glosario y citas) y el ADR 0003 (pendiente de su fase del plan). No usa Qt:
-solo lee ficheros, al estilo de los tests de contrato.
+excepto a ADR-0000, que cita el término en su glosario y en citas (legítimo):
+tras reescribir los once ADR del plan ya no queda ningún ADR pendiente del
+término. No usa Qt: solo lee ficheros, al estilo de los tests de contrato.
 
 El término prohibido se construye **por concatenación** para que este fichero
 no contenga el literal: así el ``grep`` de verificación de la fase sobre los
@@ -29,13 +29,11 @@ FORBIDDEN_TERMS: tuple[str, ...] = (
 )
 
 #: Ficheros concretos excluidos del vigilado de contenido (rutas relativas al
-#: raíz del repo). Tras reescribir los diez ADR del plan (fases hasta la de
-#: este prompt, 2026-12-06), quedan dos: ADR-0000 cita el término prohibido
-#: en su glosario y en citas (legítimo) y el ADR 0003 pendiente de su fase
-#: (§ 8 paso 5 del plan).
+#: raíz del repo). Tras reescribir los once ADR del plan (fases hasta la de
+#: este prompt, 2026-12-06), queda uno: ADR-0000 cita el término prohibido
+#: en su glosario y en citas (legítimo).
 EXCLUDED_FILES: tuple[str, ...] = (
     "docs/adr/0000-terminologia.md",
-    "docs/adr/0003-consumo-del-indice-desde-el-visor.md",
 )
 
 #: Identificadores retirados que este test vigila (N3). En la fase ADR 0000
@@ -127,6 +125,41 @@ RETIRED_IDENTIFIERS: tuple[str, ...] = (
     "photo_tags_assign_u" + "nique_idx",
     "photo_tags_p" + "hoto_idx",
     "photo_tags_t" + "ag_idx",
+    # Fase ADR 0003 (el visor consume el índice, 2026-12-06): el modelo de
+    # UI, sus clases de ventana/rejilla/visor, la fábrica de catálogo y la
+    # factoría de tests. El límite de palabra de la regex evita falsos
+    # positivos con ``PhotoMetadata`` (core/metadata.py), el producto
+    # ``Photos Library.photoslibrary`` y el atributo ``photos`` (N7).
+    "Ph" + "oto",
+    "Ph" + "otoWindow",
+    "Ph" + "otoCanvas",
+    "Ph" + "otoViewer",
+    "Ph" + "otoGrid",
+    "CatalogPh" + "oto",
+    "make_ph" + "oto",
+    # Fase ADR 0011 (arranque progresivo, 2026-12-06): la familia de la
+    # carga progresiva de § 3.2 (N4) y los auxiliares de tests del barrido
+    # final. El límite de palabra evita que los nombres nuevos
+    # (``load_media_library``, ``media_library_complete``,
+    # ``_media_library_loading``) matcheen: no hace falta lookbehind.
+    "load_libr" + "ary",
+    "load_libr" + "ary_phases",
+    "LibraryFi" + "rstPhase",
+    "LibraryLoa" + "dPhases",
+    "LibraryLoa" + "dWorker",
+    "LibraryLoa" + "dCancelled",
+    "set_lib" + "rary",
+    "set_libr" + "ary_loading",
+    "library_co" + "mplete",
+    "_library_lo" + "ading",
+    "_library_sn" + "apshot",
+    "_start_lib" + "rary_load",
+    "_on_lib" + "rary_loaded",
+    "_on_lib" + "rary_complete",
+    "_on_lib" + "rary_failed",
+    "fake_load_libr" + "ary_phases",
+    "slow_load_libr" + "ary_phases",
+    "_seeded_li" + "brary",
 )
 
 #: Patrón regex adicional retirado (fase ADR 0008): el atributo y parámetro
@@ -147,6 +180,11 @@ RETIRED_PATTERNS: tuple[str, ...] = (
     #: que sigue leyéndose con aviso (ADR 0001) y no es un atributo.
     r"(?<!library)\.locations\b",
     r"(?<!library\.)\blocations\b",
+    # Fase ADR 0003 (2026-12-06): el módulo del núcleo que movió la fase,
+    # por su import completo y por su import relativo ``from foto.core
+    # import ...`` (N8 renombró el fichero de test que lo ejercitaba).
+    "foto\\.core\\.lib" + "rary\\b",
+    "foto\\.core import lib" + "rary",
 )
 
 #: SQL/DDL históricos que la vigilancia no alcanza (ADR 0010): los esquemas
@@ -283,6 +321,25 @@ def test_retired_identifiers_are_absent_from_source_and_tests() -> None:
       ``storage/resolver.py`` llevan el literal de la variable heredada, y
       los docstrings de ``--help`` la mencionan como historia; es lectura
       heredada legítima, no un identificador vigente.
+    - Fase ADR 0003 (2026-12-06): la familia ``photo`` que se conserva por
+      decisión N7 de ADR-0000 no está en la lista y sigue vigente: el
+      atributo ``photos`` de la ventana, ``set_photos``, ``load_photos``,
+      ``prepare_photos``, ``sorted_photos``, ``_photos_from``,
+      ``PhotoMetadata`` (``core/metadata.py``), ``PHOTO_ROLE`` y las
+      funciones y patrones ``photo_*`` de presentación y SQL. El límite de
+      palabra de la regex los distingue de los retirados (el nombre del
+      modelo y la factoría de tests, arriba por concatenación).
+    - Fase ADR 0011 (barrido final N4, 2026-12-06): las variables locales
+      ``library`` de ``src/foto/`` pasan a ``media_library`` u otro nombre
+      contextual y ya no existen; los literales de los formatos antiguos
+      (``[library].path``, ``[[library.locations]]``, ``library.toml``),
+      ``--library`` (que sigue sin existir) y las constantes
+      ``LEGACY_LIBRARY_SECTION``/``LEGACY_ENVIRONMENT_LIBRARY`` son lectura
+      heredada legítima y quedan fuera de este test (la definición
+      operativa completa la fija el Cierre, § 8 paso 6 del plan). Tampoco
+      está en la lista la familia «librar» del panel de bibliotecas
+      (``library_banner_text``, ``library_rows``, …) de ADR 0010 ni los
+      nombres de producto de Apple.
     - Los identificadores geográficos (``:sort location``, ``LocationTerm``,
       ``photo_location_display``, ``_format_location``, las columnas
       ``place_*`` y el campo ``location`` del ítem) no están en la lista.

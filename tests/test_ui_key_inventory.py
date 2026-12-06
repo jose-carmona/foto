@@ -1,7 +1,7 @@
 """Inventario de la conducta final del mapeo de teclas (P1.5, fases 0–3).
 
 Empiezo congelando el comportamiento de ``PanelScroll`` y
-``PhotoWindow.keyPressEvent`` (fase 0) y lo actualizo al modelo unificado:
+``MediaWindow.keyPressEvent`` (fase 0) y lo actualizo al modelo unificado:
 tabla ``ui/keybindings.py``, dispatcher único ``_dispatch`` con registro de
 acciones (fase 2) y rarezas R1–R11 resueltas (fase 3) — dígitos 1–5 fuera de
 servicio, ``$`` del panel en paridad con la rejilla, ``Shift+G`` del panel
@@ -25,22 +25,22 @@ from PySide6.QtGui import QKeyEvent, QPixmap
 from PySide6.QtWidgets import QApplication, QWidget
 
 from foto.ui.keybindings import CTRL_MASK
-from foto.ui.models import Photo
+from foto.ui.models import MediaItem
 from foto.ui.panels import PanelScroll
-from foto.ui.window import PhotoWindow
-from tests.ui_factories import make_photo
+from foto.ui.window import MediaWindow
+from tests.ui_factories import make_media_item
 
 # Dos grupos de fecha (junio y mayo de 2024) para ejercitar los límites de
 # grupo con datos reales, igual que la suite de contrato.
 PHOTOS = [
-    make_photo(
+    make_media_item(
         f"junio-{index}.jpg",
         f"2024-06-{index + 1:02d} 08:00",
         camera="Canon EOS R5" if index % 2 else "Nikon Z 6",
     )
     for index in range(5)
 ] + [
-    make_photo(
+    make_media_item(
         f"mayo-{index}.jpg",
         f"2024-05-{index + 1:02d} 08:00",
         camera="Canon EOS R5" if index % 2 else "Nikon Z 6",
@@ -56,9 +56,9 @@ def qapp():
     yield app
 
 
-def _make_window(qapp, photos: list[Photo] | None = None) -> PhotoWindow:
+def _make_window(qapp, photos: list[MediaItem] | None = None) -> MediaWindow:
     """Ventana de la app real: fila en el visor y panel oculto al arrancar."""
-    window = PhotoWindow(
+    window = MediaWindow(
         photos or PHOTOS,
         thumbnails={},
         placeholder_icon=None,
@@ -78,11 +78,11 @@ def _event(key: int, modifiers: int = 0) -> QKeyEvent:
     return QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier(modifiers))
 
 
-def _select_index(window: PhotoWindow, index: int) -> None:
+def _select_index(window: MediaWindow, index: int) -> None:
     window._select_key(window._visible_keys_cache[index])
 
 
-def _may_visible(window: PhotoWindow) -> list[str]:
+def _may_visible(window: MediaWindow) -> list[str]:
     return [
         key
         for key in window._visible_keys_cache
@@ -90,12 +90,12 @@ def _may_visible(window: PhotoWindow) -> list[str]:
     ]
 
 
-def _select_may_group(window: PhotoWindow, *, last: bool = False) -> None:
+def _select_may_group(window: MediaWindow, *, last: bool = False) -> None:
     members = _may_visible(window)
     window._select_key(members[-1] if last else members[0])
 
 
-def _setup_viewer_with_image(window: PhotoWindow, qapp, *, zoomed: bool = False) -> None:
+def _setup_viewer_with_image(window: MediaWindow, qapp, *, zoomed: bool = False) -> None:
     """Visor abierto con una imagen sintética más grande que el lienzo."""
     window._open_viewer()
     pixmap = QPixmap(2000, 1500)
@@ -209,7 +209,7 @@ def test_panel_scroll_moves_by_the_window_dispatcher(qapp):
 # ----------------------------------------------------------------------
 # Panel: comportamiento completo sobre la ventana real
 # ----------------------------------------------------------------------
-def _panel_focused(window: PhotoWindow, qapp) -> None:
+def _panel_focused(window: MediaWindow, qapp) -> None:
     """Muestra el panel de metadatos y le da el foco."""
     if not window.panel_visible:
         window.toggle_panel()
@@ -217,13 +217,13 @@ def _panel_focused(window: PhotoWindow, qapp) -> None:
     qapp.processEvents()
 
 
-def _current_photo_name(window: PhotoWindow) -> str:
+def _current_photo_name(window: MediaWindow) -> str:
     photo = window._current_photo()
     assert photo is not None
     return photo.name
 
 
-def _visible_index(window: PhotoWindow) -> int:
+def _visible_index(window: MediaWindow) -> int:
     """Índice en la lista visible de la foto con el cursor."""
     current = window.grid.currentItem()
     assert current is not None
@@ -504,7 +504,7 @@ def test_panel_opens_the_help(qapp):
 
 
 # ----------------------------------------------------------------------
-# Ventana-fallback: PhotoWindow.keyPressEvent
+# Ventana-fallback: MediaWindow.keyPressEvent
 # ----------------------------------------------------------------------
 def test_window_fallback_letters_move_the_cursor(qapp):
     window = _make_window(qapp)

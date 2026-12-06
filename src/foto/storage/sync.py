@@ -82,7 +82,7 @@ def sync_media_libraries(
     **nunca** se da de baja aquí: la baja solo la provoca la config.
     """
     existing = {row.name: row for row in catalog.list_named_media_libraries()}
-    declared_by_name = {library.name: library for library in declared}
+    declared_by_name = {media_library.name: media_library for media_library in declared}
 
     added: list[str] = []
     removed: list[str] = []
@@ -90,22 +90,22 @@ def sync_media_libraries(
     path_changed: list[str] = []
     timestamp = now.replace(microsecond=0).isoformat()
 
-    for name, library in declared_by_name.items():
+    for name, media_library in declared_by_name.items():
         row = existing.get(name)
         if row is None:
             catalog.insert_named_media_library(
                 name=name,
-                path=library.path,
-                tier=library.tier,
+                path=media_library.path,
+                tier=media_library.tier,
                 now=timestamp,
             )
             added.append(name)
             logger.info(
-                "Biblioteca «%s» registrada (%s, %s)", name, library.tier, library.path
+                "Biblioteca «%s» registrada (%s, %s)", name, media_library.tier, media_library.path
             )
             continue
 
-        path_or_tier_changed = Path(row.path) != library.path or row.tier != library.tier
+        path_or_tier_changed = Path(row.path) != media_library.path or row.tier != media_library.tier
         if row.state == "deleted":
             catalog.reactivate_named_media_library(media_library_id=row.id)
             reactivated.append(name)
@@ -115,7 +115,7 @@ def sync_media_libraries(
             )
         if path_or_tier_changed:
             catalog.update_named_media_library(
-                media_library_id=row.id, path=library.path, tier=library.tier
+                media_library_id=row.id, path=media_library.path, tier=media_library.tier
             )
             path_changed.append(name)
             logger.warning(
@@ -123,9 +123,9 @@ def sync_media_libraries(
                 "reconciliará la ruta nueva",
                 name,
                 row.path,
-                library.path,
+                media_library.path,
                 row.tier,
-                library.tier,
+                media_library.tier,
             )
 
     for name in sorted(existing):

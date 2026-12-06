@@ -1,6 +1,6 @@
 """Vocabulario de la línea de comandos ``:``.
 
-Puro, sin Qt. Lo ejecuta ``PhotoWindow._run_command`` y lo completa la barra
+Puro, sin Qt. Lo ejecuta ``MediaWindow._run_command`` y lo completa la barra
 de estado; vive aparte para que el módulo de paneles no dependa de la ventana.
 """
 

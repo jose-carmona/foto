@@ -110,7 +110,7 @@ def test_ui_loads_photos_from_an_existing_catalog(tmp_path):
 # ----------------------------------------------------------------------
 # T1.3 — el arranque abre el catálogo solo-lectura una sola vez
 # ----------------------------------------------------------------------
-def test_load_library_opens_the_catalog_read_only_once(tmp_path, monkeypatch):
+def test_load_media_library_opens_the_catalog_read_only_once(tmp_path, monkeypatch):
     """Fotos, tags y ubicaciones salen de una única conexión ``mode=ro``.
 
     Antes el arranque abría y cerraba tres conexiones solo-lectura
@@ -119,7 +119,7 @@ def test_load_library_opens_the_catalog_read_only_once(tmp_path, monkeypatch):
     ADR 0006); aquí solo cuentan las aperturas de lectura.
     """
     from foto.storage.catalog import Catalog as catalog_cls
-    from foto.ui.app import load_library
+    from foto.ui.app import load_media_library
 
     root = tmp_path / "biblioteca"
     write_image(root / "2024" / "una.jpg", b"visibles")
@@ -134,7 +134,7 @@ def test_load_library_opens_the_catalog_read_only_once(tmp_path, monkeypatch):
 
     monkeypatch.setattr(catalog_cls, "open_read_only", _contando)
 
-    photos, tags, media_libraries = load_library(root)
+    photos, tags, media_libraries = load_media_library(root)
 
     assert len(aperturas) == 1
     assert len(photos) == 1

@@ -13,8 +13,8 @@ import pytest
 from PySide6.QtWidgets import QListWidgetItem
 
 from foto.ui.grid import HEADER_ROLE, PHOTO_ROLE
-from foto.ui.window import PhotoWindow
-from tests.ui_factories import make_photo
+from foto.ui.window import MediaWindow
+from tests.ui_factories import make_media_item
 
 
 @pytest.fixture(scope="module")
@@ -29,13 +29,13 @@ def qapp():
 @pytest.fixture()
 def window(qapp):
     photos = [
-        make_photo(
+        make_media_item(
             "bosque.jpg",
             "2024-05-01 12:34",
             folder="2024/parque",
             canonical_rel_path="2024/parque/bosque.jpg",
         ),
-        make_photo(
+        make_media_item(
             "playa.jpg",
             "2023-07-02 08:00",
             camera="Canon EOS R5",
@@ -45,7 +45,7 @@ def window(qapp):
             canonical_rel_path="2024/costa/playa.jpg",
             other_libraries=("2025/copia.jpg", "sigmar/replica.jpg"),
         ),
-        make_photo(
+        make_media_item(
             "ciudad.jpg",
             "2024-05-01 12:34",
             folder="2025/centro",
@@ -54,7 +54,7 @@ def window(qapp):
             iso="800",
         ),
     ]
-    return PhotoWindow(
+    return MediaWindow(
         photos,
         thumbnails={},
         placeholder_icon=None,
@@ -188,7 +188,7 @@ def test_filter_keeps_headers_and_counts_in_one_pass(qapp):
 
     base = datetime(2024, 5, 1, tzinfo=UTC)
     photos = [
-        make_photo(
+        make_media_item(
             f"mayo-{indice}.jpg",
             (base + timedelta(days=indice)).strftime("%Y-%m-%d %H:%M"),
             folder="2024/mayo",
@@ -196,7 +196,7 @@ def test_filter_keeps_headers_and_counts_in_one_pass(qapp):
         )
         for indice in range(3)
     ] + [
-        make_photo(
+        make_media_item(
             f"junio-{indice}.jpg",
             (base + timedelta(days=31 + indice)).strftime("%Y-%m-%d %H:%M"),
             folder="2024/junio",
@@ -204,7 +204,7 @@ def test_filter_keeps_headers_and_counts_in_one_pass(qapp):
         )
         for indice in range(2)
     ]
-    window = PhotoWindow(
+    window = MediaWindow(
         photos,
         thumbnails={},
         placeholder_icon=None,

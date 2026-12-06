@@ -28,7 +28,7 @@ from foto.ui.activity import activity_phase
 from foto.ui.chips import TagChipFlow
 from foto.ui.commands import COMMANDS
 from foto.ui.keybindings import PANEL, event_modifiers, key_action
-from foto.ui.models import Photo
+from foto.ui.models import MediaItem
 from foto.ui.presentation import (
     photo_location_display,
     photo_place_details,
@@ -164,7 +164,7 @@ class MetadataPanel(QFrame):
         label.setWordWrap(True)
         return label
 
-    def set_photo(self, photo: Photo | None) -> None:
+    def set_photo(self, photo: MediaItem | None) -> None:
         if photo is None:
             self.show_empty("Sin selección")
             return

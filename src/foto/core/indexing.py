@@ -970,13 +970,13 @@ class Indexer:
         """Lee ``Photos.sqlite`` de una biblioteca y aplica su estado."""
         factory = self.apple_library_factory
         assert factory is not None  # la fase solo corre con lector
-        library = factory(root)
+        apple_library = factory(root)
         try:
-            snapshot = library.read_snapshot()
+            snapshot = apple_library.read_snapshot()
             self._apply_apple_media_library_state(record, snapshot, summary)
             self.catalog.commit()
         finally:
-            library.close()
+            apple_library.close()
 
     def _apply_apple_media_library_state(
         self,

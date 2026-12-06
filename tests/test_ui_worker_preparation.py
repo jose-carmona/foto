@@ -18,7 +18,7 @@ import pytest
 from PySide6.QtCore import QThread
 from PySide6.QtWidgets import QApplication
 
-from foto.core.library import LibraryLoadCancelled
+from foto.core.media_library import MediaLibraryLoadCancelled
 from foto.storage.catalog import CATALOG_FILE_NAME, Catalog
 from foto.storage.config import AppConfig, MediaLibrary
 from foto.storage.tags import Tag, connect_read_write, toggle_favorite
@@ -227,9 +227,9 @@ def test_pending_append_carries_prepared_data(progresivo, tmp_path, monkeypatch)
 
     def bloqueada(*args, **kwargs):
         compuerta.wait(2.0)
-        raise LibraryLoadCancelled
+        raise MediaLibraryLoadCancelled
 
-    monkeypatch.setattr(app_module, "load_library_phases", bloqueada)
+    monkeypatch.setattr(app_module, "load_media_library_phases", bloqueada)
     llamadas: list[tuple[str, bool]] = []
     _contar_llamadas(monkeypatch, llamadas, ui=True)
 
@@ -243,12 +243,12 @@ def test_pending_append_carries_prepared_data(progresivo, tmp_path, monkeypatch)
         resto = [photo for photo in _cargar(root, metadata) if not photo.favorite]
         preparada = prepare_photos(favoritas)
         preparada_resto = prepare_photos(resto)
-        app_module.MainWindow._on_library_loaded(
+        app_module.MainWindow._on_media_library_loaded(
             window, favoritas, [FAV_TAG], (), 60, True, preparada
         )
         assert window._populate_active, "la fase 1 debía quedar en lotes"
 
-        app_module.MainWindow._on_library_complete(window, resto, preparada_resto)
+        app_module.MainWindow._on_media_library_complete(window, resto, preparada_resto)
 
         assert window._pending_append == resto
         assert window._pending_prepared is preparada_resto
@@ -282,9 +282,9 @@ def test_prepared_phases_do_not_add_transitions(progresivo, tmp_path, monkeypatc
 
     def bloqueada(*args, **kwargs):
         compuerta.wait(2.0)
-        raise LibraryLoadCancelled
+        raise MediaLibraryLoadCancelled
 
-    monkeypatch.setattr(app_module, "load_library_phases", bloqueada)
+    monkeypatch.setattr(app_module, "load_media_library_phases", bloqueada)
 
     window = app_module.MainWindow(root, _config(root), metadata)
     bajadas: list[bool] = []
@@ -298,11 +298,11 @@ def test_prepared_phases_do_not_add_transitions(progresivo, tmp_path, monkeypatc
         preparada = prepare_photos(favoritas)
         preparada_resto = prepare_photos(resto)
 
-        app_module.MainWindow._on_library_loaded(
+        app_module.MainWindow._on_media_library_loaded(
             window, favoritas, [FAV_TAG], (), 60, True, preparada
         )
         assert window._populate_active, "la fase 1 debía quedar en lotes"
-        app_module.MainWindow._on_library_complete(window, resto, preparada_resto)
+        app_module.MainWindow._on_media_library_complete(window, resto, preparada_resto)
 
         assert window._pending_append == resto
         assert window.activity.active == frozenset({"catalog", "populate"})

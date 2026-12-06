@@ -1,4 +1,4 @@
-"""Rutas críticas de ``PhotoWindow`` ejercitadas sin pantalla.
+"""Rutas críticas de ``MediaWindow`` ejercitadas sin pantalla.
 
 Cubre con la infraestructura offscreen existente (``QApplication`` +
 ``QT_QPA_PLATFORM=offscreen``, señales síncronas y ``processEvents``; sin
@@ -19,9 +19,9 @@ from PySide6.QtTest import QSignalSpy
 from PySide6.QtWidgets import QApplication
 
 from foto.ui.canvas import ImageLoadTask
-from foto.ui.models import Photo
-from foto.ui.window import PhotoWindow
-from tests.ui_factories import make_photo
+from foto.ui.models import MediaItem
+from foto.ui.window import MediaWindow
+from tests.ui_factories import make_media_item
 
 
 def _valid_image(path: Path) -> Path:
@@ -33,9 +33,9 @@ def _valid_image(path: Path) -> Path:
 
 
 SEARCH_PHOTOS = [
-    make_photo("bosque.jpg", "2024-05-03 08:00"),
-    make_photo("playa.jpg", "2024-05-02 08:00"),
-    make_photo("ciudad.jpg", "2024-05-01 08:00"),
+    make_media_item("bosque.jpg", "2024-05-03 08:00"),
+    make_media_item("playa.jpg", "2024-05-02 08:00"),
+    make_media_item("ciudad.jpg", "2024-05-01 08:00"),
 ]
 
 
@@ -46,8 +46,8 @@ def qapp():
     yield app
 
 
-def _make_window(qapp, photos: list[Photo] | None = None, *, grid_row: bool = True):
-    window = PhotoWindow(
+def _make_window(qapp, photos: list[MediaItem] | None = None, *, grid_row: bool = True):
+    window = MediaWindow(
         photos or SEARCH_PHOTOS,
         thumbnails={},
         placeholder_icon=None,
@@ -94,8 +94,8 @@ def test_image_task_emits_loaded_with_a_non_null_image(qapp, tmp_path):
 
 def test_viewer_opens_and_shows_the_loaded_original(qapp, tmp_path):
     photos = [
-        make_photo("a.jpg", "2024-05-02 08:00", path=_valid_image(tmp_path / "a.png")),
-        make_photo("b.jpg", "2024-05-01 08:00", path=_valid_image(tmp_path / "b.png")),
+        make_media_item("a.jpg", "2024-05-02 08:00", path=_valid_image(tmp_path / "a.png")),
+        make_media_item("b.jpg", "2024-05-01 08:00", path=_valid_image(tmp_path / "b.png")),
     ]
     window = _make_window(qapp, photos)
     expected = photos[0].key
@@ -146,7 +146,7 @@ def test_image_task_emits_failed_for_an_invalid_file(qapp, tmp_path):
     assert failed.count() == 1
 
 
-def _current_key(window: PhotoWindow) -> str | None:
+def _current_key(window: MediaWindow) -> str | None:
     photo = window._current_photo()
     return photo.key if photo is not None else None
 
@@ -154,8 +154,8 @@ def _current_key(window: PhotoWindow) -> str | None:
 def test_failed_original_keeps_the_thumbnail_and_does_not_retry(qapp, tmp_path):
     _valid_image(tmp_path / "bien.png")  # otra imagen válida en la biblioteca
     photos = [
-        make_photo("rota.jpg", "2024-05-02 08:00", path=tmp_path / "no-existe.png"),
-        make_photo("bien.jpg", "2024-05-01 08:00", path=tmp_path / "bien.png"),
+        make_media_item("rota.jpg", "2024-05-02 08:00", path=tmp_path / "no-existe.png"),
+        make_media_item("bien.jpg", "2024-05-01 08:00", path=tmp_path / "bien.png"),
     ]
     window = _make_window(qapp, photos)
     failed_key = photos[0].key
@@ -197,7 +197,7 @@ def test_failed_original_keeps_the_thumbnail_and_does_not_retry(qapp, tmp_path):
 def test_invalid_original_fails_without_breaking_the_viewer(qapp, tmp_path):
     roto = tmp_path / "roto.jpg"
     roto.write_bytes(b"esto no es una imagen")
-    photos = [make_photo("rota.jpg", "2024-05-01 08:00", path=roto)]
+    photos = [make_media_item("rota.jpg", "2024-05-01 08:00", path=roto)]
     window = _make_window(qapp, photos)
 
     window._open_viewer()
@@ -292,9 +292,9 @@ def test_colon_opens_the_command_prompt(qapp):
 
 def test_sort_commands_reorder_the_grid(qapp):
     photos = [
-        make_photo("a.jpg", "2024-05-03 08:00", camera="Canon EOS R5"),
-        make_photo("b.jpg", "2024-05-02 08:00"),
-        make_photo("c.jpg", "2024-05-01 08:00", camera="Canon EOS R5"),
+        make_media_item("a.jpg", "2024-05-03 08:00", camera="Canon EOS R5"),
+        make_media_item("b.jpg", "2024-05-02 08:00"),
+        make_media_item("c.jpg", "2024-05-01 08:00", camera="Canon EOS R5"),
     ]
     window = _make_window(qapp, photos)
 

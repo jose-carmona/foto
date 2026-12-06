@@ -25,7 +25,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from foto.core.errors import CatalogError, MediaLibraryError
 from foto.core.filter_query import FilterExpr, parse_filter
-from foto.core.library import LibraryLoadCancelled, load_from_catalog
+from foto.core.media_library import MediaLibraryLoadCancelled, load_from_catalog
 from foto.storage.availability import AVAILABLE, availability_state
 from foto.storage.catalog import CATALOG_FILE_NAME, Catalog
 from foto.storage.config import (
@@ -42,12 +42,12 @@ from foto.storage.resolver import resolve_media_libraries, resolve_metadata_dir
 from foto.storage.tags import FAVORITE_TAG, Tag, connect_read_write
 from foto.ui.activity import ActivityTracker
 from foto.ui.grid import THUMB_H, THUMB_W
-from foto.ui.models import MediaLibraryStatus, Photo
+from foto.ui.models import MediaItem, MediaLibraryStatus
 from foto.ui.presentation import PreparedPhotos, find_tag_in_catalog, prepare_photos
 from foto.ui.theme import apply_theme, ui_font
 from foto.ui.thumbnails import ThumbnailService
 from foto.ui.window import (
-    PhotoWindow,
+    MediaWindow,
 )
 
 logger = logging.getLogger(__name__)
@@ -195,14 +195,14 @@ def _metadata_dir_for(media_library_path: Path, metadata_dir: Path | None) -> Pa
     return metadata_dir if metadata_dir is not None else foto_dir(media_library_path)
 
 
-def load_photos(media_library_path: Path, metadata_dir: Path | None = None) -> list[Photo]:
+def load_photos(media_library_path: Path, metadata_dir: Path | None = None) -> list[MediaItem]:
     """Carga las fotos del catálogo de la biblioteca (fuente de verdad, ADR 0010).
 
     La UI no resuelve ubicaciones ni las lista: abre el catálogo por la
     cadena de metainformación y de la BD salen las rutas absolutas. Sin
     catálogo no hay sesión: error explícito pidiendo ``foto-index``, sin
     crear nada. Es la variante de una sola carga (abre y cierra su
-    conexión); el arranque real usa ``load_library``, que comparte una
+    conexión); el arranque real usa ``load_media_library``, que comparte una
     única conexión solo-lectura (T1.3).
     """
     resolved_dir = _metadata_dir_for(media_library_path, metadata_dir)
@@ -232,11 +232,11 @@ def _photos_from(
     system_tag: str | None = None,
     filter_expr: FilterExpr | None = None,
     tag_kind: str | None = None,
-) -> list[Photo]:
+) -> list[MediaItem]:
     """Fotos desde un ``Catalog`` ya abierto (T1.3): sin abrir conexiones.
 
     Los objetos se materializan una sola vez (T1.4): la fábrica de
-    ``load_from_catalog`` es ``Photo.from_catalog``, no hay copia campo a
+    ``load_from_catalog`` es ``MediaItem.from_catalog``, no hay copia campo a
     campo posterior. ``should_continue`` (T2.3) reenvía la guardia de
     cancelación del arranque progresivo (ADR 0011). ``system_tag`` (A.1/A.2)
     se reenvía al filtro en SQL para materializar solo las favoritas en la
@@ -245,7 +245,7 @@ def _photos_from(
     """
     return load_from_catalog(
         catalog,
-        factory=Photo.from_catalog,
+        factory=MediaItem.from_catalog,
         should_continue=should_continue,
         system_tag=system_tag,
         filter_expr=filter_expr,
@@ -290,22 +290,22 @@ def _libraries_from(catalog: Catalog) -> tuple[MediaLibraryStatus, ...]:
     return (*active, *deleted)
 
 
-def _library_snapshot(
+def _media_library_snapshot(
     catalog: Catalog,
     should_continue: Callable[[], bool] | None = None,
     system_tag: str | None = None,
     filter_expr: FilterExpr | None = None,
     tag_kind: str | None = None,
-) -> tuple[list[Photo], list[Tag], tuple[MediaLibraryStatus, ...]]:
+) -> tuple[list[MediaItem], list[Tag], tuple[MediaLibraryStatus, ...]]:
     """Fotos, etiquetas y bibliotecas desde un catálogo ya abierto (A.3).
 
-    Extraído de ``load_library`` para que esa función y el arranque en dos
+    Extraído de ``load_media_library`` para que esa función y el arranque en dos
     fases compartan exactamente la misma lectura. No abre ni cierra ninguna
     conexión: el llamador es dueño del catálogo. ``system_tag`` se reenvía a
     ``_photos_from`` para materializar solo las fotos con esa etiqueta de
     sistema; ``filter_expr`` (Fase B) es la vía generalizada. ``should_continue``
     se comprueba también entre fotos y antes de leer etiquetas y bibliotecas,
-    igual que en ``load_library``.
+    igual que en ``load_media_library``.
     """
     photos = _photos_from(
         catalog,
@@ -315,16 +315,16 @@ def _library_snapshot(
         tag_kind=tag_kind,
     )
     if should_continue is not None and not should_continue():
-        raise LibraryLoadCancelled
+        raise MediaLibraryLoadCancelled
     return photos, _tags_from(catalog), _libraries_from(catalog)
 
 
-def load_library(
+def load_media_library(
     media_library_path: Path,
     metadata_dir: Path | None = None,
     *,
     should_continue: Callable[[], bool] | None = None,
-) -> tuple[list[Photo], list[Tag], tuple[MediaLibraryStatus, ...]]:
+) -> tuple[list[MediaItem], list[Tag], tuple[MediaLibraryStatus, ...]]:
     """Carga en una sola conexión solo-lectura fotos, tags y bibliotecas (T1.3).
 
     El arranque del visor abre el catálogo una única vez (``mode=ro``) y
@@ -338,7 +338,7 @@ def load_library(
     ``should_continue`` (T2.3, ADR 0011): guardia de cancelación
     cooperativa del arranque progresivo. Se comprueba entre la fase de
     fotos y la de etiquetas y se reenvía a ``load_from_catalog``, que la
-    comprueba por foto; al cortar se lanza ``LibraryLoadCancelled`` y la
+    comprueba por foto; al cortar se lanza ``MediaLibraryLoadCancelled`` y la
     conexión se cierra igualmente en el ``finally``.
     """
     resolved_dir = _metadata_dir_for(media_library_path, metadata_dir)
@@ -356,13 +356,13 @@ def load_library(
         raise RuntimeError(f"No se pudo abrir el catálogo: {exc}") from exc
 
     try:
-        return _library_snapshot(catalog, should_continue)
+        return _media_library_snapshot(catalog, should_continue)
     finally:
         catalog.close()
 
 
 @dataclass(frozen=True)
-class LibraryFirstPhase:
+class MediaLibraryFirstPhase:
     """Primera entrega del arranque en dos fases (A.3).
 
     Con favoritas, ``photos`` contiene solo ellas y ``has_more`` es ``True``:
@@ -377,7 +377,7 @@ class LibraryFirstPhase:
     (demo, tests y datos mínimos) recae en el camino de siempre.
     """
 
-    photos: list[Photo]
+    photos: list[MediaItem]
     tags: list[Tag]
     media_libraries: tuple[MediaLibraryStatus, ...]
     total: int
@@ -386,7 +386,7 @@ class LibraryFirstPhase:
 
 
 @dataclass(frozen=True)
-class LibraryLoadPhases:
+class MediaLibraryLoadPhases:
     """Resultado completo del arranque en dos fases (A.3).
 
     ``remaining`` contiene solo las fotos **no** incluidas en
@@ -395,20 +395,20 @@ class LibraryLoadPhases:
     ya calculados de esas fotos; es ``None`` cuando no hay fase 2.
     """
 
-    first: LibraryFirstPhase
-    remaining: list[Photo]
+    first: MediaLibraryFirstPhase
+    remaining: list[MediaItem]
     remaining_prepared: PreparedPhotos | None = None
 
 
-def load_library_phases(
+def load_media_library_phases(
     media_library_path: Path,
     metadata_dir: Path | None = None,
     *,
     should_continue: Callable[[], bool] | None = None,
-    on_first_phase: Callable[[LibraryFirstPhase], None] | None = None,
+    on_first_phase: Callable[[MediaLibraryFirstPhase], None] | None = None,
     filter_expr: FilterExpr | None = None,
     single_phase: bool = False,
-) -> LibraryLoadPhases:
+) -> MediaLibraryLoadPhases:
     """Carga la biblioteca en dos fases sobre una única conexión solo-lectura.
 
     Convención del contrato de señales del worker (A.3): este función abre el
@@ -435,7 +435,7 @@ def load_library_phases(
     byte a byte como antes (ADR 0011).
 
     ``should_continue`` se reenvía a ambas materializaciones y se comprueba
-    también entre fases: al cortar se lanza ``LibraryLoadCancelled`` y no se
+    también entre fases: al cortar se lanza ``MediaLibraryLoadCancelled`` y no se
     entregan resultados parciales. La conexión se cierra siempre en ``finally``.
     No se crea ningún objeto Qt, no se escribe nada y no se abre la BD dos
     veces (ADR 0011, Decisiones 3 y 4).
@@ -466,13 +466,13 @@ def load_library_phases(
         # biblioteca completa de la sesión.
         if filter_expr is not None or single_phase:
             if should_continue is not None and not should_continue():
-                raise LibraryLoadCancelled
-            photos = _library_snapshot(
+                raise MediaLibraryLoadCancelled
+            photos = _media_library_snapshot(
                 catalog, should_continue, filter_expr=filter_expr, tag_kind=None
             )[0]
             if should_continue is not None and not should_continue():
-                raise LibraryLoadCancelled
-            first = LibraryFirstPhase(
+                raise MediaLibraryLoadCancelled
+            first = MediaLibraryFirstPhase(
                 photos=photos,
                 tags=tags,
                 media_libraries=media_libraries,
@@ -482,7 +482,7 @@ def load_library_phases(
             )
             if on_first_phase is not None:
                 on_first_phase(first)
-            return LibraryLoadPhases(
+            return MediaLibraryLoadPhases(
                 first=first, remaining=[], remaining_prepared=None
             )
 
@@ -496,19 +496,19 @@ def load_library_phases(
             else None
         )
         if should_continue is not None and not should_continue():
-            raise LibraryLoadCancelled
-        first_photos, _, _ = _library_snapshot(
+            raise MediaLibraryLoadCancelled
+        first_photos, _, _ = _media_library_snapshot(
             catalog,
             should_continue,
             filter_expr=favorite_filter,
             tag_kind="system" if favorite_filter is not None else None,
         )
         if should_continue is not None and not should_continue():
-            raise LibraryLoadCancelled
+            raise MediaLibraryLoadCancelled
 
         # Fase B: el índice y el orden se calculan en este hilo, antes de
         # entregar la fase 1 al callback (el contrato A.3 no se mueve).
-        first = LibraryFirstPhase(
+        first = MediaLibraryFirstPhase(
             photos=first_photos,
             tags=tags,
             media_libraries=media_libraries,
@@ -519,19 +519,19 @@ def load_library_phases(
         if on_first_phase is not None:
             on_first_phase(first)
 
-        remaining: list[Photo] = []
+        remaining: list[MediaItem] = []
         remaining_prepared: PreparedPhotos | None = None
         if first.has_more:
             if should_continue is not None and not should_continue():
-                raise LibraryLoadCancelled
+                raise MediaLibraryLoadCancelled
             first_keys = {photo.key for photo in first.photos}
             remaining = [
                 photo
-                for photo in _library_snapshot(catalog, should_continue)[0]
+                for photo in _media_library_snapshot(catalog, should_continue)[0]
                 if photo.key not in first_keys
             ]
             remaining_prepared = prepare_photos(remaining)
-        return LibraryLoadPhases(
+        return MediaLibraryLoadPhases(
             first=first,
             remaining=remaining,
             remaining_prepared=remaining_prepared,
@@ -548,7 +548,7 @@ def load_libraries(metadata_dir: Path) -> tuple[MediaLibraryStatus, ...]:
     medios sale de ``files`` y la disponibilidad la evalúa la función pura
     compartida de ``storage/`` al cargar —no en cada acceso a fichero.
     Activas primero, dadas de baja al final; alfabético dentro de cada grupo.
-    Variante de una sola carga (T1.3): el arranque real usa ``load_library``.
+    Variante de una sola carga (T1.3): el arranque real usa ``load_media_library``.
     """
     catalog_path = metadata_dir / CATALOG_FILE_NAME
     if not catalog_path.exists():
@@ -573,7 +573,7 @@ def load_tags(media_library_path: Path, metadata_dir: Path | None = None) -> lis
 
     Solo lectura, igual que ``load_photos``: el visor exige un catálogo ya
     creado y migrado por ``foto-index``. Variante de una sola carga (T1.3):
-    el arranque real usa ``load_library``.
+    el arranque real usa ``load_media_library``.
     """
     catalog_path = _metadata_dir_for(media_library_path, metadata_dir) / CATALOG_FILE_NAME
     if not catalog_path.exists():
@@ -593,19 +593,19 @@ def load_tags(media_library_path: Path, metadata_dir: Path | None = None) -> lis
         catalog.close()
 
 
-class LibraryLoadWorker(QObject):
+class MediaLibraryLoadWorker(QObject):
     """Carga del catálogo fuera del hilo de UI (T2.3, ADR 0011).
 
     El worker vive en la capa de UI (``core/`` y ``storage/`` siguen sin
     Qt) y entrega el resultado por señales: solo datos puros cruzan el
-    hilo (`Photo`, `Tag`, `MediaLibraryStatus`), nunca objetos Qt. La conexión
+    hilo (`MediaItem`, `Tag`, `MediaLibraryStatus`), nunca objetos Qt. La conexión
     solo-lectura del catálogo la abre y la cierra el propio worker dentro
     de su hilo (modelo del visor, ADR 0003); la RW de favoritos queda en
     el hilo de UI, como dueño la ventana (ADR 0006).
 
     Cancelación (T2.6): ``cancel()`` marca la carga como descartada; la
     guardia ``should_continue`` corta el recorrido con
-    ``LibraryLoadCancelled`` en la foto siguiente y el worker vuelve sin
+    ``MediaLibraryLoadCancelled`` en la foto siguiente y el worker vuelve sin
     entregar fotos. Al ser **un único worker** el que abre la conexión y
     emite las dos fases (A.3), ``cancel()`` cubre ambas: cerrar la ventana a
     mitad no deja resultados parciales ni escrituras pendientes (la lectura
@@ -614,7 +614,7 @@ class LibraryLoadWorker(QObject):
     Contrato de señales (A.3 + Fase B): el worker abre la BD una sola vez y
     entrega dos emisiones desde el mismo hilo. ``loaded`` llega con la fase 1,
     el total de fotos presentes y el índice y orden ya preparados;
-    ``library_complete`` llega una sola vez al terminar, con las fotos
+    ``media_library_complete`` llega una sola vez al terminar, con las fotos
     restantes y su preparación (``([], None)`` si no hay fase 2 o si se
     canceló). Es esta última señal —y no ``loaded``— la que detiene el hilo.
 
@@ -628,7 +628,7 @@ class LibraryLoadWorker(QObject):
     loaded = Signal(object, object, object, int, bool, object)
     #: ``(fotos restantes, prepared restante)``: única emisión final, incluso
     #: al cancelar.
-    library_complete = Signal(object, object)
+    media_library_complete = Signal(object, object)
     #: Mensaje de error fatal de arranque (mismo guard que antes del show).
     failed = Signal(str)
 
@@ -652,7 +652,7 @@ class LibraryLoadWorker(QObject):
         self._cancelled = True
 
     @Slot(object)
-    def _emit_first(self, first: LibraryFirstPhase) -> None:
+    def _emit_first(self, first: MediaLibraryFirstPhase) -> None:
         """Entrega la fase 1 (datos puros + total + preparación) por señal."""
         self.loaded.emit(
             first.photos,
@@ -676,10 +676,10 @@ class LibraryLoadWorker(QObject):
                 if self._filter_mode:
                     opciones["filter_expr"] = self._filter_expr
                     opciones["single_phase"] = True
-                phases = load_library_phases(
+                phases = load_media_library_phases(
                     self._media_library_path, self._metadata_dir, **opciones
                 )
-            except LibraryLoadCancelled:
+            except MediaLibraryLoadCancelled:
                 return
             except sqlite3.Error as exc:
                 if not self._cancelled:
@@ -699,7 +699,7 @@ class LibraryLoadWorker(QObject):
                 return
             if self._cancelled:
                 return
-            self.library_complete.emit(
+            self.media_library_complete.emit(
                 phases.remaining, phases.remaining_prepared
             )
             emitted = True
@@ -708,10 +708,10 @@ class LibraryLoadWorker(QObject):
             # fallo y cuando no hay fase 2. Es la señal que conecta a
             # ``thread.quit``, así que el hilo muere siempre al terminar.
             if not emitted:
-                self.library_complete.emit([], None)
+                self.media_library_complete.emit([], None)
 
 
-class MainWindow(PhotoWindow):
+class MainWindow(MediaWindow):
     def __init__(
         self,
         media_library_path: Path,
@@ -745,9 +745,9 @@ class MainWindow(PhotoWindow):
         # estado de carga y aparece antes de tocar el catálogo; fotos,
         # etiquetas y ubicaciones llegan después por señal desde el worker.
         # La conexión RW de favoritos también se abre al llegar la carga
-        # (``_on_library_loaded``): sin catálogo no hay sesión y todos los
+        # (``_on_media_library_loaded``): sin catálogo no hay sesión y todos los
         # errores fatales comparten la misma vía de aviso y cierre, con el
-        # mensaje del guard de ``load_library`` (ahora tras el show).
+        # mensaje del guard de ``load_media_library`` (ahora tras el show).
         super().__init__(
             photos=[],
             thumbnails={},
@@ -771,7 +771,7 @@ class MainWindow(PhotoWindow):
         # Estado de carga (T2.2): texto discreto en la rejilla y aviso
         # persistente en la barra; ``set_photos`` retira el fijado al
         # entrar los datos del worker.
-        self.set_library_loading(True)
+        self.set_media_library_loading(True)
         self.status.set_pinned("cargando el catálogo…")
         self._load_cancelled = False
         # Arranque en dos fases (A.3): el total de fotos presentes llega con
@@ -780,7 +780,7 @@ class MainWindow(PhotoWindow):
         # populate de la fase 1 aún corre por lotes.
         self._total_count: int | None = None
         self._has_more = False
-        self._pending_append: list[Photo] = []
+        self._pending_append: list[MediaItem] = []
         # Avisos únicos al arrancar (ADR 0001 y enmienda del ADR 0008):
         # la barra de estado los muestra una vez, después del mensaje de
         # bienvenida; el de config y el del entorno se concatenan si los dos
@@ -798,9 +798,9 @@ class MainWindow(PhotoWindow):
                 400, self, lambda: self.status.show_message(aviso, 8000)
             )
         self.activity.begin("catalog")
-        self._start_library_load(media_library_path, self._metadata_dir)
+        self._start_media_library_load(media_library_path, self._metadata_dir)
 
-    def _start_library_load(
+    def _start_media_library_load(
         self,
         media_library_path: Path,
         metadata_dir: Path,
@@ -816,24 +816,24 @@ class MainWindow(PhotoWindow):
         su expresión sea ``None``. En modo arranque el cableado y el contrato
         de dos fases no cambian.
         """
-        self._loader = LibraryLoadWorker(
+        self._loader = MediaLibraryLoadWorker(
             media_library_path, metadata_dir, filter_expr=filter_expr, filter_mode=filter_mode
         )
         self._loader_thread = QThread(self)
         self._loader.moveToThread(self._loader_thread)
         if not filter_mode:
-            self._loader.loaded.connect(self._on_library_loaded)
-            self._loader.library_complete.connect(self._on_library_complete)
-            self._loader.failed.connect(self._on_library_failed)
+            self._loader.loaded.connect(self._on_media_library_loaded)
+            self._loader.media_library_complete.connect(self._on_media_library_complete)
+            self._loader.failed.connect(self._on_media_library_failed)
         else:
             self._loader.loaded.connect(self._on_filter_loaded)
-            self._loader.library_complete.connect(self._on_filter_complete)
+            self._loader.media_library_complete.connect(self._on_filter_complete)
             self._loader.failed.connect(self._on_filter_failed)
         # El hilo es corto: termina al entregar el resultado final, en éxito
         # y en fallo (``quit`` es seguro e idempotente). A.3: antes ``loaded``
         # detenía el hilo, lo que mataría al worker al entregar la fase 1 y
-        # dejaría sin cargar el resto; ahora solo lo hace ``library_complete``.
-        self._loader.library_complete.connect(self._loader_thread.quit)
+        # dejaría sin cargar el resto; ahora solo lo hace ``media_library_complete``.
+        self._loader.media_library_complete.connect(self._loader_thread.quit)
         self._loader.failed.connect(self._loader_thread.quit)
         self._loader_thread.started.connect(self._loader.load)
         self._loader_thread.finished.connect(self._loader.deleteLater)
@@ -878,7 +878,7 @@ class MainWindow(PhotoWindow):
             service.shutdown()
         super().shutdown_background_work()
 
-    def _on_library_loaded(
+    def _on_media_library_loaded(
         self, photos, tags, media_libraries, total, has_more, prepared=None
     ) -> None:
         """Fase 1 del arranque (A.3 + Fase B): favoritas, total y preparación.
@@ -918,7 +918,7 @@ class MainWindow(PhotoWindow):
         )
         self._total_count = total
         self._has_more = has_more
-        self.set_library(
+        self.set_media_library(
             photos,
             tags=tags,
             media_libraries=media_libraries,
@@ -933,11 +933,11 @@ class MainWindow(PhotoWindow):
             prepared=prepared,
         )
         if has_more:
-            self.set_library_loading(True)
+            self.set_media_library_loading(True)
             self.status.set_pinned("cargando el resto de la biblioteca…")
 
-    def _on_library_complete(
-        self, remaining: list[Photo], prepared: PreparedPhotos | None = None
+    def _on_media_library_complete(
+        self, remaining: list[MediaItem], prepared: PreparedPhotos | None = None
     ) -> None:
         """Fase 2 del arranque (A.3 + Fase B): funde el resto sin repoblar.
 
@@ -976,11 +976,11 @@ class MainWindow(PhotoWindow):
         """
         self._append_on_done = None
         self._refresh_library_banner(list(self.photos.values()))
-        self.set_library_loading(False)
+        self.set_media_library_loading(False)
         self.activity.end("catalog")
         self._update_counts()
 
-    def _on_library_failed(self, message: str) -> None:
+    def _on_media_library_failed(self, message: str) -> None:
         """Error fatal de arranque tras el show (T2.2, ADR 0011).
 
         Mismo mensaje y cierre con código 1 que el guard previo al show de
@@ -988,7 +988,7 @@ class MainWindow(PhotoWindow):
         """
         if self._load_cancelled:
             return
-        self.set_library_loading(False)
+        self.set_media_library_loading(False)
         self.activity.end("catalog")
         QMessageBox.critical(None, "foto", message)
         self.close()
@@ -1001,7 +1001,7 @@ class MainWindow(PhotoWindow):
     def _wait_loader(thread: QThread, aviso: str) -> None:
         """Espera acotada al hilo anterior sin bloquear el bucle de eventos.
 
-        ``library_complete`` conecta a ``thread.quit`` con conexión automática
+        ``media_library_complete`` conecta a ``thread.quit`` con conexión automática
         y cruza de hilo: un ``wait()`` sin procesar eventos dejaría la señal
         encolada y expiraría el plazo.
         """
@@ -1038,8 +1038,8 @@ class MainWindow(PhotoWindow):
         self.status.set_pinned("estableciendo filtro…")
         self._begin_activity("filter")
         if not self._visible_count():
-            self.set_library_loading(True)
-        self._start_library_load(
+            self.set_media_library_loading(True)
+        self._start_media_library_load(
             self.media_library_path, self._metadata_dir, filter_expr=expr, filter_mode=True
         )
 
@@ -1055,7 +1055,7 @@ class MainWindow(PhotoWindow):
         self._filter_pending = False
         self._filter_pending_expr = None
         self._end_activity("filter")
-        self.set_library_loading(False)
+        self.set_media_library_loading(False)
         self.status.set_pinned(self._filter_previous_pinned)
 
     def _filter_slot_is_current(self) -> bool:
@@ -1091,7 +1091,7 @@ class MainWindow(PhotoWindow):
             total_count=total,
             prepared=prepared,
         )
-        self.set_library_loading(False)
+        self.set_media_library_loading(False)
         self.status.set_pinned(
             f"filtro: {self._filter_input}" if self._filter_expr is not None else ""
         )
@@ -1112,7 +1112,7 @@ class MainWindow(PhotoWindow):
         self._filter_pending = False
         self._filter_pending_expr = None
         self._end_activity("filter")
-        self.set_library_loading(False)
+        self.set_media_library_loading(False)
         self.status.set_pinned(self._filter_previous_pinned)
         self.status.show_error(message)
 

@@ -26,9 +26,9 @@ from foto.storage.tags import (
 )
 from foto.ui import canvas as canvas_module
 from foto.ui.app import load_photos
-from foto.ui.canvas import PhotoCanvas
+from foto.ui.canvas import MediaCanvas
 from foto.ui.chips import favorite_chip_size
-from foto.ui.models import MediaTag, Photo
+from foto.ui.models import MediaItem, MediaTag
 from foto.ui.presentation import (
     photo_search_text,
     tag_chips,
@@ -42,9 +42,9 @@ from foto.ui.theme import (
     apply_dark_palette,
     apply_light_palette,
 )
-from foto.ui.window import PhotoWindow
+from foto.ui.window import MediaWindow
 from tests.conftest import write_image, write_v1_config
-from tests.ui_factories import make_photo
+from tests.ui_factories import make_media_item
 
 NOW = "2026-11-24T10:00:00+00:00"
 HASH_A = "sha256:" + "a" * 64
@@ -84,7 +84,7 @@ def test_photo_tag_region_defaults_to_none():
 
 
 def test_visible_tag_regions_filters_status_without_filtering_kind_or_faces():
-    photo = make_photo(
+    photo = make_media_item(
         "a.jpg",
         "2024-05-01 08:00",
         tags=(
@@ -101,11 +101,11 @@ def test_visible_tag_regions_filters_status_without_filtering_kind_or_faces():
         ("Ana", (0.5, 0.5, 0.2, 0.2)),
         ("Lisboa", (0.3, 0.3, 0.1, 0.1)),
     )
-    assert visible_tag_regions(make_photo("b.jpg", "2024-05-02 08:00")) == ()
+    assert visible_tag_regions(make_media_item("b.jpg", "2024-05-02 08:00")) == ()
 
 
 def test_region_survives_the_catalog_to_ui_conversion_without_changing_chips():
-    base = make_photo("a.jpg", "2024-05-01 08:00")
+    base = make_media_item("a.jpg", "2024-05-01 08:00")
     stored = (0.1, 0.2, 0.3, 0.4)
     assignment = TagAssignment(
         media_hash=str(HASH_A),
@@ -118,7 +118,7 @@ def test_region_survives_the_catalog_to_ui_conversion_without_changing_chips():
     )
     fields = {key: value for key, value in vars(base).items() if key != "tags"}
 
-    photo = Photo.from_catalog(tags=(assignment,), **fields)
+    photo = MediaItem.from_catalog(tags=(assignment,), **fields)
 
     assert photo.tags[0].region == stored
     assert replace(photo, tags=(assignment,)).tags[0].region == stored
@@ -129,7 +129,7 @@ def test_region_survives_the_catalog_to_ui_conversion_without_changing_chips():
 
 def test_imported_regions_flip_y_only_in_the_ui_boundary():
     """`ZDETECTEDFACE` guarda `y` desde abajo; el visor lo quiere desde arriba."""
-    base = make_photo("a.jpg", "2024-05-01 08:00")
+    base = make_media_item("a.jpg", "2024-05-01 08:00")
     fields = {key: value for key, value in vars(base).items() if key != "tags"}
     imported = TagAssignment(
         media_hash=str(HASH_A),
@@ -142,12 +142,12 @@ def test_imported_regions_flip_y_only_in_the_ui_boundary():
     )
     manual = replace(imported, source="manual")
 
-    assert Photo.from_catalog(tags=(imported,), **fields).tags[0].region == pytest.approx(
+    assert MediaItem.from_catalog(tags=(imported,), **fields).tags[0].region == pytest.approx(
         (0.1, 0.4, 0.3, 0.4)
     )
-    assert Photo.from_catalog(tags=(manual,), **fields).tags[0].region == (0.1, 0.2, 0.3, 0.4)
+    assert MediaItem.from_catalog(tags=(manual,), **fields).tags[0].region == (0.1, 0.2, 0.3, 0.4)
     # Sin región no hay nada que convertir.
-    assert Photo.from_catalog(tags=(replace(imported, region=None),), **fields).tags[0].region is None
+    assert MediaItem.from_catalog(tags=(replace(imported, region=None),), **fields).tags[0].region is None
 
 
 def test_assignments_by_hash_loads_regions_in_a_stable_order():
@@ -194,8 +194,8 @@ def qapp():
     return QApplication.instance() or QApplication([])
 
 
-def _canvas(qapp, *, preview: bool = False) -> PhotoCanvas:
-    canvas = PhotoCanvas()
+def _canvas(qapp, *, preview: bool = False) -> MediaCanvas:
+    canvas = MediaCanvas()
     canvas.resize(200, 100)
     pixmap = QPixmap(200, 100)
     pixmap.fill(Qt.darkGray)
@@ -206,11 +206,11 @@ def _canvas(qapp, *, preview: bool = False) -> PhotoCanvas:
     return canvas
 
 
-def _expected_accent(canvas: PhotoCanvas) -> QColor:
+def _expected_accent(canvas: MediaCanvas) -> QColor:
     return accent_color(canvas, canvas._canvas_color())
 
 
-def _border_colors(canvas: PhotoCanvas, rect) -> set[str]:
+def _border_colors(canvas: MediaCanvas, rect) -> set[str]:
     image = canvas.grab().toImage()
     return {
         image.pixelColor(int(x), int(y)).name()
@@ -370,12 +370,12 @@ def test_tooltip_follows_the_hovered_rectangle_and_never_acts(qapp, monkeypatch)
 # Ventana: tecla, guardias, ciclo de vida y ausencia de escritura
 # ----------------------------------------------------------------------
 REGION_PHOTOS = [
-    make_photo(
+    make_media_item(
         "a.jpg",
         "2024-05-02 08:00",
         tags=(_tag("Ana", "confirmed", REGION),),
     ),
-    make_photo(
+    make_media_item(
         "b.jpg",
         "2024-05-01 08:00",
         tags=(_tag("Ana", "confirmed", (0.5, 0.5, 0.2, 0.2)),),
@@ -383,8 +383,8 @@ REGION_PHOTOS = [
 ]
 
 
-def _window(qapp, photos=None) -> PhotoWindow:
-    window = PhotoWindow(
+def _window(qapp, photos=None) -> MediaWindow:
+    window = MediaWindow(
         photos if photos is not None else list(REGION_PHOTOS),
         initial_panel_visible=False,
         grid_row=True,
@@ -398,7 +398,7 @@ def _key(key: int, modifiers: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifi
     return QKeyEvent(QEvent.Type.KeyPress, key, modifiers)
 
 
-def _press(window: PhotoWindow, context: str) -> None:
+def _press(window: MediaWindow, context: str) -> None:
     event = _key(Qt.Key_T)
     {
         "viewer": window.viewer.canvas.keyPressEvent,
@@ -501,7 +501,7 @@ def test_overlay_state_survives_photo_changes_and_reopening_the_viewer(qapp):
 
 
 def test_photo_without_regions_keeps_the_switch_on_and_explains(qapp):
-    plain = [make_photo("sin-region.jpg", "2024-05-03 08:00")]
+    plain = [make_media_item("sin-region.jpg", "2024-05-03 08:00")]
     window = _window(qapp, plain)
     try:
         window._open_viewer()

@@ -581,15 +581,15 @@ def _declaration_block_v3(media_libraries: tuple[MediaLibrary, ...]) -> list[str
     última no lleva separador: el contexto decide lo que sigue).
     """
     block: list[str] = []
-    for position, library in enumerate(media_libraries):
+    for position, media_library in enumerate(media_libraries):
         if position > 0:
             block.append("\n")
         block.extend(
             (
                 f"[[{MEDIA_LIBRARY_SECTION}]]\n",
-                f"{NAME_KEY} = {_escape_toml_string(library.name)}\n",
-                f"{PATH_KEY} = {_escape_toml_string(str(library.path))}\n",
-                f"{TIER_KEY} = {_escape_toml_string(library.tier)}\n",
+                f"{NAME_KEY} = {_escape_toml_string(media_library.name)}\n",
+                f"{PATH_KEY} = {_escape_toml_string(str(media_library.path))}\n",
+                f"{TIER_KEY} = {_escape_toml_string(media_library.tier)}\n",
             )
         )
     return block

@@ -5,8 +5,8 @@ de arranque. No es un test de pytest: es un script de medición reproducible.
 
 Condiciones medidas (cada una con repetición, se reporta el mínimo):
 
-(a) ``load_photos`` completo: catálogo → ``load_from_catalog`` → ``Photo``.
-(b) ``PhotoWindow._populate_grid`` con la lista ya cargada, sobre una
+(a) ``load_photos`` completo: catálogo → ``load_from_catalog`` → ``MediaItem``.
+(b) ``MediaWindow._populate_grid`` con la lista ya cargada, sobre una
     ventana construida vacía (mide solo el populate síncrono de la rejilla;
     el umbral del populate por lotes se sube para forzar el camino
     monolítico y que la cifra sea comparable con la del paso 1).
@@ -360,7 +360,7 @@ def _instalar_contadores(contadores: dict):
     from foto.ui import app as app_module
     from foto.ui import presentation
     from foto.ui import window as window_module
-    from foto.ui.window import PhotoWindow
+    from foto.ui.window import MediaWindow
 
     restauraciones: list = []
 
@@ -392,7 +392,7 @@ def _instalar_contadores(contadores: dict):
     parchear(app_module, "prepare_photos", fabrica_prep)
     parchear(presentation, "prepare_photos", fabrica_prep)
 
-    original_filter = PhotoWindow._apply_filter
+    original_filter = MediaWindow._apply_filter
 
     def filtro_medido(self, texto):
         inicio = time.perf_counter()
@@ -402,9 +402,9 @@ def _instalar_contadores(contadores: dict):
             contadores["filter_calls"] += 1
             contadores["filter_seconds"] += time.perf_counter() - inicio
 
-    PhotoWindow._apply_filter = filtro_medido
+    MediaWindow._apply_filter = filtro_medido
     restauraciones.append(
-        lambda: setattr(PhotoWindow, "_apply_filter", original_filter)
+        lambda: setattr(MediaWindow, "_apply_filter", original_filter)
     )
 
     def restaurar() -> None:
@@ -526,7 +526,7 @@ def _filter_sql(raiz: Path, metadata: Path, args) -> None:
     import sqlite3
 
     from foto.core.filter_query import parse_filter
-    from foto.core.library import load_from_catalog
+    from foto.core.media_library import load_from_catalog
 
     catalog_path = metadata / CATALOG_FILE_NAME
     acento_hash = _hash_sintetico(0)
@@ -674,12 +674,12 @@ def main() -> None:
 
         from foto.ui import window as window_module
         from foto.ui.app import _placeholder_icon
-        from foto.ui.window import PhotoWindow
+        from foto.ui.window import MediaWindow
 
         limite_original = window_module.POPULATE_SYNC_LIMIT
         window_module.POPULATE_SYNC_LIMIT = 10**9
         try:
-            ventana_vacia = PhotoWindow([], placeholder_icon=_placeholder_icon(Path()))
+            ventana_vacia = MediaWindow([], placeholder_icon=_placeholder_icon(Path()))
             tiempos = _medir(
                 args.repeticiones, lambda: ventana_vacia._populate_grid(photos)
             )

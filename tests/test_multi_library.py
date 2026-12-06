@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 import pytest
 
 from foto.core.indexing import Indexer, IndexingOptions
-from foto.core.library import LibraryLoadCancelled, load_from_catalog
+from foto.core.media_library import MediaLibraryLoadCancelled, load_from_catalog
 from foto.storage.availability import (
     AVAILABLE,
     UNAVAILABLE,
@@ -379,7 +379,7 @@ def test_load_from_catalog_cancellation_cuts_without_partial_results(tmp_path):
     try:
         _index(catalog, _declared(tmp_path, with_usb=False))
 
-        with pytest.raises(LibraryLoadCancelled):
+        with pytest.raises(MediaLibraryLoadCancelled):
             load_from_catalog(catalog, should_continue=lambda: False)
 
         photos = load_from_catalog(catalog, should_continue=lambda: True)
@@ -405,7 +405,7 @@ def test_load_from_catalog_cancellation_checks_every_photo(tmp_path):
         # ``list_present_files`` ordena por rel_path: ``dos.jpg`` y
         # ``una.jpg``; la guardia permite exactamente una foto.
         permitidas = iter([True, False, False])
-        with pytest.raises(LibraryLoadCancelled):
+        with pytest.raises(MediaLibraryLoadCancelled):
             load_from_catalog(
                 catalog, should_continue=lambda: next(permitidas)
             )

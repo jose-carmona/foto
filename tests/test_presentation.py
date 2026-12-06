@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from foto.ui import presentation
-from foto.ui.models import MediaLibraryStatus, MediaTag, Photo
+from foto.ui.models import MediaItem, MediaLibraryStatus, MediaTag
 from foto.ui.presentation import (
     DEFAULT_SORT,
     KEY_0,
@@ -69,8 +69,8 @@ def _photo(
     place_municipality: str | None = None,
     place_display_name: str | None = None,
     place_address_json: str | None = None,
-) -> Photo:
-    return Photo(
+) -> MediaItem:
+    return MediaItem(
         name=name,
         taken=taken,
         camera=camera,
@@ -811,7 +811,7 @@ def _location(
     )
 
 
-def _ghost(name: str, location: str) -> Photo:
+def _ghost(name: str, location: str) -> MediaItem:
     return _photo(name, canonical_library=location, available=False)
 
 

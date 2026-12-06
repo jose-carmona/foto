@@ -12,7 +12,7 @@ from datetime import datetime
 
 import pytest
 
-from foto.core import library
+from foto.core import media_library
 
 
 def _reference_format_taken(captured_at: str | None) -> str:
@@ -46,11 +46,11 @@ def _reference_format_taken(captured_at: str | None) -> str:
     ],
 )
 def test_format_taken_matches_the_previous_implementation(captured_at: str | None):
-    assert library._format_taken(captured_at) == _reference_format_taken(captured_at)
+    assert media_library._format_taken(captured_at) == _reference_format_taken(captured_at)
 
 
 class _ExplodingDatetime:
-    """Sustituto de ``library.datetime`` que falla si se usa para parsear."""
+    """Sustituto de ``media_library.datetime`` que falla si se usa para parsear."""
 
     @staticmethod
     def fromisoformat(value: str) -> datetime:
@@ -63,7 +63,7 @@ def test_iso_strings_with_time_never_call_fromisoformat(monkeypatch):
     La clase ``datetime`` de la stdlib es inmutable, así que se parchea el
     símbolo ``datetime`` del módulo (lo que la función usaría como fallback).
     """
-    monkeypatch.setattr(library, "datetime", _ExplodingDatetime)
+    monkeypatch.setattr(media_library, "datetime", _ExplodingDatetime)
 
     for captured_at in (
         "2026-11-26T12:34:56+00:00",
@@ -71,7 +71,7 @@ def test_iso_strings_with_time_never_call_fromisoformat(monkeypatch):
         "2026-11-26 12:34:56.123456",
         "2026-11-26T12:34:56Z",
     ):
-        assert library._format_taken(captured_at) == "2026-11-26 12:34"
+        assert media_library._format_taken(captured_at) == "2026-11-26 12:34"
 
 
 def test_non_iso_strings_still_use_the_fallback(monkeypatch):
@@ -85,8 +85,8 @@ def test_non_iso_strings_still_use_the_fallback(monkeypatch):
             calls.append(value)
             return real_datetime.fromisoformat(value)
 
-    monkeypatch.setattr(library, "datetime", _CountingDatetime)
+    monkeypatch.setattr(media_library, "datetime", _CountingDatetime)
 
-    assert library._format_taken("2026-11-26") == "2026-11-26 00:00"
-    assert library._format_taken("no-es-fecha") == "no-es-fecha"
+    assert media_library._format_taken("2026-11-26") == "2026-11-26 00:00"
+    assert media_library._format_taken("no-es-fecha") == "no-es-fecha"
     assert calls == ["2026-11-26", "no-es-fecha"]

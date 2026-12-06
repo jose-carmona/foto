@@ -7,7 +7,7 @@ import sqlite3
 import pytest
 
 from foto.core.errors import CatalogError, CatalogVersionError
-from foto.core.library import load_from_catalog
+from foto.core.media_library import load_from_catalog
 from foto.storage.catalog import SCHEMA_VERSION, Catalog
 
 NOW = "2026-10-30T12:00:00+00:00"

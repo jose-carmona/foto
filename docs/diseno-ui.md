@@ -231,7 +231,7 @@ dimensión. No es una vista aparte.
 
 Reglas de la fila:
 
-- Es la misma `PhotoGrid` que la vista principal, recortada a una fila de
+- Es la misma `MediaGrid` que la vista principal, recortada a una fila de
   alto; no es una vista aparte.
 - Encima de la fila se muestra el título del grupo de la foto con el cursor,
   con la tipografía de las cabeceras de la rejilla. La fila puede cruzar de un

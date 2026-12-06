@@ -31,8 +31,8 @@ _COMMANDS = _UI / "commands.py"
 # “Símbolo en el módulo canónico”: primer token de la definición en el
 # fichero; las ausencias simétricas comprueban contra ``window.py``.
 _CANONICAL = (
-    ("grid.py", ("class PhotoGrid", "class ThumbnailDelegate")),
-    ("canvas.py", ("class PhotoCanvas", "class PhotoViewer", "class ImageLoadTask")),
+    ("grid.py", ("class MediaGrid", "class ThumbnailDelegate")),
+    ("canvas.py", ("class MediaCanvas", "class MediaViewer", "class ImageLoadTask")),
     ("panels.py", (
         "class StatusBar",
         "class MetadataPanel",
@@ -52,16 +52,16 @@ _CANONICAL = (
         "HELP_BODY_QSS",
     )),
     ("commands.py", ("class Command", "COMMANDS = (")),
-    ("window.py", ("class PhotoWindow",)),
+    ("window.py", ("class MediaWindow",)),
 )
 
 # En window.py no queda ninguna definición movida (ausencias simétricas).
 _NOT_IN_WINDOW = (
-    "class PhotoGrid",
+    "class MediaGrid",
     "class ThumbnailDelegate",
     "def default_thumbnail",
-    "class PhotoCanvas",
-    "class PhotoViewer",
+    "class MediaCanvas",
+    "class MediaViewer",
     "class ImageLoadTask",
     "class StatusBar",
     "class MetadataPanel",

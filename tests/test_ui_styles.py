@@ -18,7 +18,7 @@ from PySide6.QtGui import QFont, QFontInfo, QGuiApplication
 from PySide6.QtWidgets import QApplication, QWidget
 
 from foto.ui import theme as theme_module
-from foto.ui.grid import PhotoGrid
+from foto.ui.grid import MediaGrid
 from foto.ui.help import HelpOverlay
 from foto.ui.panels import CompletionPopup, MetadataPanel, StatusBar
 from foto.ui.theme import (
@@ -55,7 +55,7 @@ def test_widgets_carry_their_theme_template(qapp, apply_palette):
     owner = QWidget()
     status = StatusBar()
 
-    _same_sheet(PhotoGrid().styleSheet(), GRID_QSS)
+    _same_sheet(MediaGrid().styleSheet(), GRID_QSS)
     _same_sheet(MetadataPanel().scroll.styleSheet(), PANEL_SCROLL_QSS)
     _same_sheet(CompletionPopup(owner).styleSheet(), COMPLETION_QSS)
     _same_sheet(status.prompt.styleSheet(), PROMPT_QSS)
@@ -66,7 +66,7 @@ def test_widgets_carry_their_theme_template(qapp, apply_palette):
 def test_retheme_keeps_the_template_intact(qapp, apply_palette):
     apply_palette(qapp)
     owner = QWidget()
-    grid = PhotoGrid()
+    grid = MediaGrid()
     panel = MetadataPanel()
     popup = CompletionPopup(owner)
     overlay = HelpOverlay(owner)

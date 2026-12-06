@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from foto.core.hashing import hash_bytes
-from foto.core.library import load_from_catalog
+from foto.core.media_library import load_from_catalog
 from foto.storage.catalog import Catalog
 from foto.storage.config import MediaLibrary
 from foto.storage.sync import sync_media_libraries

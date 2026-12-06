@@ -16,11 +16,11 @@ import pytest
 from foto.core.errors import TagError
 from foto.core.filter_query import parse_filter
 from foto.core.indexing import Indexer, IndexingOptions
-from foto.core.library import LibraryLoadCancelled, load_from_catalog
+from foto.core.media_library import MediaLibraryLoadCancelled, load_from_catalog
 from foto.storage.catalog import Catalog
 from foto.storage.config import MediaLibrary
 from foto.storage.tags import FAVORITE_TAG, favorite_tag, normalize_tag_name, toggle_favorite
-from foto.ui.models import Photo
+from foto.ui.models import MediaItem
 from tests.conftest import write_image
 
 NOW = "2026-11-26T12:00:00+00:00"
@@ -105,7 +105,7 @@ def test_load_from_catalog_filters_before_materialization(three_photos):
 
     # ``models.py`` no importa Qt: la fábrica real de la UI también se respeta.
     ui_photos = load_from_catalog(
-        catalog, factory=Photo.from_catalog, system_tag=FAVORITE_TAG
+        catalog, factory=MediaItem.from_catalog, system_tag=FAVORITE_TAG
     )
     assert len(ui_photos) == 1
     assert ui_photos[0].favorite is True
@@ -194,7 +194,7 @@ def test_cancellation_still_checks_every_emitted_photo(three_photos):
     toggle_favorite(catalog._conn, hashes[0], now=NOW)
     toggle_favorite(catalog._conn, hashes[2], now=NOW)
 
-    with pytest.raises(LibraryLoadCancelled):
+    with pytest.raises(MediaLibraryLoadCancelled):
         load_from_catalog(
             catalog,
             system_tag=FAVORITE_TAG,
@@ -369,7 +369,7 @@ def test_filter_expr_counts_one_photo_per_hash_and_keeps_replicas(tmp_path):
         rows = catalog.list_present_files(filter_expr=expr)
         assert len(rows) == 2
         assert {str(row["media_hash"]) for row in rows} == {media_hash}
-        loaded = load_from_catalog(catalog, factory=Photo.from_catalog, filter_expr=expr)
+        loaded = load_from_catalog(catalog, factory=MediaItem.from_catalog, filter_expr=expr)
         assert len(loaded) == 1
         assert loaded[0].path == (ssd / "z" / "original.jpg").resolve()
         assert loaded[0].other_libraries == ("usb:a/original.jpg",)
@@ -406,7 +406,7 @@ def test_load_from_catalog_with_filter_matches_list_present_files(three_photos):
     toggle_favorite(catalog._conn, hashes[0], now=NOW)
     expr = parse_filter("#fav")
     rows = catalog.list_present_files(filter_expr=expr)
-    loaded = load_from_catalog(catalog, factory=Photo.from_catalog, filter_expr=expr)
+    loaded = load_from_catalog(catalog, factory=MediaItem.from_catalog, filter_expr=expr)
     assert [photo.media_hash for photo in loaded] == [
         str(row["media_hash"]) for row in rows
     ] == [hashes[0]]

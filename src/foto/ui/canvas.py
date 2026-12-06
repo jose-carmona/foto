@@ -1,7 +1,7 @@
 """El visor de fotos: lienzo con zoom y paneo, y decodificación diferida.
 
-``PhotoCanvas`` pinta la foto entera con zoom/paneo (no decodifica),
-``PhotoViewer`` es su contenedor y ``ImageLoadTask`` decodifica el original
+``MediaCanvas`` pinta la foto entera con zoom/paneo (no decodifica),
+``MediaViewer`` es su contenedor y ``ImageLoadTask`` decodifica el original
 fuera del hilo de UI para alimentar la caché LRU de la ventana.
 """
 
@@ -51,7 +51,7 @@ def _emit_if_alive(emit: Callable[[], None]) -> None:
     destruido lanza ``RuntimeError`` («Signal source has been deleted»).
     El resultado es descartable en ese caso —nadie lo espera ya— y el
     cierre debe ser silencioso. El pool del visor se drena en el apagado
-    (``PhotoWindow.shutdown_background_work``); este guardia cubre el
+    (``MediaWindow.shutdown_background_work``); este guardia cubre el
     residual: una decodificación que supere la espera acotada.
     """
     try:
@@ -95,7 +95,7 @@ class ImageLoadTask(QRunnable):
             _emit_if_alive(lambda: self.signals.failed.emit(self.key, message))
 
 
-class PhotoCanvas(QWidget):
+class MediaCanvas(QWidget):
     """Lienzo neutro que ajusta la foto entera y permite zoom y paneo."""
 
     action_requested = Signal(str)
@@ -391,7 +391,7 @@ class PhotoCanvas(QWidget):
         super().keyPressEvent(event)
 
 
-class PhotoViewer(QWidget):
+class MediaViewer(QWidget):
     """Vista individual: solo la foto grande.
 
     La fila de miniaturas la aporta la rejilla de la ventana cuando se abre
@@ -403,7 +403,7 @@ class PhotoViewer(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setAccessibleName("visor de medios")
-        self.canvas = PhotoCanvas(self)
+        self.canvas = MediaCanvas(self)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)

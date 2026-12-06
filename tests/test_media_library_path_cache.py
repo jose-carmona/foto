@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from foto.core.library import _suffix_from_name, load_from_catalog
+from foto.core.media_library import _suffix_from_name, load_from_catalog
 from foto.storage.catalog import Catalog
 
 NOW = "2026-11-27T00:00:00+00:00"

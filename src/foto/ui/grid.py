@@ -1,6 +1,6 @@
 """La rejilla de fotos y su contrato de datos.
 
-``PhotoGrid`` es el ``QListWidget`` que sirve tanto de rejilla como de fila
+``MediaGrid`` es el ``QListWidget`` que sirve tanto de rejilla como de fila
 del visor, junto con sus roles de ítem, su geometría (``THUMB_*``, ``ITEM_*``,
 ``GROUP_HEADER_H``), el delegado que pinta las miniaturas y los iconos de
 reserva de la demo (``default_thumbnail``).
@@ -189,7 +189,7 @@ class ThumbnailDelegate(QStyledItemDelegate):
         painter.restore()
 
 
-class PhotoGrid(QListWidget):
+class MediaGrid(QListWidget):
     """Rejilla que traduce las teclas de vim a acciones de la ventana."""
 
     action_requested = Signal(str)

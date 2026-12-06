@@ -12,7 +12,7 @@ from re import Pattern
 from typing import Literal
 
 from foto.core.errors import MediaLibraryError
-from foto.core.library import IMAGE_EXTENSIONS
+from foto.core.media_library import IMAGE_EXTENSIONS
 
 logger = logging.getLogger(__name__)
 

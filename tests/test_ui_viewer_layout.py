@@ -21,14 +21,14 @@ from foto.ui.grid import GRID_MARGIN, GROUP_HEADER_H, ITEM_H
 from foto.ui.panels import BAR_H
 from foto.ui.window import (
     PANEL_W,
-    PhotoWindow,
+    MediaWindow,
 )
-from tests.ui_factories import make_photo
+from tests.ui_factories import make_media_item
 
 # La ordenación es de más reciente a más antiguo: la foto más antigua
 # («foto-00») queda al final de la rejilla, fuera de la vista con la ventana
 # de 900 × 500.
-PHOTOS = [make_photo(f"foto-{index:02d}.jpg", f"2024-05-{index + 1:02d} 08:00") for index in range(30)]
+PHOTOS = [make_media_item(f"foto-{index:02d}.jpg", f"2024-05-{index + 1:02d} 08:00") for index in range(30)]
 
 FIRST_PHOTO = "foto-00.jpg"  # la más antigua: la última celda de la rejilla
 LAST_PHOTO = "foto-29.jpg"  # la más reciente: la primera celda
@@ -43,9 +43,9 @@ def qapp():
     yield app
 
 
-def _make_window(qapp) -> PhotoWindow:
+def _make_window(qapp) -> MediaWindow:
     """Ventana como la app real: rejilla propia del visor y paneles ocultos."""
-    window = PhotoWindow(
+    window = MediaWindow(
         PHOTOS,
         thumbnails={},
         placeholder_icon=None,
@@ -60,28 +60,28 @@ def _make_window(qapp) -> PhotoWindow:
     return window
 
 
-def _select(window: PhotoWindow, name: str) -> None:
+def _select(window: MediaWindow, name: str) -> None:
     item = window._grid_items[name]
     window.grid.setCurrentItem(item)
 
 
-def _current_index(window: PhotoWindow) -> int:
+def _current_index(window: MediaWindow) -> int:
     current = window.grid.currentItem().data(Qt.AccessibleTextRole)
     return int(current.removeprefix("foto-").removesuffix(".jpg"))
 
 
-def _select_far(window: PhotoWindow) -> None:
+def _select_far(window: MediaWindow) -> None:
     """Selecciona la foto más antigua, fuera de la vista tras el scroll arriba."""
     _select(window, FIRST_PHOTO)
 
 
-def _current_visible(window: PhotoWindow) -> bool:
+def _current_visible(window: MediaWindow) -> bool:
     return window.grid.visualItemRect(window.grid.currentItem()).intersects(
         window.grid.viewport().rect()
     )
 
 
-def _scroll_top(window: PhotoWindow) -> None:
+def _scroll_top(window: MediaWindow) -> None:
     window.grid.verticalScrollBar().setValue(0)
     qapp = QApplication.instance()
     if qapp is not None:

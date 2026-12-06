@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QApplication, QListWidgetItem
 
 from foto.core.errors import CatalogError
 from foto.core.filter_query import parse_filter
-from foto.core.library import LibraryLoadCancelled
+from foto.core.media_library import MediaLibraryLoadCancelled
 from foto.storage.catalog import CATALOG_FILE_NAME, Catalog
 from foto.storage.config import AppConfig, MediaLibrary
 from foto.storage.tags import connect_read_write
@@ -29,17 +29,17 @@ from foto.ui import window as window_module
 from foto.ui.activity import ActivityTracker
 from foto.ui.canvas import ImageLoadTask
 from foto.ui.grid import GROUP_ROLE, HEADER_ROLE, PHOTO_ROLE, THUMB_H, THUMB_W
-from foto.ui.models import MediaLibraryStatus, MediaTag, Photo
+from foto.ui.models import MediaItem, MediaLibraryStatus, MediaTag
 from foto.ui.presentation import photo_group, prepare_photos
 from foto.ui.thumbnails import ThumbnailService, ThumbnailTask
-from foto.ui.window import PhotoWindow
-from tests.ui_factories import make_photo
+from foto.ui.window import MediaWindow
+from tests.ui_factories import make_media_item
 
 NOW = "2026-11-19T09:00:00+00:00"
 
 
 FIVE_PHOTOS = [
-    make_photo(f"{letra}.jpg", f"2024-05-0{indice} 08:00")
+    make_media_item(f"{letra}.jpg", f"2024-05-0{indice} 08:00")
     for indice, letra in enumerate("abcde", start=1)
 ]
 
@@ -66,7 +66,7 @@ def progresivo(qapp, monkeypatch):
     return qapp
 
 
-def _apply_sql_filter(window, photos: list[Photo]) -> None:
+def _apply_sql_filter(window, photos: list[MediaItem]) -> None:
     """Aplica en la ventana base el conjunto de claves que entregó el SQL."""
     window._filter_expr = parse_filter("#fav")
     window._filter_keys = frozenset(photo.key for photo in photos)
@@ -75,8 +75,8 @@ def _apply_sql_filter(window, photos: list[Photo]) -> None:
     window._apply_filter(window._filter_text)
 
 
-def _ventana(qapp, photos: list[Photo]) -> PhotoWindow:
-    window = PhotoWindow(
+def _ventana(qapp, photos: list[MediaItem]) -> MediaWindow:
+    window = MediaWindow(
         photos,
         thumbnails={},
         placeholder_icon=None,
@@ -101,8 +101,8 @@ def _bombear(qapp, condicion, intentos: int = 4000) -> bool:
 def _fase_inicial(
     photos=None, tags=None, media_libraries=None, *, total: int = 1, has_more: bool = False
 ):
-    """``LibraryFirstPhase`` con datos puros para los tests del worker (A.3)."""
-    return app_module.LibraryFirstPhase(
+    """``MediaLibraryFirstPhase`` con datos puros para los tests del worker (A.3)."""
+    return app_module.MediaLibraryFirstPhase(
         photos=[FIVE_PHOTOS[0]] if photos is None else photos,
         tags=["etiqueta"] if tags is None else tags,
         media_libraries=("ubicación",) if media_libraries is None else media_libraries,
@@ -115,7 +115,7 @@ def _fase_inicial(
 def _fases_vacias():
     """Resultado sin fase 2: la fase 1 ya era la biblioteca completa."""
     first = _fase_inicial(photos=[], total=0)
-    return app_module.LibraryLoadPhases(first=first, remaining=[])
+    return app_module.MediaLibraryLoadPhases(first=first, remaining=[])
 
 
 # ----------------------------------------------------------------------
@@ -137,14 +137,14 @@ def test_constructor_populates_the_grid_once(qapp, monkeypatch):
     ocurría antes de conectar las señales ya no existe; queda la segunda,
     que contempla el camino síncrono y el diferido.
     """
-    llamadas: list[list[Photo]] = []
-    original = PhotoWindow._populate_grid
+    llamadas: list[list[MediaItem]] = []
+    original = MediaWindow._populate_grid
 
     def espia(self, photos):
         llamadas.append(list(photos))
         return original(self, photos)
 
-    monkeypatch.setattr(PhotoWindow, "_populate_grid", espia)
+    monkeypatch.setattr(MediaWindow, "_populate_grid", espia)
 
     window = _ventana(qapp, FIVE_PHOTOS)
     try:
@@ -291,9 +291,9 @@ def test_sql_filter_mid_populate_keeps_live_filter(qapp, progresivo):
     """El filtro SQL a medio populate compone con la consulta viva (A3)."""
     fav = MediaTag(name="fav", kind="system", status="confirmed", source="manual")
     photos = [
-        make_photo("a.jpg", "2024-05-01 08:00", tags=(fav,)),
-        make_photo("b.jpg", "2024-05-02 08:00", tags=(fav,)),
-        make_photo("c.jpg", "2024-05-03 08:00"),
+        make_media_item("a.jpg", "2024-05-01 08:00", tags=(fav,)),
+        make_media_item("b.jpg", "2024-05-02 08:00", tags=(fav,)),
+        make_media_item("c.jpg", "2024-05-03 08:00"),
     ]
     window = _ventana(qapp, photos)
     try:
@@ -358,7 +358,7 @@ def test_finish_populate_reapplies_filter_when_it_changed_between_batches(
     if accion == "tag":
         fav = MediaTag(name="fav", kind="system", status="confirmed", source="manual")
         fotos = [
-            make_photo(
+            make_media_item(
                 f"{letra}.jpg",
                 f"2024-05-0{indice} 08:00",
                 tags=(fav,) if indice == 1 else (),
@@ -432,7 +432,7 @@ def test_no_upfront_group_materialization(qapp, progresivo, monkeypatch):
     vuelve (el primer ``QTimer`` aún no disparó) y al terminar el
     populate suma una llamada por foto.
     """
-    llamadas: list[Photo] = []
+    llamadas: list[MediaItem] = []
     original = window_module.photo_group
 
     def contada(photo, key):
@@ -462,23 +462,23 @@ def test_groups_and_headers_survive_mid_populate(qapp, progresivo):
     con la rejilla.
     """
     photos = [
-        make_photo(
+        make_media_item(
             "paris.jpg", "2024-05-01 08:00", place_country="Francia", place_city="París"
         ),
-        make_photo(
+        make_media_item(
             "madrid.jpg",
             "2024-05-02 08:00",
             place_country="España",
             place_city="Madrid",
         ),
-        make_photo("roma.jpg", "2024-06-01 08:00", place_country="Italia", place_city="Roma"),
-        make_photo(
+        make_media_item("roma.jpg", "2024-06-01 08:00", place_country="Italia", place_city="Roma"),
+        make_media_item(
             "sevilla.jpg",
             "2024-06-02 08:00",
             place_country="España",
             place_city="Sevilla",
         ),
-        make_photo("sin-lugar.jpg", "2024-05-03 08:00"),
+        make_media_item("sin-lugar.jpg", "2024-05-03 08:00"),
     ]
 
     def comprobar(window) -> None:
@@ -588,7 +588,7 @@ def test_shutdown_is_idempotent(qapp):
 def test_late_populate_batch_after_shutdown_is_ignored(qapp, progresivo):
     """El trabajo que llega tras el apagado no toca rejilla ni timers (A5)."""
     pedidas: list = []
-    window = PhotoWindow(
+    window = MediaWindow(
         FIVE_PHOTOS,
         thumbnails={},
         placeholder_icon=None,
@@ -627,17 +627,17 @@ def test_late_populate_batch_after_shutdown_is_ignored(qapp, progresivo):
 def test_worker_emits_loaded_with_pure_data(qapp, tmp_path, monkeypatch):
     """La fase 1 entrega ``(fotos, tags, ubicaciones, total, has_more)`` puro."""
 
-    def fake_load_library_phases(
+    def fake_load_media_library_phases(
         path, meta, *, should_continue=None, on_first_phase=None
     ):
         assert should_continue is not None
         assert should_continue() is True
         first = _fase_inicial(total=1)
         on_first_phase(first)
-        return app_module.LibraryLoadPhases(first=first, remaining=[])
+        return app_module.MediaLibraryLoadPhases(first=first, remaining=[])
 
-    monkeypatch.setattr(app_module, "load_library_phases", fake_load_library_phases)
-    worker = app_module.LibraryLoadWorker(tmp_path, tmp_path)
+    monkeypatch.setattr(app_module, "load_media_library_phases", fake_load_media_library_phases)
+    worker = app_module.MediaLibraryLoadWorker(tmp_path, tmp_path)
     results: list = []
     completed: list = []
     worker.loaded.connect(
@@ -645,7 +645,7 @@ def test_worker_emits_loaded_with_pure_data(qapp, tmp_path, monkeypatch):
             (p, t, l, total, more, prep)
         )
     )
-    worker.library_complete.connect(lambda rest, prep: completed.append((rest, prep)))
+    worker.media_library_complete.connect(lambda rest, prep: completed.append((rest, prep)))
     worker.failed.connect(lambda m: results.append(("failed", m)))
 
     worker.load()
@@ -659,18 +659,18 @@ def test_worker_emits_loaded_with_pure_data(qapp, tmp_path, monkeypatch):
 def test_worker_cancel_discards_the_result(qapp, tmp_path, monkeypatch):
     """Cancelado antes de cargar: la guardia corta y no se emite nada."""
 
-    def fake_load_library_phases(
+    def fake_load_media_library_phases(
         path, meta, *, should_continue=None, on_first_phase=None
     ):
         assert should_continue() is False
-        raise LibraryLoadCancelled
+        raise MediaLibraryLoadCancelled
 
-    monkeypatch.setattr(app_module, "load_library_phases", fake_load_library_phases)
-    worker = app_module.LibraryLoadWorker(tmp_path, tmp_path)
+    monkeypatch.setattr(app_module, "load_media_library_phases", fake_load_media_library_phases)
+    worker = app_module.MediaLibraryLoadWorker(tmp_path, tmp_path)
     results: list = []
     completed: list = []
     worker.loaded.connect(lambda *a: results.append("loaded"))
-    worker.library_complete.connect(lambda rest, prep: completed.append((rest, prep)))
+    worker.media_library_complete.connect(lambda rest, prep: completed.append((rest, prep)))
     worker.failed.connect(lambda *a: results.append("failed"))
 
     worker.cancel()
@@ -684,13 +684,13 @@ def test_worker_cancel_discards_the_result(qapp, tmp_path, monkeypatch):
 def test_worker_reports_load_failures(qapp, tmp_path, monkeypatch):
     """El fallo de la carga llega por ``failed`` con el mensaje del guard."""
 
-    def fake_load_library_phases(
+    def fake_load_media_library_phases(
         path, meta, *, should_continue=None, on_first_phase=None
     ):
         raise RuntimeError("No se pudo abrir el catálogo: boom")
 
-    monkeypatch.setattr(app_module, "load_library_phases", fake_load_library_phases)
-    worker = app_module.LibraryLoadWorker(tmp_path, tmp_path)
+    monkeypatch.setattr(app_module, "load_media_library_phases", fake_load_media_library_phases)
+    worker = app_module.MediaLibraryLoadWorker(tmp_path, tmp_path)
     results: list = []
     worker.loaded.connect(lambda *a: results.append("loaded"))
     worker.failed.connect(lambda m: results.append(m))
@@ -703,13 +703,13 @@ def test_worker_reports_load_failures(qapp, tmp_path, monkeypatch):
 def test_worker_reports_sqlite_errors(qapp, tmp_path, monkeypatch):
     """Un ``sqlite3.Error`` del catálogo llega por ``failed`` (A2)."""
 
-    def fake_load_library_phases(
+    def fake_load_media_library_phases(
         path, meta, *, should_continue=None, on_first_phase=None
     ):
         raise sqlite3.OperationalError("database is locked")
 
-    monkeypatch.setattr(app_module, "load_library_phases", fake_load_library_phases)
-    worker = app_module.LibraryLoadWorker(tmp_path, tmp_path)
+    monkeypatch.setattr(app_module, "load_media_library_phases", fake_load_media_library_phases)
+    worker = app_module.MediaLibraryLoadWorker(tmp_path, tmp_path)
     results: list = []
     worker.loaded.connect(lambda *a: results.append("loaded"))
     worker.failed.connect(lambda m: results.append(m))
@@ -722,13 +722,13 @@ def test_worker_reports_sqlite_errors(qapp, tmp_path, monkeypatch):
 def test_worker_reports_unexpected_errors(qapp, tmp_path, monkeypatch):
     """Ninguna excepción escapa del worker: también llega por ``failed``."""
 
-    def fake_load_library_phases(
+    def fake_load_media_library_phases(
         path, meta, *, should_continue=None, on_first_phase=None
     ):
         raise ValueError("boom")
 
-    monkeypatch.setattr(app_module, "load_library_phases", fake_load_library_phases)
-    worker = app_module.LibraryLoadWorker(tmp_path, tmp_path)
+    monkeypatch.setattr(app_module, "load_media_library_phases", fake_load_media_library_phases)
+    worker = app_module.MediaLibraryLoadWorker(tmp_path, tmp_path)
     results: list = []
     worker.loaded.connect(lambda *a: results.append("loaded"))
     worker.failed.connect(lambda m: results.append(m))
@@ -741,7 +741,7 @@ def test_worker_reports_unexpected_errors(qapp, tmp_path, monkeypatch):
 
 
 def test_worker_emits_two_phases_in_order(qapp, tmp_path, monkeypatch):
-    """A.3: ``loaded`` (fase 1) antes que ``library_complete`` (fase 2).
+    """A.3: ``loaded`` (fase 1) antes que ``media_library_complete`` (fase 2).
 
     El worker se bloquea a propósito entre ambas entregas para comprobar
     que el hilo sigue vivo al recibir la fase 1 y que solo se detiene al
@@ -750,16 +750,16 @@ def test_worker_emits_two_phases_in_order(qapp, tmp_path, monkeypatch):
     liberar = threading.Event()
     resto = [FIVE_PHOTOS[1]]
 
-    def fake_load_library_phases(
+    def fake_load_media_library_phases(
         path, meta, *, should_continue=None, on_first_phase=None
     ):
         first = _fase_inicial(photos=FIVE_PHOTOS[:4], total=29_567, has_more=True)
         on_first_phase(first)
         liberar.wait(2.0)  # el hilo sigue vivo mientras la UI recibe la fase 1
-        return app_module.LibraryLoadPhases(first=first, remaining=resto)
+        return app_module.MediaLibraryLoadPhases(first=first, remaining=resto)
 
-    monkeypatch.setattr(app_module, "load_library_phases", fake_load_library_phases)
-    worker = app_module.LibraryLoadWorker(tmp_path, tmp_path)
+    monkeypatch.setattr(app_module, "load_media_library_phases", fake_load_media_library_phases)
+    worker = app_module.MediaLibraryLoadWorker(tmp_path, tmp_path)
     thread = QThread(qapp)
     worker.moveToThread(thread)
     senales: list = []
@@ -770,11 +770,11 @@ def test_worker_emits_two_phases_in_order(qapp, tmp_path, monkeypatch):
             liberar.set(),
         )
     )
-    worker.library_complete.connect(
+    worker.media_library_complete.connect(
         lambda rest, prep: senales.append(("complete", rest))
     )
     thread.started.connect(worker.load)
-    worker.library_complete.connect(thread.quit)
+    worker.media_library_complete.connect(thread.quit)
     thread.start()
     assert _bombear(qapp, lambda: not thread.isRunning()), "el hilo no se detuvo"
     qapp.processEvents()
@@ -793,10 +793,10 @@ def test_worker_emits_prepared_data_in_order(qapp, tmp_path, monkeypatch):
     remaining = [FIVE_PHOTOS[4]]
     remaining_prepared = prepare_photos(remaining)
 
-    def fake_load_library_phases(
+    def fake_load_media_library_phases(
         path, meta, *, should_continue=None, on_first_phase=None
     ):
-        first = app_module.LibraryFirstPhase(
+        first = app_module.MediaLibraryFirstPhase(
             photos=FIVE_PHOTOS[:4],
             tags=[],
             media_libraries=(),
@@ -805,14 +805,14 @@ def test_worker_emits_prepared_data_in_order(qapp, tmp_path, monkeypatch):
             prepared=first_prepared,
         )
         on_first_phase(first)
-        return app_module.LibraryLoadPhases(
+        return app_module.MediaLibraryLoadPhases(
             first=first,
             remaining=remaining,
             remaining_prepared=remaining_prepared,
         )
 
-    monkeypatch.setattr(app_module, "load_library_phases", fake_load_library_phases)
-    worker = app_module.LibraryLoadWorker(tmp_path, tmp_path)
+    monkeypatch.setattr(app_module, "load_media_library_phases", fake_load_media_library_phases)
+    worker = app_module.MediaLibraryLoadWorker(tmp_path, tmp_path)
     first_seen: list = []
     complete_seen: list = []
     worker.loaded.connect(
@@ -820,7 +820,7 @@ def test_worker_emits_prepared_data_in_order(qapp, tmp_path, monkeypatch):
             (photos, prepared)
         )
     )
-    worker.library_complete.connect(
+    worker.media_library_complete.connect(
         lambda rest, prepared: complete_seen.append((rest, prepared))
     )
 
@@ -939,7 +939,7 @@ def test_main_window_shows_a_loading_state_and_then_the_library(qapp, tmp_path):
     window = app_module.MainWindow(root, _config(root), metadata)
     try:
         assert window.photos == {}
-        assert window._library_loading is True
+        assert window._media_library_loading is True
         assert window._populate_active is False
         window.show()
         qapp.processEvents()
@@ -952,7 +952,7 @@ def test_main_window_shows_a_loading_state_and_then_the_library(qapp, tmp_path):
         assert len(window.photos) == 1
         assert len(window.tag_catalog) == 1  # ``fav`` sembrada
         assert len(window._media_libraries) == 1
-        assert window._library_loading is False
+        assert window._media_library_loading is False
         assert window.empty_label.isHidden()
         assert window.status._pinned == ""
     finally:
@@ -981,7 +981,7 @@ def test_main_window_opens_with_the_fav_filter(qapp, tmp_path, monkeypatch):
         connection.close()
 
     compuerta = threading.Event()
-    real = app_module.load_library_phases
+    real = app_module.load_media_library_phases
 
     def pausada(*args, **kwargs):
         callback = kwargs.get("on_first_phase")
@@ -993,7 +993,7 @@ def test_main_window_opens_with_the_fav_filter(qapp, tmp_path, monkeypatch):
         kwargs["on_first_phase"] = on_first
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(app_module, "load_library_phases", pausada)
+    monkeypatch.setattr(app_module, "load_media_library_phases", pausada)
     window = app_module.MainWindow(root, _config(root), metadata)
     try:
         window.show()
@@ -1003,7 +1003,7 @@ def test_main_window_opens_with_the_fav_filter(qapp, tmp_path, monkeypatch):
         # Estado intermedio: una sola favorita y un solo ítem creado.
         assert len(window._grid_items) == 1
         assert "cargando el resto" in window.status._pinned
-        assert window._library_loading is True
+        assert window._media_library_loading is True
 
         compuerta.set()
         cargada = lambda: len(window.photos) == 2 and not window._populate_active
@@ -1045,7 +1045,7 @@ def test_main_window_reports_a_missing_catalog_after_the_show(
         assert len(avisos) == 1
         assert "foto-index" in avisos[0][2]
         assert salidas == [1]
-        assert window._library_loading is False
+        assert window._media_library_loading is False
     finally:
         window.close()
 
@@ -1077,13 +1077,13 @@ def test_worker_thread_stops_after_failure(qapp, tmp_path, monkeypatch):
     metadata = root / ".foto"
     metadata.mkdir(parents=True)
 
-    def failing_load_library_phases(
+    def failing_load_media_library_phases(
         path, meta, *, should_continue=None, on_first_phase=None
     ):
         raise RuntimeError("boom")
 
     monkeypatch.setattr(
-        app_module, "load_library_phases", failing_load_library_phases
+        app_module, "load_media_library_phases", failing_load_media_library_phases
     )
     avisos: list = []
     salidas: list = []
@@ -1113,15 +1113,15 @@ def test_main_window_close_mid_load_cancels_cleanly(qapp, tmp_path, monkeypatch)
     write_image(root / "2024" / "una.jpg", b"visibles")
     metadata = _seed_catalog(root, "sha256:" + "d" * 64)
 
-    def slow_load_library_phases(
+    def slow_load_media_library_phases(
         path, meta, *, should_continue=None, on_first_phase=None
     ):
         time.sleep(0.05)  # carga «en marcha» cuando la ventana se cierra
         if should_continue is not None and not should_continue():
-            raise LibraryLoadCancelled
+            raise MediaLibraryLoadCancelled
         return _fases_vacias()
 
-    monkeypatch.setattr(app_module, "load_library_phases", slow_load_library_phases)
+    monkeypatch.setattr(app_module, "load_media_library_phases", slow_load_media_library_phases)
     window = app_module.MainWindow(root, _config(root), metadata)
     window.show()
     qapp.processEvents()
@@ -1150,15 +1150,15 @@ def test_quit_mid_load_cancels_the_worker_about_to_quit(
     write_image(root / "2024" / "una.jpg", b"visibles")
     metadata = _seed_catalog(root, "sha256:" + "d" * 64)
 
-    def slow_load_library_phases(
+    def slow_load_media_library_phases(
         path, meta, *, should_continue=None, on_first_phase=None
     ):
         time.sleep(0.2)  # sigue en carga cuando llegue el ``quit``
         if should_continue is not None and not should_continue():
-            raise LibraryLoadCancelled
+            raise MediaLibraryLoadCancelled
         return _fases_vacias()
 
-    monkeypatch.setattr(app_module, "load_library_phases", slow_load_library_phases)
+    monkeypatch.setattr(app_module, "load_media_library_phases", slow_load_media_library_phases)
     window = app_module.MainWindow(root, _config(root), metadata)
     window.show()
     qapp.processEvents()
@@ -1256,7 +1256,7 @@ def test_image_task_discards_the_result_when_the_source_is_gone(qapp, tmp_path):
 
 
 # ----------------------------------------------------------------------
-# T2.3 — el banner de bibliotecas se recompongo con ``set_library``
+# T2.3 — el banner de bibliotecas se recompongo con ``set_media_library``
 # ----------------------------------------------------------------------
 def test_set_library_rebuilds_the_unavailable_locations_banner(qapp):
     """Ubicación no disponible en la señal: banner y panel al entrar los datos."""
@@ -1265,7 +1265,7 @@ def test_set_library_rebuilds_the_unavailable_locations_banner(qapp):
         assert window._banner_text is None
         assert window.banner.isHidden()
 
-        fantasma = make_photo(
+        fantasma = make_media_item(
             "fantasma.jpg",
             "2024-05-01 08:00",
             canonical_library="usb",
@@ -1279,7 +1279,7 @@ def test_set_library_rebuilds_the_unavailable_locations_banner(qapp):
             available=False,
             photo_count=1,
         )
-        window.set_library([fantasma], media_libraries=(status,))
+        window.set_media_library([fantasma], media_libraries=(status,))
 
         assert "usb" in window._banner_text
         assert "fantasma" not in window._banner_text
@@ -1302,7 +1302,7 @@ def test_set_library_clears_the_banner_when_everything_is_available(qapp):
             available=True,
             photo_count=1,
         )
-        window.set_library([FIVE_PHOTOS[0]], media_libraries=(status,))
+        window.set_media_library([FIVE_PHOTOS[0]], media_libraries=(status,))
 
         assert window._banner_text is None
         assert window.banner.isHidden()
@@ -1319,10 +1319,10 @@ def test_set_library_applies_the_initial_sql_filter(qapp):
     lote. El conjunto de claves viene del resultado de la consulta SQL.
     """
     fav = MediaTag(name="fav", kind="system", status="confirmed", source="manual")
-    favorita = make_photo("fav.jpg", "2024-05-01 08:00", tags=(fav,))
+    favorita = make_media_item("fav.jpg", "2024-05-01 08:00", tags=(fav,))
     window = _ventana(qapp, [])
     try:
-        window.set_library(
+        window.set_media_library(
             [favorita, *FIVE_PHOTOS],
             initial_filter=parse_filter("#fav"),
             filter_keys=frozenset({favorita.key}),
@@ -1409,7 +1409,7 @@ def test_activity_stops_on_failure(qapp, tmp_path, monkeypatch):
     def falla(*args, **kwargs):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(app_module, "load_library_phases", falla)
+    monkeypatch.setattr(app_module, "load_media_library_phases", falla)
     monkeypatch.setattr(app_module.QMessageBox, "critical", lambda *a, **k: None)
     salidas: list[int] = []
     monkeypatch.setattr(
@@ -1441,9 +1441,9 @@ def test_activity_stops_on_cancel_and_shutdown(qapp, tmp_path, monkeypatch):
 
     def bloqueada(*args, **kwargs):
         compuerta.wait(2.0)
-        raise LibraryLoadCancelled
+        raise MediaLibraryLoadCancelled
 
-    monkeypatch.setattr(app_module, "load_library_phases", bloqueada)
+    monkeypatch.setattr(app_module, "load_media_library_phases", bloqueada)
     monkeypatch.setattr(
         app_module.MainWindow, "_schedule_visible_thumbnails", lambda self: None
     )
@@ -1474,7 +1474,7 @@ def test_activity_stops_on_cancel_and_shutdown(qapp, tmp_path, monkeypatch):
 def test_populate_replacement_does_not_blink(qapp, progresivo):
     """Sustituir un populate por otro no intercala un ``False`` (end_token=False)."""
     tracker = ActivityTracker()
-    window = PhotoWindow(
+    window = MediaWindow(
         [],
         activity=tracker,
         title="test",
@@ -1535,9 +1535,9 @@ def test_thumbnails_busy_is_aggregated_per_generation(qapp, tmp_path, monkeypatc
 
 def test_viewer_token_is_aggregated_and_ignores_cache(qapp, tmp_path, monkeypatch):
     """Dos decodificaciones en vuelo comparten ``viewer``; la caché no lo abre."""
-    foto_a = make_photo("a.jpg", "2024-05-01 08:00", path=tmp_path / "a.jpg")
-    foto_b = make_photo("b.jpg", "2024-05-02 08:00", path=tmp_path / "b.jpg")
-    foto_c = make_photo("c.jpg", "2024-05-03 08:00", path=tmp_path / "c.jpg")
+    foto_a = make_media_item("a.jpg", "2024-05-01 08:00", path=tmp_path / "a.jpg")
+    foto_b = make_media_item("b.jpg", "2024-05-02 08:00", path=tmp_path / "b.jpg")
+    foto_c = make_media_item("c.jpg", "2024-05-03 08:00", path=tmp_path / "c.jpg")
     creadas: list = []
     original = window_module.ImageLoadTask
 
@@ -1550,7 +1550,7 @@ def test_viewer_token_is_aggregated_and_ignores_cache(qapp, tmp_path, monkeypatc
     monkeypatch.setattr(original, "run", lambda self: None)
 
     tracker = ActivityTracker()
-    window = PhotoWindow(
+    window = MediaWindow(
         [],
         activity=tracker,
         title="test",

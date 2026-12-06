@@ -379,7 +379,7 @@ def test_require_valid_tags_file_rejects_out_of_range_region():
 # ----------------------------------------------------------------------
 # CLI
 # ----------------------------------------------------------------------
-def _seeded_library(root: Path) -> Path:
+def _seeded_media_library(root: Path) -> Path:
     (root / ".foto").mkdir(parents=True)
     catalog = Catalog.open(root / ".foto" / "catalog.sqlite")
     try:
@@ -400,7 +400,7 @@ def _config_for(tmp_path: Path, root: Path) -> Path:
 
 def test_cli_exports_both_files(tmp_path, capsys):
     root = tmp_path / "biblioteca"
-    _seeded_library(root)
+    _seeded_media_library(root)
     out_dir = tmp_path / "salida"
     config = write_v1_config(tmp_path / "config.toml", root)
 
@@ -422,7 +422,7 @@ def test_cli_exports_both_files(tmp_path, capsys):
 
 def test_cli_selection_and_json_summary(tmp_path, capsys):
     root = tmp_path / "biblioteca"
-    _seeded_library(root)
+    _seeded_media_library(root)
 
     code = main(
         ["--config", str(_config_for(tmp_path, root)), "--tags", "--out", str(tmp_path / "solo-tags"), "--json"]
@@ -441,7 +441,7 @@ def test_cli_selection_and_json_summary(tmp_path, capsys):
 
 def test_cli_places_only(tmp_path):
     root = tmp_path / "biblioteca"
-    _seeded_library(root)
+    _seeded_media_library(root)
 
     code = main(
         ["--config", str(_config_for(tmp_path, root)), "--places", "--out", str(tmp_path / "solo-lugares")]
@@ -454,7 +454,7 @@ def test_cli_places_only(tmp_path):
 
 def test_cli_default_out_is_exports_dir(tmp_path):
     root = tmp_path / "biblioteca"
-    _seeded_library(root)
+    _seeded_media_library(root)
 
     code = main(["--config", str(_config_for(tmp_path, root))])
 
@@ -465,7 +465,7 @@ def test_cli_default_out_is_exports_dir(tmp_path):
 
 def test_cli_address_warning_returns_1(tmp_path):
     root = tmp_path / "biblioteca"
-    catalog_path = _seeded_library(root)
+    catalog_path = _seeded_media_library(root)
 
     import sqlite3
 
@@ -500,7 +500,7 @@ def test_cli_without_catalog_returns_2(tmp_path, capsys):
 
 def test_cli_dry_run_writes_nothing(tmp_path):
     root = tmp_path / "biblioteca"
-    _seeded_library(root)
+    _seeded_media_library(root)
 
     code = main(["--config", str(_config_for(tmp_path, root)), "--out", str(tmp_path / "nada"), "--dry-run"])
 

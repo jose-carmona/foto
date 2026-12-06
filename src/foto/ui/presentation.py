@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 
 from foto.core.geocoding import Place
 from foto.storage.tags import FAVORITE_TAG, Region, Tag, normalize_tag_name
-from foto.ui.models import MediaLibraryStatus, MediaTag, Photo
+from foto.ui.models import MediaItem, MediaLibraryStatus, MediaTag
 
 # ---------------------------------------------------------------------------
 # Etiquetas (ADR 0006)
@@ -25,8 +25,8 @@ from foto.ui.models import MediaLibraryStatus, MediaTag, Photo
 TAG_VISIBLE_STATUSES = ("confirmed", "suggested")
 
 
-def with_favorite_tag(photo: Photo, favorite: bool) -> Photo:
-    """``Photo`` con la etiqueta de sistema ``fav`` aplicada o retirada.
+def with_favorite_tag(photo: MediaItem, favorite: bool) -> MediaItem:
+    """``MediaItem`` con la etiqueta de sistema ``fav`` aplicada o retirada.
 
     Conserva el resto de etiquetas y reconstruye ``fav`` como
     ``manual``/``confirmed``: el conmutado del visor es una decisión humana;
@@ -45,7 +45,7 @@ def with_favorite_tag(photo: Photo, favorite: bool) -> Photo:
     return replace(photo, tags=tags)
 
 
-def photo_matches_tag_name(photo: Photo, name: str) -> bool:
+def photo_matches_tag_name(photo: MediaItem, name: str) -> bool:
     """Coincidencia por nombre de etiqueta sobre nombres normalizados.
 
     Normaliza el nombre tecleado (idempotente: el filtro ya guardado
@@ -74,7 +74,7 @@ def find_tag_in_catalog(name: str, catalog: Sequence[Tag]) -> Tag | None:
     return None
 
 
-def tag_chips(photo: Photo) -> tuple[tuple[str, str, bool], ...]:
+def tag_chips(photo: MediaItem) -> tuple[tuple[str, str, bool], ...]:
     """Chips de la sección «Etiquetas» del panel (ADR 0006, Decisión 13).
 
     Cada chip es ``(texto, tooltip, es_favorito)``; el texto vacío pinta el
@@ -112,7 +112,7 @@ def tag_chips(photo: Photo) -> tuple[tuple[str, str, bool], ...]:
     return tuple(chips)
 
 
-def visible_tag_regions(photo: Photo) -> tuple[tuple[str, Region], ...]:
+def visible_tag_regions(photo: MediaItem) -> tuple[tuple[str, Region], ...]:
     """Nombre y región de las etiquetas que el visor debe dibujar.
 
     Cuentan ``confirmed`` y ``suggested`` con las cuatro coordenadas; no hay
@@ -162,19 +162,19 @@ def unavailable_libraries(
 ) -> tuple[MediaLibraryStatus, ...]:
     """Las bibliotecas activas cuya raíz no está a mano en este momento."""
     return tuple(
-        library
-        for library in media_libraries
-        if library.state == "active" and not library.available
+        media_library
+        for media_library in media_libraries
+        if media_library.state == "active" and not media_library.available
     )
 
 
-def library_state_label(library: MediaLibraryStatus) -> str:
+def library_state_label(media_library: MediaLibraryStatus) -> str:
     """Estado de una biblioteca en texto (el estado nunca es solo color)."""
-    if library.state == "deleted":
+    if media_library.state == "deleted":
         return "dada de baja"
-    if not library.available:
+    if not media_library.available:
         return "no disponible"
-    if library.last_scanned_at is None:
+    if media_library.last_scanned_at is None:
         return "pendiente de escaneo"
     return "disponible"
 
@@ -201,7 +201,7 @@ def library_rows(
     )
 
 
-def _ghost_counts(photos: Sequence[Photo] | None) -> dict[str, int]:
+def _ghost_counts(photos: Sequence[MediaItem] | None) -> dict[str, int]:
     """Medios fantasma por biblioteca canónica (cada una sabe quién la sirve)."""
     ghosts: dict[str, int] = {}
     if photos is not None:
@@ -221,7 +221,7 @@ def _degraded_count_label(count: int) -> str:
 
 def library_banner_text(
     media_libraries: Sequence[MediaLibraryStatus],
-    photos: Sequence[Photo] | None = None,
+    photos: Sequence[MediaItem] | None = None,
 ) -> str | None:
     """Texto del banner de bibliotecas no disponibles (ADR 0010, Decisión 6).
 
@@ -238,9 +238,9 @@ def library_banner_text(
         return None
     ghosts = _ghost_counts(photos)
     lines: list[str] = []
-    for library in missing:
-        line = f"Biblioteca «{library.name}» no disponible: {library.path}"
-        count = ghosts.get(library.name, 0)
+    for media_library in missing:
+        line = f"Biblioteca «{media_library.name}» no disponible: {media_library.path}"
+        count = ghosts.get(media_library.name, 0)
         if count:
             line = f"{line}. {_degraded_count_label(count)}"
         lines.append(line)
@@ -251,7 +251,7 @@ def library_banner_text(
 
 def library_banner_parts(
     media_libraries: Sequence[MediaLibraryStatus],
-    photos: Sequence[Photo] | None = None,
+    photos: Sequence[MediaItem] | None = None,
 ) -> tuple[str, str] | None:
     """Textos del banner: (titular, detalle).
 
@@ -264,19 +264,19 @@ def library_banner_parts(
         return None
     ghosts = _ghost_counts(photos)
     if len(missing) == 1:
-        library = missing[0]
+        media_library = missing[0]
         details: list[str] = []
-        if library.path:
-            details.append(str(library.path))
-        count = ghosts.get(library.name, 0)
+        if media_library.path:
+            details.append(str(media_library.path))
+        count = ghosts.get(media_library.name, 0)
         if count:
             details.append(_degraded_count_label(count))
         return (
-            f"Biblioteca «{library.name}» no disponible",
+            f"Biblioteca «{media_library.name}» no disponible",
             " · ".join(details),
         )
-    names = ", ".join(library.name for library in missing)
-    total = sum(ghosts.get(library.name, 0) for library in missing)
+    names = ", ".join(media_library.name for media_library in missing)
+    total = sum(ghosts.get(media_library.name, 0) for media_library in missing)
     detail = _degraded_count_label(total) if total else ""
     return (
         f"{len(missing)} bibliotecas no disponibles: {names}",
@@ -287,7 +287,7 @@ def library_banner_parts(
 # ---------------------------------------------------------------------------
 # Nombre accesible y búsqueda
 # ---------------------------------------------------------------------------
-def photo_accessible_name(photo: Photo) -> str:
+def photo_accessible_name(photo: MediaItem) -> str:
     parts = [photo.name]
     if not photo.available:
         parts.append("no disponible")
@@ -296,7 +296,7 @@ def photo_accessible_name(photo: Photo) -> str:
     return ", ".join(parts)
 
 
-def photo_place(photo: Photo) -> Place:
+def photo_place(photo: MediaItem) -> Place:
     """Lugar resuelto por el indexador como ``Place`` normalizado.
 
     Los partes que el catálogo no resolvió llegan como ``None``; las cadenas
@@ -311,7 +311,7 @@ def photo_place(photo: Photo) -> Place:
     )
 
 
-def photo_location_display(photo: Photo) -> str:
+def photo_location_display(photo: MediaItem) -> str:
     """Formato de visualización del lugar: ``Municipio, País`` con lo disponible.
 
     ``""`` cuando la foto no tiene lugar resuelto: ni grupo ni campo en el
@@ -320,7 +320,7 @@ def photo_location_display(photo: Photo) -> str:
     return photo_place(photo).display() or ""
 
 
-def photo_place_details(photo: Photo) -> tuple[tuple[str, str], ...]:
+def photo_place_details(photo: MediaItem) -> tuple[tuple[str, str], ...]:
     """Filas de detalle del lugar para el panel, con todo lo que llegó.
 
     Extrae del ``address`` completo guardado por el indexador las partes
@@ -348,7 +348,7 @@ def photo_place_details(photo: Photo) -> tuple[tuple[str, str], ...]:
     return tuple(rows)
 
 
-def photo_search_text(photo: Photo) -> str:
+def photo_search_text(photo: MediaItem) -> str:
     """Documento de búsqueda normalizado, una entrada por foto (V03).
 
     Examina nombre, ruta relativa (carpeta y biblioteca canónica), réplicas,
@@ -384,7 +384,7 @@ def photo_search_text(photo: Photo) -> str:
     return " ".join(part.casefold() for part in parts if part)
 
 
-def build_search_index(photos: Sequence[Photo]) -> dict[str, str]:
+def build_search_index(photos: Sequence[MediaItem]) -> dict[str, str]:
     """Índice de búsqueda precalculado: ``photo.key`` → documento (T1.5).
 
     Un documento por foto, **idéntico carácter a carácter** al que produce
@@ -435,7 +435,7 @@ def _location_parts(place: Place) -> tuple[str, str]:
     )
 
 
-def photo_sort_value(photo: Photo, key: str) -> tuple[bool, object]:
+def photo_sort_value(photo: MediaItem, key: str) -> tuple[bool, object]:
     """Clave de ordenación; las fotos sin dato quedan siempre al final.
 
     ``location`` ordena país → municipio (casefold, ascendente) y el segundo
@@ -456,7 +456,7 @@ def photo_sort_value(photo: Photo, key: str) -> tuple[bool, object]:
     return (bool(taken), taken)
 
 
-def sorted_photos(photos: list[Photo], key: str) -> list[Photo]:
+def sorted_photos(photos: list[MediaItem], key: str) -> list[MediaItem]:
     """Ordena por fecha (más nueva primero), cámara o lugar; desempata por nombre.
 
     Con cámara o lugar, dentro de cada grupo las fotos van de más nueva a
@@ -501,10 +501,10 @@ class PreparedPhotos:
     """
 
     search_index: dict[str, str]
-    ordered: list[Photo]
+    ordered: list[MediaItem]
 
 
-def prepare_photos(photos: list[Photo], key: str = DEFAULT_SORT) -> PreparedPhotos:
+def prepare_photos(photos: list[MediaItem], key: str = DEFAULT_SORT) -> PreparedPhotos:
     """Precalcula en el worker el índice de búsqueda y el orden (Fase B).
 
     Pura: solo llama a ``build_search_index`` y ``sorted_photos`` y devuelve
@@ -517,7 +517,7 @@ def prepare_photos(photos: list[Photo], key: str = DEFAULT_SORT) -> PreparedPhot
     )
 
 
-def photo_group(photo: Photo, key: str) -> tuple[str, str]:
+def photo_group(photo: MediaItem, key: str) -> tuple[str, str]:
     """Devuelve la clave y la etiqueta del grupo de una foto."""
     if key == "camera":
         camera = photo.camera.strip()

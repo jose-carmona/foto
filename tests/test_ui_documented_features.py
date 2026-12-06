@@ -37,11 +37,11 @@ from foto.ui.commands import COMMANDS
 from foto.ui.grid import FAVORITE_ROLE, PHOTO_ROLE
 from foto.ui.help import _help_markdown
 from foto.ui.keybindings import CTRL_MASK
-from foto.ui.models import Photo
+from foto.ui.models import MediaItem
 from foto.ui.window import (
-    PhotoWindow,
+    MediaWindow,
 )
-from tests.ui_factories import make_photo
+from tests.ui_factories import make_media_item
 
 _DOC_UI = Path("docs/diseno-ui.md")
 
@@ -49,14 +49,14 @@ _DOC_UI = Path("docs/diseno-ui.md")
 # Dos grupos de fecha (junio y mayo de 2024) y cámaras alternadas para que
 # ``0``/``$``, el reordenado y los límites de lista se ejerzan con datos reales.
 PHOTOS = [
-    make_photo(
+    make_media_item(
         f"junio-{index}.jpg",
         f"2024-06-{index + 1:02d} 08:00",
         camera="Canon EOS R5" if index % 2 else "Nikon Z 6",
     )
     for index in range(5)
 ] + [
-    make_photo(
+    make_media_item(
         f"mayo-{index}.jpg",
         f"2024-05-{index + 1:02d} 08:00",
         camera="Canon EOS R5" if index % 2 else "Nikon Z 6",
@@ -65,16 +65,16 @@ PHOTOS = [
 ]
 
 CAMERA_PHOTOS = [
-    make_photo("a.jpg", "2024-05-03 08:00", camera="Canon EOS R5"),
-    make_photo("b.jpg", "2024-05-02 08:00"),
-    make_photo("c.jpg", "2024-05-01 08:00", camera="Canon EOS R5"),
+    make_media_item("a.jpg", "2024-05-03 08:00", camera="Canon EOS R5"),
+    make_media_item("b.jpg", "2024-05-02 08:00"),
+    make_media_item("c.jpg", "2024-05-01 08:00", camera="Canon EOS R5"),
 ]
 
 # Dos ciudades de países distintos más una foto sin lugar resuelto: con
 # ``:sort location`` el grupo de París va primero (Francia < España), luego
 # Barcelona, y la sin ubicación queda al final en su grupo propio.
 LOCATION_PHOTOS = [
-    Photo(
+    MediaItem(
         name="paris.jpg",
         taken="2024-05-01 08:00",
         camera="Nikon Z 6",
@@ -93,7 +93,7 @@ LOCATION_PHOTOS = [
         place_city="París",
         media_hash="sha256:" + "1" * 64,
     ),
-    Photo(
+    MediaItem(
         name="barcelona.jpg",
         taken="2024-05-02 08:00",
         camera="Nikon Z 6",
@@ -113,7 +113,7 @@ LOCATION_PHOTOS = [
         place_city="Barcelona",
         media_hash="sha256:" + "2" * 64,
     ),
-    Photo(
+    MediaItem(
         name="sin-lugar.jpg",
         taken="2024-05-03 08:00",
         camera="Nikon Z 6",
@@ -138,9 +138,9 @@ def qapp():
     yield app
 
 
-def _make_window(qapp, photos: list[Photo] | None = None) -> PhotoWindow:
+def _make_window(qapp, photos: list[MediaItem] | None = None) -> MediaWindow:
     """Ventana de la app real: fila en el visor y panel oculto al arrancar."""
-    window = PhotoWindow(
+    window = MediaWindow(
         photos or PHOTOS,
         thumbnails={},
         placeholder_icon=None,
@@ -388,12 +388,12 @@ class Shortcut:
     key: int
     modifiers: int = 0
     repeticiones: int = 1
-    setup: Callable[[PhotoWindow, object], None] | None = None
+    setup: Callable[[MediaWindow, object], None] | None = None
     texto: str = ""  # texto que se escribe antes de la tecla (contexto prompt)
-    verify: Callable[[PhotoWindow, object], None] | None = None
+    verify: Callable[[MediaWindow, object], None] | None = None
 
 
-def _press(window: PhotoWindow, spec: Shortcut, qapp) -> None:
+def _press(window: MediaWindow, spec: Shortcut, qapp) -> None:
     """Despacha el evento del atajo al widget que lo atiende de verdad."""
     event = QKeyEvent(
         QEvent.Type.KeyPress, spec.key, Qt.KeyboardModifier(spec.modifiers)
@@ -419,7 +419,7 @@ def _press(window: PhotoWindow, spec: Shortcut, qapp) -> None:
 # - Preparaciones ------------------------------------------------------
 
 
-def _setup_zoomed_viewer(w: PhotoWindow, q) -> None:
+def _setup_zoomed_viewer(w: MediaWindow, q) -> None:
     """Visor abierto con una imagen sintética más grande que el lienzo."""
     w._open_viewer()
     pixmap = QPixmap(2000, 1500)
@@ -429,7 +429,7 @@ def _setup_zoomed_viewer(w: PhotoWindow, q) -> None:
     q.processEvents()
 
 
-def _setup_unzoomed_viewer_with_image(w: PhotoWindow, q) -> None:
+def _setup_unzoomed_viewer_with_image(w: MediaWindow, q) -> None:
     w._open_viewer()
     pixmap = QPixmap(2000, 1500)
     pixmap.fill()
@@ -437,19 +437,19 @@ def _setup_unzoomed_viewer_with_image(w: PhotoWindow, q) -> None:
     q.processEvents()
 
 
-def _setup_viewer_on_second(w: PhotoWindow, q) -> None:
+def _setup_viewer_on_second(w: MediaWindow, q) -> None:
     w._open_viewer()
     w._select_key(w._visible_keys_cache[1])
     q.processEvents()
 
 
-def _setup_viewer_on_last(w: PhotoWindow, q) -> None:
+def _setup_viewer_on_last(w: MediaWindow, q) -> None:
     w._select_key(w._visible_keys_cache[-1])
     w._open_viewer()
     q.processEvents()
 
 
-def _setup_may_group_viewer(w: PhotoWindow, q) -> None:
+def _setup_may_group_viewer(w: MediaWindow, q) -> None:
     target = next(
         key
         for key in w._visible_keys_cache
@@ -460,22 +460,22 @@ def _setup_may_group_viewer(w: PhotoWindow, q) -> None:
     q.processEvents()
 
 
-def _setup_search_committed(w: PhotoWindow, q) -> None:
+def _setup_search_committed(w: MediaWindow, q) -> None:
     w._commit_search("junio")
     q.processEvents()
 
 
-def _setup_grid_last(w: PhotoWindow, q) -> None:
+def _setup_grid_last(w: MediaWindow, q) -> None:
     w._select_key(w._visible_keys_cache[-1])
     q.processEvents()
 
 
-def _setup_grid_third(w: PhotoWindow, q) -> None:
+def _setup_grid_third(w: MediaWindow, q) -> None:
     w._select_key(w._visible_keys_cache[2])
     q.processEvents()
 
 
-def _setup_may_group_grid(w: PhotoWindow, q) -> None:
+def _setup_may_group_grid(w: MediaWindow, q) -> None:
     target = next(
         key
         for key in w._visible_keys_cache
@@ -485,12 +485,12 @@ def _setup_may_group_grid(w: PhotoWindow, q) -> None:
     q.processEvents()
 
 
-def _setup_prompt_command(w: PhotoWindow, q) -> None:
+def _setup_prompt_command(w: MediaWindow, q) -> None:
     w.status.open_command()
     q.processEvents()
 
 
-def _setup_prompt_history(w: PhotoWindow, q) -> None:
+def _setup_prompt_history(w: MediaWindow, q) -> None:
     """Alimenta el historial ejecutando ``sort camera`` por el prompt."""
     _setup_prompt_command(w, q)
     _type(w.status.prompt, "sort camera")
@@ -501,23 +501,23 @@ def _setup_prompt_history(w: PhotoWindow, q) -> None:
     _setup_prompt_command(w, q)
 
 
-def _setup_prompt_tab(w: PhotoWindow, q) -> None:
+def _setup_prompt_tab(w: MediaWindow, q) -> None:
     _setup_prompt_command(w, q)
     _type(w.status.prompt, "so")
 
 
-def _setup_prompt_help_text(w: PhotoWindow, q) -> None:
+def _setup_prompt_help_text(w: MediaWindow, q) -> None:
     _setup_prompt_command(w, q)
     _type(w.status.prompt, "help")
 
 
-def _setup_prompt_search_text(w: PhotoWindow, q) -> None:
+def _setup_prompt_search_text(w: MediaWindow, q) -> None:
     w.status.open_search("")
     q.processEvents()
     _type(w.status.prompt, "junio")
 
 
-def _setup_prompt_camera_text(w: PhotoWindow, q) -> None:
+def _setup_prompt_camera_text(w: MediaWindow, q) -> None:
     _setup_prompt_command(w, q)
     _type(w.status.prompt, "sort camera")
 
@@ -525,23 +525,23 @@ def _setup_prompt_camera_text(w: PhotoWindow, q) -> None:
 # - Ayudas de verificación ----------------------------------------------
 
 
-def _v_map_without_gps(w: PhotoWindow, q) -> None:
+def _v_map_without_gps(w: MediaWindow, q) -> None:
     """``g m`` sobre una foto sin GPS: aviso en la barra, sin navegador."""
     assert "GPS" in w.status.message_label.text()
 
 
-def _current_name(w: PhotoWindow) -> str:
+def _current_name(w: MediaWindow) -> str:
     photo = w._current_photo()
     assert photo is not None
     return photo.name
 
 
-def _current_index(w: PhotoWindow) -> int:
+def _current_index(w: MediaWindow) -> int:
     current = w.grid.currentItem()
     return w._visible_keys_cache.index(str(current.data(PHOTO_ROLE)))
 
 
-def _may_visible(w: PhotoWindow) -> list[str]:
+def _may_visible(w: MediaWindow) -> list[str]:
     return [
         key
         for key in w._visible_keys_cache
@@ -549,106 +549,106 @@ def _may_visible(w: PhotoWindow) -> list[str]:
     ]
 
 
-def _v_help_open(w: PhotoWindow, q) -> None:
+def _v_help_open(w: MediaWindow, q) -> None:
     assert w.help_overlay.isVisible()
 
 
-def _v_tag_overlay_on(w: PhotoWindow, q) -> None:
+def _v_tag_overlay_on(w: MediaWindow, q) -> None:
     assert w._tag_overlay_visible is True
     assert w.viewer.canvas._tag_overlay_visible is True
 
 
-def _v_command_open(w: PhotoWindow, q) -> None:
+def _v_command_open(w: MediaWindow, q) -> None:
     assert w.status.prompt_active
     assert w.status.prompt_mode == "command"
 
 
-def _v_search_open(w: PhotoWindow, q) -> None:
+def _v_search_open(w: MediaWindow, q) -> None:
     assert w.status.prompt_active
     assert w.status.prompt_mode == "search"
 
 
-def _v_panel_visible_with_focus(w: PhotoWindow, q) -> None:
+def _v_panel_visible_with_focus(w: MediaWindow, q) -> None:
     assert w.panel_visible
     assert w.panel.isVisibleTo(w.content)
     assert q.focusWidget() is w.panel.scroll
 
 
-def _v_panel_visible_only(w: PhotoWindow, q) -> None:
+def _v_panel_visible_only(w: MediaWindow, q) -> None:
     assert w.panel_visible
     assert w.panel.isVisibleTo(w.content)
 
 
-def _v_grid_focus(w: PhotoWindow, q) -> None:
+def _v_grid_focus(w: MediaWindow, q) -> None:
     assert q.focusWidget() is w.grid
 
 
-def _v_viewer_open(w: PhotoWindow, q) -> None:
+def _v_viewer_open(w: MediaWindow, q) -> None:
     assert w._viewer_visible
     assert w.viewer.isVisibleTo(w.content)
 
 
-def _v_viewer_next(w: PhotoWindow, q) -> None:
+def _v_viewer_next(w: MediaWindow, q) -> None:
     assert _current_name(w) == w._visible_keys_cache[1]
 
 
-def _v_viewer_previous(w: PhotoWindow, q) -> None:
+def _v_viewer_previous(w: MediaWindow, q) -> None:
     assert _current_name(w) == w._visible_keys_cache[0]
 
 
-def _v_grid_first(w: PhotoWindow, q) -> None:
+def _v_grid_first(w: MediaWindow, q) -> None:
     assert _current_index(w) == 0
 
 
-def _v_grid_last(w: PhotoWindow, q) -> None:
+def _v_grid_last(w: MediaWindow, q) -> None:
     assert _current_index(w) == len(w._visible_keys_cache) - 1
 
 
-def _v_grid_moved_forward(w: PhotoWindow, q) -> None:
+def _v_grid_moved_forward(w: MediaWindow, q) -> None:
     assert _current_index(w) > 0
 
 
-def _v_grid_moved_backward(w: PhotoWindow, q) -> None:
+def _v_grid_moved_backward(w: MediaWindow, q) -> None:
     assert _current_index(w) < len(w._visible_keys_cache) - 1
 
 
-def _v_grid_left_step(w: PhotoWindow, q) -> None:
+def _v_grid_left_step(w: MediaWindow, q) -> None:
     # Preparado sobre la tercera celda: ``h`` retrocede una celda.
     assert _current_index(w) == 1
 
 
-def _v_grid_right_step(w: PhotoWindow, q) -> None:
+def _v_grid_right_step(w: MediaWindow, q) -> None:
     assert _current_index(w) == 1
 
 
-def _v_grid_group_first(w: PhotoWindow, q) -> None:
+def _v_grid_group_first(w: MediaWindow, q) -> None:
     assert _current_name(w) == _may_visible(w)[0]
 
 
-def _v_grid_group_last(w: PhotoWindow, q) -> None:
+def _v_grid_group_last(w: MediaWindow, q) -> None:
     assert _current_name(w) == _may_visible(w)[-1]
 
 
-def _v_favorite_on(w: PhotoWindow, q) -> None:
+def _v_favorite_on(w: MediaWindow, q) -> None:
     photo = w._current_photo()
     assert photo.favorite is True
     current = w.grid.currentItem()
     assert bool(current.data(FAVORITE_ROLE)) is True
 
 
-def _v_quit_hint_message(w: PhotoWindow, q) -> None:
+def _v_quit_hint_message(w: MediaWindow, q) -> None:
     assert "Ctrl+q" in w.status.message_label.text()
 
 
-def _v_zoom_in(w: PhotoWindow, q) -> None:
+def _v_zoom_in(w: MediaWindow, q) -> None:
     assert w.viewer.canvas.is_zoomed()
 
 
-def _v_zoom_toggled_back(w: PhotoWindow, q) -> None:
+def _v_zoom_toggled_back(w: MediaWindow, q) -> None:
     assert not w.viewer.canvas.is_zoomed()
 
 
-def _v_zoom_out(w: PhotoWindow, q) -> None:
+def _v_zoom_out(w: MediaWindow, q) -> None:
     # Sin API pública del nivel de zoom: se comprueba el estado interno del
     # lienzo (el zoom baja del 100 % y sigue por encima del ajuste).
     canvas = w.viewer.canvas
@@ -656,69 +656,69 @@ def _v_zoom_out(w: PhotoWindow, q) -> None:
     assert canvas._zoom is not None and canvas._zoom < 1.0
 
 
-def _v_pan_left(w: PhotoWindow, q) -> None:
+def _v_pan_left(w: MediaWindow, q) -> None:
     # El paneo no expone API pública: se comprueba el offset del lienzo.
     assert w.viewer.canvas._pan.x() < 0
 
 
-def _v_pan_right(w: PhotoWindow, q) -> None:
+def _v_pan_right(w: MediaWindow, q) -> None:
     assert w.viewer.canvas._pan.x() > 0
 
 
-def _v_pan_up(w: PhotoWindow, q) -> None:
+def _v_pan_up(w: MediaWindow, q) -> None:
     assert w.viewer.canvas._pan.y() < 0
 
 
-def _v_pan_down(w: PhotoWindow, q) -> None:
+def _v_pan_down(w: MediaWindow, q) -> None:
     assert w.viewer.canvas._pan.y() > 0
 
 
-def _v_escape_resets_zoom_only(w: PhotoWindow, q) -> None:
+def _v_escape_resets_zoom_only(w: MediaWindow, q) -> None:
     _v_viewer_open(w, q)
     assert not w.viewer.canvas.is_zoomed()
 
 
-def _v_escape_closes_viewer(w: PhotoWindow, q) -> None:
+def _v_escape_closes_viewer(w: MediaWindow, q) -> None:
     assert not w._viewer_visible
     _v_grid_focus(w, q)
 
 
-def _v_escape_clears_search(w: PhotoWindow, q) -> None:
+def _v_escape_clears_search(w: MediaWindow, q) -> None:
     assert not w.status.prompt_active
     assert w.search_text == ""
     assert w._visible_count() == len(w.photos)
 
 
-def _v_prompt_close_without_execution(w: PhotoWindow, q) -> None:
+def _v_prompt_close_without_execution(w: MediaWindow, q) -> None:
     assert not w.status.prompt_active
     assert w._sort_key == "date"
     assert not w.help_overlay.isVisible()
 
 
-def _v_prompt_enter_runs_help(w: PhotoWindow, q) -> None:
+def _v_prompt_enter_runs_help(w: MediaWindow, q) -> None:
     _v_help_open(w, q)
     assert not w.status.prompt_active
 
 
-def _v_prompt_search_committed(w: PhotoWindow, q) -> None:
+def _v_prompt_search_committed(w: MediaWindow, q) -> None:
     assert w.search_text == "junio"
     assert not w.status.prompt_active
     assert w._visible_count() == 5
 
 
-def _v_prompt_history_up(w: PhotoWindow, q) -> None:
+def _v_prompt_history_up(w: MediaWindow, q) -> None:
     assert w.status.prompt.text() == "sort camera"
 
 
-def _v_prompt_history_down(w: PhotoWindow, q) -> None:
+def _v_prompt_history_down(w: MediaWindow, q) -> None:
     assert w.status.prompt.text() == ""
 
 
-def _v_prompt_tab_completes(w: PhotoWindow, q) -> None:
+def _v_prompt_tab_completes(w: MediaWindow, q) -> None:
     assert w.status.prompt.text() == "sort date"
 
 
-def _setup_pending_g_window(w: PhotoWindow, q) -> None:
+def _setup_pending_g_window(w: MediaWindow, q) -> None:
     """Deja un prefijo ``g`` pendiente desde la ventana-fallback."""
     w.keyPressEvent(
         QKeyEvent(QEvent.Type.KeyPress, Qt.Key_G, Qt.KeyboardModifier.NoModifier)
@@ -726,7 +726,7 @@ def _setup_pending_g_window(w: PhotoWindow, q) -> None:
     q.processEvents()
 
 
-def _setup_pending_g_viewer(w: PhotoWindow, q) -> None:
+def _setup_pending_g_viewer(w: MediaWindow, q) -> None:
     """Abre el visor y deja un prefijo ``g`` pendiente en su lienzo."""
     w._open_viewer()
     q.processEvents()

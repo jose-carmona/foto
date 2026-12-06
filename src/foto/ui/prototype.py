@@ -17,11 +17,11 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from foto.ui.grid import default_thumbnail
-from foto.ui.models import MediaTag, Photo
+from foto.ui.models import MediaItem, MediaTag
 from foto.ui.presentation import sorted_photos
 from foto.ui.theme import apply_theme
 from foto.ui.window import (
-    PhotoWindow,
+    MediaWindow,
 )
 
 CAMERAS = (
@@ -32,8 +32,8 @@ CAMERAS = (
 )
 
 
-def make_photos() -> list[Photo]:
-    photos: list[Photo] = []
+def make_media_items() -> list[MediaItem]:
+    photos: list[MediaItem] = []
     for i in range(24):
         camera, lens, focal = CAMERAS[i % len(CAMERAS)]
         day = 24 - (i % 20)
@@ -54,7 +54,7 @@ def make_photos() -> list[Photo]:
                 ),
             )
         photos.append(
-            Photo(
+            MediaItem(
                 name=f"DSCF{1001 + i}.{'RAF' if i % 3 else 'JPG'}",
                 taken=f"2026-{month:02d}-{day:02d} {18 - (i % 8):02d}:{(i * 7) % 60:02d}",
                 camera=camera,
@@ -74,7 +74,7 @@ def make_photos() -> list[Photo]:
     return photos
 
 
-def demo_thumbnails(photos: list[Photo]) -> dict[str, QIcon]:
+def demo_thumbnails(photos: list[MediaItem]) -> dict[str, QIcon]:
     """Miniaturas falsas por foto, en el orden con que la rejilla las pinta."""
     icons: dict[str, QIcon] = {}
     for index, photo in enumerate(sorted_photos(photos, "date")):
@@ -85,8 +85,8 @@ def demo_thumbnails(photos: list[Photo]) -> dict[str, QIcon]:
 def main() -> None:
     app = QApplication(sys.argv)
     apply_theme(app)
-    photos = make_photos()
-    window = PhotoWindow(
+    photos = make_media_items()
+    window = MediaWindow(
         photos,
         thumbnails=demo_thumbnails(photos),
         title="foto — prototipo",

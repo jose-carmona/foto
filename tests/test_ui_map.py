@@ -22,9 +22,9 @@ from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import QApplication
 
 from foto.ui import window as window_module
-from foto.ui.models import Photo, map_url
-from foto.ui.window import PhotoWindow
-from tests.ui_factories import make_photo
+from foto.ui.models import MediaItem, map_url
+from foto.ui.window import MediaWindow
+from tests.ui_factories import make_media_item
 
 
 # ----------------------------------------------------------------------
@@ -58,13 +58,13 @@ class _DesktopDouble:
         return _DesktopDouble.result
 
 
-MADRID = make_photo(
+MADRID = make_media_item(
     "madrid.jpg",
     "2024-06-01 08:00",
     gps_latitude=40.4168,
     gps_longitude=-3.7038,
 )
-SIN_GPS = make_photo("sin-gps.jpg", "2024-05-01 08:00")
+SIN_GPS = make_media_item("sin-gps.jpg", "2024-05-01 08:00")
 
 
 @pytest.fixture(scope="module")
@@ -83,8 +83,8 @@ def browser(monkeypatch):
     return _DesktopDouble
 
 
-def _make_window(qapp, photos: list[Photo]) -> PhotoWindow:
-    window = PhotoWindow(
+def _make_window(qapp, photos: list[MediaItem]) -> MediaWindow:
+    window = MediaWindow(
         photos,
         thumbnails={},
         placeholder_icon=None,
@@ -104,12 +104,12 @@ def _key(key: int) -> QKeyEvent:
     return QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier)
 
 
-def _press(window: PhotoWindow, key: int, qapp) -> None:
+def _press(window: MediaWindow, key: int, qapp) -> None:
     window.keyPressEvent(_key(key))
     qapp.processEvents()
 
 
-def _select(window: PhotoWindow, photo: Photo, qapp) -> None:
+def _select(window: MediaWindow, photo: MediaItem, qapp) -> None:
     """Deja el cursor sobre ``photo`` en la lista visible."""
     key = next(
         key for key in window._visible_keys_cache if window.photos[key] is photo

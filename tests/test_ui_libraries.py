@@ -20,7 +20,7 @@ from foto.storage.config import AppConfig, MediaLibrary
 from foto.storage.tags import connect_read_write, toggle_favorite
 from foto.ui import app as app_module
 from foto.ui.app import load_libraries, load_photos, load_tags
-from foto.ui.window import PhotoWindow
+from foto.ui.window import MediaWindow
 from tests.conftest import write_image
 
 NOW = "2026-11-18T09:00:00+00:00"
@@ -92,10 +92,10 @@ def library(tmp_path) -> Path:
     return tmp_path
 
 
-def _window(qapp, library) -> PhotoWindow:
+def _window(qapp, library) -> MediaWindow:
     ssd = library / "ssd"
     metadata = library / "foto-meta"
-    return PhotoWindow(
+    return MediaWindow(
         load_photos(ssd, metadata),
         tag_connection=connect_read_write(metadata / "catalog.sqlite"),
         tag_catalog=load_tags(ssd, metadata),
@@ -103,14 +103,14 @@ def _window(qapp, library) -> PhotoWindow:
     )
 
 
-def _photo_by_name(window: PhotoWindow, name: str):
+def _photo_by_name(window: MediaWindow, name: str):
     for photo in window.photos.values():
         if photo.name == name:
             return photo
     raise AssertionError(name)
 
 
-def _select(window: PhotoWindow, name: str) -> None:
+def _select(window: MediaWindow, name: str) -> None:
     window._select_key(_photo_by_name(window, name).key)
 
 
@@ -144,7 +144,7 @@ def test_banner_is_hidden_when_every_location_is_available(qapp, library):
     media_libraries = load_libraries(metadata)
     assert all(library.available for library in media_libraries)
 
-    window = PhotoWindow(
+    window = MediaWindow(
         load_photos(ssd, metadata),
         media_libraries=media_libraries,
     )
@@ -215,7 +215,7 @@ def test_dismissed_banner_does_not_reappear_after_a_filter_reload(
     metadata = library / "foto-meta"
     # Sin worker de arranque: entregamos los datos como lo haría la señal.
     monkeypatch.setattr(
-        app_module.MainWindow, "_start_library_load", lambda *args, **kwargs: None
+        app_module.MainWindow, "_start_media_library_load", lambda *args, **kwargs: None
     )
     window = app_module.MainWindow(
         ssd,
@@ -231,7 +231,7 @@ def test_dismissed_banner_does_not_reappear_after_a_filter_reload(
         photos = load_photos(ssd, metadata)
         tags = load_tags(ssd, metadata)
         media_libraries = load_libraries(metadata)
-        app_module.MainWindow._on_library_loaded(
+        app_module.MainWindow._on_media_library_loaded(
             window, photos, tags, media_libraries, len(photos), False
         )
         assert window.banner.isVisible()

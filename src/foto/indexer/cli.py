@@ -318,10 +318,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     # ADR 0010 (Decisión 9): la validación de paquetes Apple pasa de global
     # a por biblioteca; solo para las disponibles (una desmontada no puede
     # ser «anómala»: la tolera el indexado con un aviso).
-    for library in media_libraries:
-        if library.path.is_dir() and is_apple_photos_library(library.path):
+    for media_library in media_libraries:
+        if media_library.path.is_dir() and is_apple_photos_library(media_library.path):
             try:
-                _check_apple_package(library.path)
+                _check_apple_package(media_library.path)
             except MediaLibraryError as exc:
                 logger.error("%s", exc)
                 return 2

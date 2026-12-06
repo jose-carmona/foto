@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from foto.ui.models import Photo
+from foto.ui.models import MediaItem
 
 
-def make_photo(name: str, taken: str, **overrides) -> Photo:
+def make_media_item(name: str, taken: str, **overrides) -> MediaItem:
     """Foto sintética con metadatos por defecto; ``overrides`` los ajusta."""
     fields: dict = {
         "name": name,
@@ -24,4 +24,4 @@ def make_photo(name: str, taken: str, **overrides) -> Photo:
         "media_hash": f"sha256:{name}",
     }
     fields.update(overrides)
-    return Photo(**fields)
+    return MediaItem(**fields)
