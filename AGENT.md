@@ -35,7 +35,7 @@ arquitectura y roadmap. Para cualquier cambio de interfaz, lee también
   sistema `fav` sembrada por `kind='system'`; la columna `apple_uuid`
   de [ADR 0009](docs/adr/0009-indexado-apple-photos.md) es la clave de unión
   con los assets de Apple), hashes SHA-256 de contenido,
-  rutas relativas por ubicación (`files.location_id` + `rel_path`, ADR 0010),
+  rutas relativas por biblioteca (`files.media_library_id` + `rel_path`, ADR 0010),
   reconciliación de ausencias, `exiftool` opcional y lock de
   escritor único. Es
   un **pipeline de fases** (`scan`, `geocode` y `apple-import`,

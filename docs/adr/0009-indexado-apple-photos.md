@@ -1,4 +1,4 @@
-# ADR 0009 — Indexado de la fototeca de Apple Photos
+# ADR 0009 — Indexado de la biblioteca de Apple Photos
 
 - **Estado:** propuesta
 - **Fecha:** 2026-11-15
@@ -19,11 +19,13 @@
   anotada en el roadmap, Fase 5), la visualización de caras en la UI, el ML
   local y la descarga de originales desde iCloud.
 
-> Vocabulario: biblioteca / media library; véase [ADR 0000](0000-terminologia.md).
+> Vocabulario: biblioteca / media library (directorio de fotos y vídeos a
+> indexar); véase [ADR 0000](0000-terminologia.md), del que toma los nombres de
+> tablas, columnas e identificadores vigentes.
 
 ## Contexto
 
-La fototeca de Apple Photos es un **paquete** de macOS protegido por TCC: sin
+La biblioteca de Apple Photos es un **paquete** de macOS protegido por TCC: sin
 *Full Disk Access* los `os.scandir` fallan con `Operation not permitted` (el
 [ADR 0008](0008-resolucion-de-ubicaciones.md) ya permite abrir la raíz como
 paquete y alojar la metainformación fuera con `--metadata`). El [ADR 0008]
@@ -36,22 +38,23 @@ Las colisiones concretas de indexar el paquete entero:
 1. **Duplicados.** Cada asset aparece varias veces (original en `originals/`,
    editado renderizado en `resources/renders/`, proxies y miniaturas en
    `resources/`): hashes distintos para la misma foto rompen el invariante
-   «un hash = una foto» y el contador `duplicate_photos`.
+   «un hash = una foto» y el contador `duplicate_media`.
 2. **No-imágenes.** `database/` (SQLite y binarios), `resources/` (plist,
    plists de renders, bases de búsqueda) y `scopes/` entrarían al catálogo,
    porque el scanner filtra solo por extensión de imagen.
-3. **Reconciliación de ausencias.** `LibraryScanner.complete` pasa a `False`
-   con cualquier error de listado; con TCC sin permiso o con originales
+3. **Reconciliación de ausencias.** `MediaLibraryScanner.complete` pasa a
+   `False` con cualquier error de listado; con TCC sin permiso o con originales
    «optimizados» en la nube, el indexador se comportaría como si la biblioteca
    fuera incompleta de forma permanente.
-4. **Vídeo.** Una fototeca real de Apple es híbrida foto+vídeo; `IMAGE_EXTENSIONS`
-   no incluye `.mov`/`.mp4` y el roadmap (Fase 6) recoge la evolución a
-   fotovideoteca. Aquí solo se decide qué pasa **durante** el indexado de Apple.
+4. **Vídeo.** Una biblioteca real de Apple es híbrida foto+vídeo;
+   `IMAGE_EXTENSIONS` no incluye `.mov`/`.mp4` y el roadmap (Fase 6) recoge el
+   soporte de vídeo en la biblioteca. Aquí solo se decide qué pasa **durante**
+   el indexado de Apple.
 
 La única fuente de favoritos, personas y demás metadatos de usuario de Apple
 es `database/Photos.sqlite`, una base propietaria (modelo Core Data; referencia
 pública de facto: `osxphotos`). El esquema v5 del catálogo no tiene sitio para
-el vínculo con sus assets, pero sí para lo demás: `photo_tags` (ADR 0006)
+el vínculo con sus assets, pero sí para lo demás: `media_tags` (ADR 0006)
 ya admite `source='import'`, `status`, `confidence` y regiones de cara.
 
 Restricciones que se mantienen: nunca tocar originales ni escribir dentro del
@@ -101,14 +104,15 @@ no puede caer dentro del paquete**, sea cual sea el origen de la cadena
 - El enforcement ocurre en `resolve_metadata_dir` (`storage/resolver.py`,
   único sitio de la precedencia) **después** de resolver cualquier origen,
   comparando el directorio resultante contra la raíz con rutas ya expandidas
-  y resueltas (contención). Incluye el nivel 4 `<fototeca>/.foto` y también
+  y resueltas (contención). Incluye el nivel 4 `<biblioteca>/.foto` y también
   un override explícito que apunte dentro.
-- El fallo es `LibraryError` con acción sugerida: pasar `--metadata`, exportar
-  `FOTO_METADATA` o fijar `[metadata].path` **fuera** del paquete. No hay
-  fallback automático a una ruta externa inventada: si no se da ninguna de
+- El fallo es `MediaLibraryError` con acción sugerida: pasar `--metadata`,
+  exportar `FOTO_METADATA` o fijar `[metadata].path` **fuera** del paquete. No
+  hay fallback automático a una ruta externa inventada: si no se da ninguna de
   las tres fuentes, el error lo exige explícitamente.
 - La UI usa el mismo resolutór y hereda la regla sin código propio.
-- Las bibliotecas normales conservan el nivel 4 `<fototeca>/.foto` sin cambios.
+- Las bibliotecas normales conservan el nivel 4 `<biblioteca>/.foto` sin
+  cambios.
 - `.foto` sigue ignorándose por nombre en el recorrido (inocuo: con la regla
   anterior nunca puede existir dentro del paquete).
 
@@ -138,8 +142,8 @@ no puede caer dentro del paquete**, sea cual sea el origen de la cadena
   y `.mts` de `originals/` (≈ 7 % de los ficheros en la biblioteca verificada)
   quedan fuera hasta la Fase 6 del roadmap.
 - El mecanismo del scanner queda preparado para extensiones efectivas por
-  fuente (`ScanPolicy`), que es lo que exigirá la fotovideoteca, sin
-  implementar nada de vídeo aquí.
+  fuente (`ScanPolicy`), que es lo que exigirá el soporte de vídeo de la
+  Fase 6 del roadmap, sin implementar nada de vídeo aquí.
 
 ### 6. Nunca se escribe dentro del paquete
 
@@ -192,14 +196,17 @@ no puede caer dentro del paquete**, sea cual sea el origen de la cadena
 
 - `SCHEMA_VERSION = 7` con migración idempotente al estilo `_migrate_to_vN`
   (desde el v6 del ADR 0010, ya vigente cuando esta feature se implemente):
-  única columna nueva `photos.apple_uuid TEXT` (NULL para las fotos que no
-  vienen de Apple; índice único parcial `WHERE apple_uuid IS NOT NULL`).
-  Es la clave de unión entre `photos(hash)` y `ZASSET.ZUUID`.
+  única columna nueva `media.apple_uuid TEXT` (NULL para los ítems que no
+  vienen de Apple; índice único parcial `media_apple_uuid_idx`,
+  `WHERE apple_uuid IS NOT NULL`). Es la clave de unión entre `media(hash)`
+  y `ZASSET.ZUUID`. El paso vive en la cadena de migraciones de
+  [ADR-0000 § 5](0000-terminologia.md), que hoy continúa con los pasos
+  v8/v9/v10 de la terminología.
 - Sin tablas nuevas de álbumes ni de personas: favoritos y personas viven como
   etiquetas del ADR 0006. La tabla `tags` ya tiene `kind='person'` y
-  `photo_tags` ya admite `source='import'`, `status`, `confidence` y regiones.
+  `media_tags` ya admite `source='import'`, `status`, `confidence` y regiones.
 - El vínculo se establece en la fase `apple-import` resolviendo el rel_path
-  `originals/<h>/<UUID>.<ext>` → UUID → `apple_uuid`; solo se tocan ubicaciones
+  `originals/<h>/<UUID>.<ext>` → UUID → `apple_uuid`; solo se tocan apariciones
   `status='present'`. Lo no resoluble se cuenta (`no resueltos`), no se adivina.
 
 ### 10. Importación: favoritos
@@ -254,7 +261,7 @@ ADR 0005; los contadores de la fase son numéricos.
 
 **Positivas**
 
-- `foto-index` puede indexar una fototeca de Apple sin corromper el catálogo:
+- `foto-index` puede indexar una biblioteca de Apple sin corromper el catálogo:
   exactamente una entrada por asset fotográfico original, sin duplicados de
   renders ni basura de `database/` o `resources/`.
 - Favoritos y personas de Apple llegan al catálogo, se pueden buscar
@@ -280,10 +287,10 @@ ADR 0005; los contadores de la fase son numéricos.
 - Las caras entran como `suggested` sin confirmación posible en la UI (no hay
   sintaxis de confirmación todavía, ADR 0006); quedan contadas junto a
   `confirmed` en los filtros, como el resto de sugeridas.
-- Una columna más en `photos` y una sección más de configuración que mantener.
+- Una columna más en `media` y una sección más de configuración que mantener.
 - El enforcement del resolutór añade un caso a documentar en los cuatro
   puntos de entrada y en `--help`.
-- Con la fase opt-in desactivada, una fototeca Apple funciona con favoritos
+- Con la fase opt-in desactivada, una biblioteca Apple funciona con favoritos
   y personas ausentes hasta que el dueño active `[apple_photos] enabled = true`.
 
 ## Alternativas descartadas
@@ -303,6 +310,25 @@ ADR 0005; los contadores de la fase son numéricos.
 | Importar caras sin nombre | Una etiqueta necesita nombre (ADR 0006); sin `ZFULLNAME` no hay etiqueta que crear. Se cuentan y quedan para el ML local (Fase 5). |
 | Fase Apple que recorra el paquete por su cuenta | Rompería el escritor único y duplicaría el recorrido; enriquecer el catálogo ya lleno por `scan` respeta el pipeline. |
 | Filtrar por `ZKIND = 0` en el extractor | Innecesario: los vídeos no están en el catálogo y quedan naturalmente como no resueltos; el extractor no interpreta el modelo más de lo verificado. |
+
+### Situación anterior (2026-12-06)
+
+El título de este ADR llamaba al directorio con el término retirado por
+[ADR-0000](0000-terminologia.md) y el cuerpo citaba los identificadores de la
+época: `photos.apple_uuid` (la columna de vínculo, hoy `media.apple_uuid`),
+`photos(hash)` (hoy `media(hash)`), `photo_tags` (hoy `media_tags`),
+`LibraryScanner` (hoy `MediaLibraryScanner`), `LibraryError` (hoy
+`MediaLibraryError`) y `duplicate_photos` (hoy `duplicate_media`), además de
+llamar «ubicaciones» a las apariciones de fichero, que hoy la prosa del
+[ADR 0002](0002-indexado.md) llama «apariciones». Esos nombres se renombraron
+en las fases de los ADR 0002, 0006 y 0008 y en la cadena de esquema
+v8/v9/v10, un paso de migración por ADR ([ADR-0000
+§ 5](0000-terminologia.md)); los nombres de la época quedan solo en las
+entradas fechadas y en el DDL y las migraciones históricas de
+`src/foto/storage/catalog.py`. La evolución posterior de este ADR (vocabulario,
+identificadores y esquema) sigue el plan por ADR de
+`prompts/media-library-terminologia-por-adr.md` (§ 8). No se descartó ninguna
+alternativa de modelo: el cambio es de nombre, no de decisión.
 
 ## Decisiones pendientes y riesgos
 
@@ -437,13 +463,13 @@ propios de Photos), `metaSchema.db`, `photos.db` (iPhoto), `protection/`,
 Renumeración de esquema. Redactado el 2026-11-15, este ADR definía su
 migración como «v5 → v6» (`SCHEMA_VERSION = 6`; Decisión 9, columna
 `photos.apple_uuid`). El [ADR 0010](0010-bibliotecas-distribuidas.md)
-(fototeca distribuida en varias ubicaciones) definió después otro cambio
-de esquema con el mismo número (renombre `locations` → `files`, tabla
-`locations` de ubicaciones con nombre, columna `location_id`, PK
-compuesta) y **se implementa antes que este**. Colisión resuelta por orden
-de ejecución: **el v6 es el del ADR 0010** y este esquema pasa a
-`SCHEMA_VERSION = 7`, migrando desde el v6 vigente. Nada más cambia: la
-columna, su índice parcial y todas las reglas de la Decisión 9 quedan
+(la biblioteca distribuida en varias ubicaciones, título de la época)
+definió después otro cambio de esquema con el mismo número (renombre
+`locations` → `files`, tabla `locations` de ubicaciones con nombre, columna
+`location_id`, PK compuesta) y **se implementa antes que este**. Colisión
+resuelta por orden de ejecución: **el v6 es el del ADR 0010** y este esquema
+pasa a `SCHEMA_VERSION = 7`, migrando desde el v6 vigente. Nada más cambia:
+la columna, su índice parcial y todas las reglas de la Decisión 9 quedan
 como estaban.
 
 ### Nota de implementación (2026-11-22, paso 3)

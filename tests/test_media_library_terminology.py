@@ -3,8 +3,10 @@
 Vigila que el término prohibido (el nombre histórico del directorio y su
 variante con «vídeo», construidos abajo por concatenación) no reaparezca en la
 documentación viva, en las cadenas de ``src/foto/`` ni en los tests, ni en el
-nombre de ningún fichero de ``docs/``. No usa Qt: solo lee ficheros, al estilo
-de los tests de contrato.
+nombre de ningún fichero de ``docs/``. El vigilado alcanza a ``docs/adr/``
+excepto a los dos ficheros que aún pueden citar el término: ADR-0000
+(glosario y citas) y el ADR 0003 (pendiente de su fase del plan). No usa Qt:
+solo lee ficheros, al estilo de los tests de contrato.
 
 El término prohibido se construye **por concatenación** para que este fichero
 no contenga el literal: así el ``grep`` de verificación de la fase sobre los
@@ -26,17 +28,15 @@ FORBIDDEN_TERMS: tuple[str, ...] = (
     "fotovideote" + "ca",
 )
 
-#: Directorios de ``docs/`` cuyo contenido está excluido del vigilado. ADR-0000
-#: cita el término prohibido en su glosario (legítimo); los ADR 0001–0011 se
-#: reescriben en la fase de cada ADR (N2) y su prosa histórica queda excluida
-#: hasta su turno. Las fases siguientes retiran aquí sus exclusiones.
-EXCLUDED_DIRECTORIES: tuple[str, ...] = (
-    "docs/adr",
-)
-
 #: Ficheros concretos excluidos del vigilado de contenido (rutas relativas al
-#: raíz del repo). Las fases siguientes retiran aquí sus exclusiones.
-EXCLUDED_FILES: tuple[str, ...] = ()
+#: raíz del repo). Tras reescribir los diez ADR del plan (fases hasta la de
+#: este prompt, 2026-12-06), quedan dos: ADR-0000 cita el término prohibido
+#: en su glosario y en citas (legítimo) y el ADR 0003 pendiente de su fase
+#: (§ 8 paso 5 del plan).
+EXCLUDED_FILES: tuple[str, ...] = (
+    "docs/adr/0000-terminologia.md",
+    "docs/adr/0003-consumo-del-indice-desde-el-visor.md",
+)
 
 #: Identificadores retirados que este test vigila (N3). En la fase ADR 0000
 #: estaba vacío (solo vigilaba el término prohibido y los nombres de
@@ -207,9 +207,7 @@ _TESTS_GLOB = "tests/**/*.py"
 def _is_excluded(path: Path) -> bool:
     """Decide si ``path`` queda fuera del vigilado por reglas de este módulo."""
     relative = path.relative_to(REPO_ROOT).as_posix()
-    if relative in EXCLUDED_FILES:
-        return True
-    return any(relative.startswith(directory) for directory in EXCLUDED_DIRECTORIES)
+    return relative in EXCLUDED_FILES
 
 
 def _watched_files() -> list[Path]:

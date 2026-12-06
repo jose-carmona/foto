@@ -9,7 +9,9 @@
   del lugar en XMP. La integración en el visor (buscar y ordenar por ubicación)
   se decide aquí y se implementa en la misma entrega, en un segundo paso.
 
-> Vocabulario: biblioteca / media library; véase [ADR 0000](0000-terminologia.md).
+> Vocabulario: biblioteca / media library (directorio de fotos y vídeos a
+> indexar); véase [ADR 0000](0000-terminologia.md), del que toma los nombres de
+> tablas, columnas e identificadores vigentes.
 
 ## Contexto
 
@@ -49,7 +51,8 @@ sin tocar código.
 única pasada, con un solo lock, un solo catálogo y un solo resumen:
 
 1. `scan` — todo el comportamiento actual: recorrido del filesystem, hashing,
-   ubicaciones, extracción de metadatos, reconciliación de ausencias y `--prune`.
+   apariciones, extracción de metadatos, reconciliación de ausencias y
+   `--prune`.
 2. `geocode` — geocodificación inversa de las fotos con GPS y sin lugar.
 
 - Cada fase tiene su propio estado (`ok`, `partial`, `skipped`, `error`),
@@ -92,7 +95,7 @@ sin tocar código.
 ### 3. Selección de fotos y estados de lugar
 
 El lugar es un dato de la **foto** (por hash, función del contenido): una foto
-con varias ubicaciones se geocodifica una vez. Se relaciona con las
+con varias apariciones se geocodifica una vez. Se relaciona con las
 coordenadas GPS del EXIF, que son la fuente de verdad: el catálogo guarda un
 lugar derivable con `--full` y el servicio, y las tablas de lugar viven en el
 catálogo (solo SQLite, sin sidecars XMP en esta fase).
@@ -107,7 +110,7 @@ Modelo de estados, en la línea de `metadata_status`:
 - `error` — respuesta no interpretable o vacía para esa foto concreta; se
   reintenta solo con `--full`, igual que los metadatos.
 
-`place_status` vive en `photos`. Las fotos nuevas arrancan `pending`;
+`place_status` vive en `media`. Las fotos nuevas arrancan `pending`;
 `update_metadata` corrige el estado al terminar la extracción (`none` sin
 coordenadas, `pending` con ellas) sin degradar nunca un `ok`. La fase
 selecciona: `gps_latitude`/`gps_longitude` no nulos y `place_status='pending'`
@@ -135,9 +138,10 @@ tenga coordenadas leídas y el resto sigue pendiente de metadatos.
   refresca. Así la revisión del zoom (10 → 14) invalida sola las celdas
   pobres —como la de Arcachón— sin `--full`.
 - Esquema: **bump de `PRAGMA user_version` a 3** con migración idempotente
-  al abrir: en v2 columnas de lugar y `place_status` en `photos` y tabla
-  `geocode_cells`; en v3 columnas de detalle (`place_municipality`,
-  `place_display_name`, `place_address_json` en `photos`; `municipality`,
+  al abrir: en v2 columnas de lugar y `place_status` en la tabla de ítems y
+  tabla `geocode_cells`; en v3 columnas de detalle (`place_municipality`,
+  `place_display_name`, `place_address_json` en la tabla de ítems;
+  `municipality`,
   `display_name`, `address_json` y `zoom` en `geocode_cells`, esta última
   `NOT NULL DEFAULT 10` para que las celdas previas queden con el zoom con
   el que se crearon). Un catálogo de una versión más nueva aborta con
@@ -194,7 +198,8 @@ llamar a la red.
 
 ### 8. Integración en el visor
 
-- El modelo `Photo` de la UI gana los campos de lugar resueltos —jerarquía
+- El modelo de la UI (el que decide el [ADR 0003](0003-consumo-del-indice-desde-el-visor.md))
+  gana los campos de lugar resueltos —jerarquía
   normalizada y detalle completo del servicio— y la consulta de carga los
   incluye. Sin Qt en el SQL ni en las reglas puras.
 - Los campos de lugar entran en `photo_search_text()` (municipio, localidad,
@@ -254,6 +259,21 @@ llamar a la red.
 | Pasadas separadas por fase (varios procesos) | Complica cron/lock y obliga a reabrir el catálogo; el marco de fases dentro de una pasada conserva la garantía de escritor único. |
 | Redes/bibliotecas de geocodificación (SDK) | Dependencias nuevas sin necesidad: `urllib` y JSON de la stdlib bastan. |
 | Devolver `{}` u objetos sueltos como lugar | El contrato del núcleo exige un modelo normalizado: `Place` congelado, no dicts cruzando módulos. |
+
+### Situación anterior (2026-12-06)
+
+Este ADR situaba `place_status` y las columnas de lugar en la tabla de la
+época, `photos` (los pasos v2 y v3 de la cadena de migraciones de
+[ADR-0000 § 5](0000-terminologia.md)), y llamaba «ubicaciones» a las
+apariciones de fichero. Hoy la columna y las columnas de lugar
+(`place_municipality`, `place_display_name`, `place_address_json`) viven en
+`media`, que es la tabla de ítems desde el esquema v9 ([ADR
+0002](0002-indexado.md)), y la prosa del ADR 0002 llama «apariciones» a las
+filas de `files`. Los nombres de la época quedan solo en esta entrada y en el
+DDL y las migraciones históricas de `src/foto/storage/catalog.py`. La
+evolución posterior de este ADR sigue el plan por ADR de
+`prompts/media-library-terminologia-por-adr.md` (§ 8). No se descartó ninguna
+alternativa de modelo: el cambio es de nombre, no de decisión.
 
 ## Decisiones pendientes y riesgos
 

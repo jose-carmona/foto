@@ -6,7 +6,9 @@
 - **Ámbito:** miniaturas derivadas de la rejilla. Quedan fuera las imágenes
   originales del visor, XMP y los metadatos de usuario.
 
-> Vocabulario: biblioteca / media library; véase [ADR 0000](0000-terminologia.md).
+> Vocabulario: biblioteca / media library (directorio de fotos y vídeos a
+> indexar); véase [ADR 0000](0000-terminologia.md), del que toma los nombres de
+> tablas, columnas e identificadores vigentes.
 
 ## Contexto
 
@@ -20,14 +22,14 @@ momento, no son fuente de verdad y nunca deben modificar el original. El
 directorio derivado ya está reservado en `docs/adr/0001-configuracion.md`:
 
 ```
-<fototeca>/.foto/thumbs/
+<biblioteca>/.foto/thumbs/
 ```
 
 ## Decisión
 
 ### 1. Ubicación y contenido
 
-La caché vive en `<fototeca>/.foto/thumbs/`, junto al catálogo. Contiene una
+La caché vive en `<biblioteca>/.foto/thumbs/`, junto al catálogo. Contiene una
 imagen JPEG por miniatura, ya orientada según EXIF y recortada al tamaño exacto
 de la rejilla (`400 × 247` en la implementación actual). No se guardan los
 originales ni imágenes intermedias.
@@ -43,7 +45,7 @@ El nombre del fichero combina tres datos:
 <sha256-hex>-<ancho>x<alto>-v<versión>.jpg
 ```
 
-- **Hash del contenido:** `photos.hash` del catálogo. Mover o renombrar una foto
+- **Hash del contenido:** `media.hash` del catálogo. Mover o renombrar una foto
   no cambia su miniatura; dos copias con el mismo contenido comparten caché.
 - **Tamaño:** si la rejilla cambia de tamaño, la miniatura anterior no se
   reutiliza con una escala equivocada.
@@ -88,9 +90,21 @@ detecta al leerlo (`QImage` nulo o tamaño incorrecto) y se regenera.
   justo cuando la identidad por contenido aporta valor.
 - **PNG para todas las miniaturas:** mayor tamaño sin ventaja visual perceptible
   a `400 × 247`.
-- **Generar la caché completa al abrir la fototeca:** bloquea o satura el disco
-  con fotos que el usuario no está viendo. Se mantiene la generación bajo
+- **Generar la caché completa al abrir la biblioteca:** bloquea o satura el
+  disco con fotos que el usuario no está viendo. Se mantiene la generación bajo
   demanda de la zona visible.
+
+### Situación anterior (2026-12-06)
+
+Este ADR escribía la ruta de la caché nombrando el directorio con el término
+retirado por [ADR-0000](0000-terminologia.md) (hoy la ruta es
+`<biblioteca>/.foto/thumbs/`) y citaba `photos.hash` como columna de identidad
+(hoy `media.hash`, desde el esquema v9 de la cadena de migraciones de
+[ADR-0000 § 5](0000-terminologia.md)). Los nombres de los ficheros de caché no
+cambiaron: su clave es el valor del hash, el tamaño y la versión
+(`CACHE_VERSION`), no el nombre de la columna. La evolución posterior de este
+ADR sigue el plan por ADR de `prompts/media-library-terminologia-por-adr.md`
+(§ 8).
 
 ## Consecuencias
 
