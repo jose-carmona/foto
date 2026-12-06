@@ -1,4 +1,10 @@
-"""Aplicación Qt de foto."""
+"""Aplicación Qt de foto.
+
+El diálogo de primera ejecución persiste la declaración de la biblioteca en
+``version = 3`` (``[[media_library]]``, ADR 0001): la carga y la escritura
+viven en ``storage/config.py``; la UI solo pide el cambio y muestra el
+resultado, incluido el aviso único de formato antiguo en la barra de estado.
+"""
 
 from __future__ import annotations
 
@@ -12,7 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QProcess, QSize, Qt, QThread, Signal, Slot
+from PySide6.QtCore import QObject, QProcess, QSize, Qt, QThread, QTimer, Signal, Slot
 from PySide6.QtGui import QFont, QGuiApplication, QIcon, QImage, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
@@ -51,10 +57,12 @@ _RAW_EXTENSIONS = {".arw", ".cr2", ".dng", ".nef", ".raf"}
 # resolutores, y sus overrides de CLI no se persisten en config.toml.
 UI_EPILOG = """\
 ubicaciones de la biblioteca (ADR 0010): se declaran solo en config.toml
-  [[library.locations]] (version = 2) o [library].path (version = 1).
+  [[media_library]] en version = 3 (los formatos antiguos [library].path,
+  version = 1, y [[library.locations]], version = 2, se convierten al leer).
   No existe --library: si FOTO_LIBRARY está definida, error explícito.
-  Sin declaración, el diálogo de primera ejecución persiste [library].path
-  (solo en ficheros v1: la UI nunca escribe [[library.locations]]).
+  Sin declaración, el diálogo de primera ejecución persiste una única
+  entrada default en version = 3 (la UI nunca escribe [[media_library]]
+  adicionales).
 precedencia de la metainformación (.foto, ADR 0008):
   1. --metadata PATH
   2. FOTO_METADATA
@@ -766,6 +774,15 @@ class MainWindow(PhotoWindow):
         self._total_count: int | None = None
         self._has_more = False
         self._pending_append: list[Photo] = []
+        # Aviso único de formato antiguo (ADR 0001): la barra de estado lo
+        # muestra una vez al arrancar, después del mensaje de bienvenida.
+        if config.legacy_warning is not None:
+            legacy_warning = config.legacy_warning
+            # Con contexto: el temporizador se cancela si la ventana se
+            # destruye antes de disparar.
+            QTimer.singleShot(
+                400, self, lambda: self.status.show_message(legacy_warning, 8000)
+            )
         self.activity.begin("catalog")
         self._start_library_load(library_path, self._metadata_dir)
 
@@ -1152,16 +1169,18 @@ def main() -> None:
         sys.exit(1)
 
     if not locations:
-        # Sin declaración: el diálogo de primera ejecución solo actúa sin
-        # config o con ficheros v1 (persiste [library].path); una v2 no
-        # admite [library].path y la lista se edita a mano (ADR 0010).
-        if config.version >= 2 and config.config_path.exists():
+        # Sin declaración: el diálogo de primera ejecución actúa sin config y
+        # en ficheros v1 y v3 sin declaración (persiste una única entrada
+        # default en v3); un fichero v2 sin declaración pide la edición a
+        # mano (ADR 0010, decisión de este paso: el diálogo no se amplía a
+        # v2).
+        if config.version == 2 and config.config_path.exists():
             QMessageBox.critical(
                 None,
                 "foto",
-                "La configuración (version = 2) no declara ubicaciones y la "
+                "La configuración (version = 2) no declara bibliotecas y la "
                 "interfaz no puede escribirlas: decláralas a mano en "
-                "'[[library.locations]]' en config.toml.",
+                "'[[media_library]]' en config.toml.",
             )
             sys.exit(1)
 
@@ -1176,8 +1195,14 @@ def main() -> None:
         library_path = Path(directory).resolve()
         config = AppConfig(
             config_path=config.config_path,
-            library_path=library_path,
-            version=config.version,
+            locations=(
+                Location(
+                    name=DEFAULT_LOCATION_NAME,
+                    path=library_path,
+                    tier=DEFAULT_LOCATION_TIER,
+                ),
+            ),
+            version=3,
         )
         try:
             save_config(config)
@@ -1189,13 +1214,7 @@ def main() -> None:
             )
             sys.exit(1)
 
-        locations = (
-            Location(
-                name=DEFAULT_LOCATION_NAME,
-                path=library_path,
-                tier=DEFAULT_LOCATION_TIER,
-            ),
-        )
+        locations = config.locations
 
     library_path = locations[0].path
 

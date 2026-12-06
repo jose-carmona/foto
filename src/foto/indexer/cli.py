@@ -31,7 +31,8 @@ logger = logging.getLogger("foto.indexer")
 
 EPILOG = """\
 ubicaciones de la biblioteca (ADR 0010): se declaran solo en config.toml
-  [[library.locations]] (version = 2) o [library].path (version = 1).
+  [[media_library]] en version = 3 (los formatos antiguos [library].path,
+  version = 1, y [[library.locations]], version = 2, se convierten al leer).
   No existe --library: si FOTO_LIBRARY está definida, error explícito.
   Al arrancar, foto-index sincroniza la declaración con el catálogo:
   registra las ubicaciones nuevas y marca deleted las quitadas de la
@@ -283,6 +284,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         logger.error("Configuración inválida: %s", exc)
         return 2
 
+    # Aviso único de formato antiguo (ADR 0001): stderr, sin cambiar el
+    # código de salida.
+    if config.legacy_warning is not None:
+        print(config.legacy_warning, file=sys.stderr)
+
     try:
         locations = _resolve_locations(args)
     except ConfigError as exc:
@@ -291,9 +297,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if not locations:
         logger.error(
-            "No hay ubicaciones declaradas: decláralas en "
-            "'[[library.locations]]' de config.toml ('[library].path' en un "
-            "fichero 'version = 1')"
+            "No hay bibliotecas declaradas: decláralas en "
+            "'[[media_library]]' de config.toml (los formatos antiguos "
+            "'[library].path' y '[[library.locations]]' se convierten al leer)"
         )
         return 2
 

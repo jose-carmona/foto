@@ -750,13 +750,13 @@ class Catalog:
                     "apariciones heredadas de una única raíz y la "
                     "configuración declara varias ubicaciones: ejecuta "
                     "foto-index primero con solo la ubicación original "
-                    "declarada en '[[library.locations]]'"
+                    "declarada en '[[media_library]]'"
                 )
             if not declared_locations:
                 raise CatalogError(
                     f"El catálogo (esquema anterior) tiene {legacy_rows} "
                     "apariciones de fichero y la configuración no declara "
-                    "ninguna ubicación: declara en '[[library.locations]]' "
+                    "ninguna ubicación: declara en '[[media_library]]' "
                     "la ubicación que contiene esas fotos y vuelve a "
                     "ejecutar foto-index"
                 )

@@ -62,7 +62,11 @@ def _bombear(qapp, condicion, intentos: int = 4000) -> bool:
 
 
 def _config(root: Path) -> AppConfig:
-    return AppConfig(config_path=root / "config.toml", library_path=root, version=2)
+    return AppConfig(
+        config_path=root / "config.toml",
+        locations=(Location("default", root, "fast"),),
+        version=3,
+    )
 
 
 def _start_with_fav(window, photos, **opciones) -> None:

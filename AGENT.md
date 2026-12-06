@@ -205,9 +205,10 @@ resolución (configuración, biblioteca y metainformación), en
 - **Global del usuario:** `config.toml` en `platformdirs.user_config_dir("foto")`.
   Formato TOML, legible y editable a mano. Sección opcional `[metadata]` con
   `path` (opt-in; `save_config` nunca la escribe ni la reordena). La
-  biblioteca se declara aquí —y solo aquí—: `[[library.locations]]` en
-  `version = 2`, `[library].path` en `version = 1` (una única ubicación
-  `default`); las ubicaciones de la lista se editan a mano
+  biblioteca se declara aquí —y solo aquí—: `[[media_library]]` en
+  `version = 3` (los formatos antiguos `[library].path` en v1 y
+  `[[library.locations]]` en v2 se convierten al leer, con un aviso único);
+  las demás entradas se editan a mano
   ([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)).
 - **De la biblioteca:** la tabla `locations` del catálogo (esquema v7) es la
   única referencia de ubicaciones (nombre, path, tier, estado). El
@@ -225,15 +226,16 @@ resolución (configuración, biblioteca y metainformación), en
   ubicación `archive` ni de un paquete Apple (ADR 0010).
 - **Secretos:** llavero del sistema o variables de entorno. Nunca en `config.toml`.
 - **Precedencia (override CLI → entorno → `config.toml` → por defecto):**
-  biblioteca: sin CLI ni entorno: `[[library.locations]]` / `[library].path` de
-  `config.toml` es la única fuente; `FOTO_LIBRARY` definida es error explícito
-  y `--library` ya no existe (ADR 0010). Sin declaración, el diálogo de
-  primera ejecución (solo UI, solo ficheros v1) persiste `[library].path`.
+  biblioteca: sin CLI ni entorno: `[[media_library]]` de `config.toml` es la
+  única fuente; `FOTO_LIBRARY` definida es error explícito y `--library` ya no
+  existe (ADR 0010). Sin declaración, el diálogo de primera ejecución (solo
+  UI, en ficheros nuevos, v1 y v3 sin declaración) persiste una única entrada
+  `default` en v3.
   Metainformación: `--metadata` → `FOTO_METADATA` → `[metadata].path` →
   `<única ubicación>/.foto`. Config: `--config` → `FOTO_CONFIG` →
   `platformdirs`. Los cuatro binarios comparten los resolutores de
   `storage/resolver.py`; la UI acepta `--config` y `--metadata` y nunca
-  escribe `[metadata].path` ni `[[library.locations]]`.
+  escribe `[metadata].path` ni entradas `[[media_library]]` adicionales.
 - **Requisitos:** lectura con `tomllib`, escritura atómica, campo `version` con
   migración, errores explícitos y `pathlib`.
 - **Prohibido:** `.env` como fuente de verdad y `QSettings`. La carga y la

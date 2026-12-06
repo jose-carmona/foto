@@ -552,7 +552,8 @@ def _cli_config(tmp_path: Path, root: Path, *, apple: bool = False) -> Path:
     config = tmp_path / "config.toml"
     section = "\n[apple_photos]\nenabled = true\n" if apple else ""
     config.write_text(
-        f'version = 1\n\n[library]\npath = "{root.as_posix()}"\n{section}',
+        f'version = 3\n\n[[media_library]]\nname = "default"\n'
+        f'path = "{root.as_posix()}"\ntier = "fast"\n{section}',
         encoding="utf-8",
     )
     return config
@@ -644,7 +645,8 @@ def test_save_config_never_writes_the_apple_section(tmp_path):
     """El canonical de save_config no incluye ``[apple_photos]`` (§ 13)."""
     path = tmp_path / "config.toml"
     path.write_text(
-        'version = 1\n\n[library]\npath = "/fotos"\n'
+        'version = 3\n\n[[media_library]]\nname = "default"\n'
+        'path = "/fotos"\ntier = "fast"\n'
         "\n[apple_photos]\nenabled = true\n",
         encoding="utf-8",
     )

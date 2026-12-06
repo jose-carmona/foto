@@ -1,4 +1,11 @@
-"""Carga y escritura de configuración."""
+"""Carga y escritura de configuración (v3, ADR 0001).
+
+La declaración vigente es ``[[media_library]]`` en ``version = 3``. El lector
+convierte los formatos antiguos —``[library].path`` en v1 y
+``[[library.locations]]`` en v2— al leer, con un aviso único
+(``AppConfig.legacy_warning``) y el escritor reescribe el bloque de
+declaración al guardar, conservando el resto del fichero byte a byte.
+"""
 
 from __future__ import annotations
 
@@ -20,21 +27,27 @@ from pathlib import Path
 import platformdirs
 
 VERSION_KEY = "version"
-LIBRARY_SECTION = "library"
-LOCATIONS_KEY = "locations"
 METADATA_SECTION = "metadata"
 PATH_KEY = "path"
 NAME_KEY = "name"
 TIER_KEY = "tier"
-LATEST_CONFIG_VERSION = 2
+LATEST_CONFIG_VERSION = 3
 
-#: Nombre de la única ubicación que equivale a ``[library].path`` en v1
-#: (ADR 0010): la biblioteca preexistente es la principal.
+#: Sección vigente de la declaración de bibliotecas (ADR 0001, v3).
+MEDIA_LIBRARY_SECTION = "media_library"
+
+#: Sección y clave de los formatos antiguos (v1 y v2): solo los lee el
+#: conversor de la fase de lectura heredada; el escritor ya no los produce.
+LEGACY_LIBRARY_SECTION = "library"
+LEGACY_LOCATIONS_KEY = "locations"
+
+#: Nombre de la entrada que equivale a ``[library].path`` en v1 (formato
+#: antiguo): la biblioteca preexistente es la principal.
 DEFAULT_LOCATION_NAME = "default"
-#: Tier de compatibilidad de la ubicación ``default`` de una config v1: gana
-#: los desempates canónicos si luego se declara una ubicación ``archive``.
+#: Tier de compatibilidad de la entrada ``default`` de una config v1: gana
+#: los desempates canónicos si luego se declara una biblioteca ``archive``.
 DEFAULT_LOCATION_TIER = "fast"
-#: Únicos ``tier`` válidos en ``[[library.locations]]`` (ADR 0010).
+#: Únicos ``tier`` válidos en ``[[media_library]]`` (ADR 0010).
 LOCATION_TIERS = ("fast", "archive")
 
 GEOCODING_SECTION = "geocoding"
@@ -114,15 +127,20 @@ class Location:
 
 @dataclass(frozen=True)
 class AppConfig:
-    """Configuración global de la aplicación."""
+    """Configuración global de la aplicación (formato v3, ADR 0001).
+
+    ``legacy_warning`` lleva el texto del aviso único de formato antiguo
+    (v1/v2 convertido al leer): ``None`` si el fichero no declara biblioteca
+    o ya está en ``version = 3``. Cada binario lo muestra una vez.
+    """
 
     config_path: Path
-    library_path: Path | None = None
     metadata_path: Path | None = None
     version: int = 1
     geocoding: GeocodingSettings = field(default_factory=GeocodingSettings)
     apple_photos: ApplePhotosSettings = field(default_factory=ApplePhotosSettings)
     locations: tuple[Location, ...] = ()
+    legacy_warning: str | None = None
 
 
 class ConfigError(Exception):
@@ -156,7 +174,8 @@ def _expand_path(value: str, base_dir: Path) -> Path:
 
 
 # Política de versión: un fichero sin ``version`` se trata como v1; v2
-# introduce ``[[library.locations]]`` (ADR 0010).
+# introdujo ``[[library.locations]]`` (formato antiguo) y v3 introduce
+# ``[[media_library]]`` (ADR 0001).
 def _validate_version(data: dict[str, object]) -> int:
     """Valida ``version`` y devuelve la versión como entero."""
     if VERSION_KEY not in data:
@@ -177,26 +196,93 @@ def _validate_version(data: dict[str, object]) -> int:
     return version
 
 
-def _validate_library_section(
-    data: dict[str, object], base_dir: Path, version: int
-) -> tuple[Path | None, tuple[Location, ...]]:
-    """Valida ``[library]`` según la versión y devuelve (path, ubicaciones).
+def _validate_media_library_entries(
+    raw_entries: object, base_dir: Path
+) -> tuple[Location, ...]:
+    """Valida las entradas ``[[media_library]]`` y devuelve las ubicaciones.
 
-    - v1: ``[library].path`` es una única ubicación ``default`` (se resuelve
-      en el llamador); ``[[library.locations]]`` es error con mensaje que
-      sugiere subir la versión.
-    - v2: la única sintaxis de ubicaciones es ``[[library.locations]]``
-      (nombres no vacíos y únicos, ``tier`` fast/archive, rutas expandidas
-      únicas); ``[library].path`` suelto es error, con o sin lista.
+    Un único validador para el formato vigente (v3) y para la conversión de
+    la lista antigua de v2: ``name`` de texto no vacío y único, ``path`` de
+    texto no vacío y sin esquema ``://``, expandida y absoluta y única entre
+    entradas, y ``tier`` en fast/archive.
     """
-    if LIBRARY_SECTION not in data:
-        return None, ()
+    if raw_entries is None:
+        return ()
+    if not isinstance(raw_entries, list) or not all(
+        isinstance(entry, dict) for entry in raw_entries
+    ):
+        raise ConfigError(
+            f"'[[{MEDIA_LIBRARY_SECTION}]]' debe ser un array de tablas TOML"
+        )
 
-    section = data[LIBRARY_SECTION]
+    locations: list[Location] = []
+    seen_names: set[str] = set()
+    seen_paths: set[Path] = set()
+    for index, entry in enumerate(raw_entries, start=1):
+        name = entry.get(NAME_KEY)
+        if not isinstance(name, str) or not name.strip():
+            raise ConfigError(
+                f"La biblioteca {index} de '[[{MEDIA_LIBRARY_SECTION}]]' "
+                f"debe tener un '{NAME_KEY}' de texto no vacío"
+            )
+        path_value = entry.get(PATH_KEY)
+        if not isinstance(path_value, str) or not path_value.strip():
+            raise ConfigError(
+                f"La biblioteca '{name}' debe tener un '{PATH_KEY}' de texto no vacío"
+            )
+        if "://" in path_value:
+            raise ConfigError(
+                f"La biblioteca '{name}' usa una ruta con esquema "
+                f"('{path_value}'): los volúmenes remotos no están soportados "
+                "todavía; declara una ruta local"
+            )
+        tier = entry.get(TIER_KEY)
+        if not isinstance(tier, str) or tier not in LOCATION_TIERS:
+            raise ConfigError(
+                f"La biblioteca '{name}' debe tener un '{TIER_KEY}' de texto: "
+                f"{' o '.join(LOCATION_TIERS)}"
+            )
+        if name in seen_names:
+            raise ConfigError(
+                f"El nombre de biblioteca '{name}' está duplicado en "
+                f"'[[{MEDIA_LIBRARY_SECTION}]]'"
+            )
+        path = _expand_path(path_value, base_dir)
+        if path in seen_paths:
+            raise ConfigError(
+                f"La biblioteca '{name}' comparte ruta expandida con otra "
+                f"({path}): las rutas deben ser únicas"
+            )
+        seen_names.add(name)
+        seen_paths.add(path)
+        locations.append(Location(name=name, path=path, tier=tier))
+
+    return tuple(locations)
+
+
+def _convert_legacy_library_section(
+    data: dict[str, object], base_dir: Path, version: int
+) -> tuple[Location, ...]:
+    """Convierte la declaración antigua (v1/v2) a entradas ``[[media_library]]``.
+
+    Formatos heredados (solo lectura, ADR 0001):
+
+    - v1: ``[library].path`` equivale a una única entrada ``default`` (fast);
+      la lista antigua es error con mensaje que sugiere subir la versión.
+    - v2: la única sintaxis es ``[[library.locations]]`` (una entrada por
+      elemento, conservando ``name``/``path``/``tier``); ``[library].path``
+      suelto es error, con o sin lista.
+    """
+    section = data.get(LEGACY_LIBRARY_SECTION)
+    if section is None:
+        return ()
+
     if not isinstance(section, dict):
-        raise ConfigError(f"La sección '[{LIBRARY_SECTION}]' debe ser una tabla TOML")
+        raise ConfigError(
+            f"La sección '[{LEGACY_LIBRARY_SECTION}]' debe ser una tabla TOML"
+        )
 
-    raw_locations = section.get(LOCATIONS_KEY)
+    raw_locations = section.get(LEGACY_LOCATIONS_KEY)
     has_path = PATH_KEY in section
 
     if version < 2:
@@ -206,77 +292,83 @@ def _validate_library_section(
                 f"'{VERSION_KEY} = 2': sube la versión del fichero de configuración"
             )
         if not has_path:
-            return None, ()
+            return ()
         path_value = section[PATH_KEY]
         if not isinstance(path_value, str):
-            raise ConfigError(f"El campo '[{LIBRARY_SECTION}].{PATH_KEY}' debe ser texto")
-        return _expand_path(path_value, base_dir), ()
+            raise ConfigError(
+                f"El campo '[{LEGACY_LIBRARY_SECTION}].{PATH_KEY}' debe ser texto"
+            )
+        return (
+            Location(
+                name=DEFAULT_LOCATION_NAME,
+                path=_expand_path(path_value, base_dir),
+                tier=DEFAULT_LOCATION_TIER,
+            ),
+        )
 
-    # version >= 2: la única sintaxis de ubicaciones es la lista.
+    # version = 2: la única sintaxis de ubicaciones es la lista antigua.
     if raw_locations is None:
         if has_path:
             raise ConfigError(
                 f"En '{VERSION_KEY} = 2' la única sintaxis de ubicaciones es "
-                f"'[[{LIBRARY_SECTION}.{LOCATIONS_KEY}]]': '[{LIBRARY_SECTION}]."
-                f"{PATH_KEY}' suelto no es válido"
+                f"'[[{LEGACY_LIBRARY_SECTION}.{LEGACY_LOCATIONS_KEY}]]': "
+                f"'[{LEGACY_LIBRARY_SECTION}].{PATH_KEY}' suelto no es válido"
             )
-        return None, ()
+        return ()
     if not isinstance(raw_locations, list) or not all(
         isinstance(entry, dict) for entry in raw_locations
     ):
         raise ConfigError(
-            f"'[[{LIBRARY_SECTION}.{LOCATIONS_KEY}]]' debe ser un array de tablas TOML"
+            f"'[[{LEGACY_LIBRARY_SECTION}.{LEGACY_LOCATIONS_KEY}]]' debe ser "
+            "un array de tablas TOML"
         )
     if has_path:
         raise ConfigError(
-            f"'[{LIBRARY_SECTION}].{PATH_KEY}' no puede convivir con "
-            f"'[[{LIBRARY_SECTION}.{LOCATIONS_KEY}]]' (ambigüedad prohibida): "
-            "en version = 2 declara las ubicaciones solo en la lista"
+            f"'[{LEGACY_LIBRARY_SECTION}].{PATH_KEY}' no puede convivir con "
+            f"'[[{LEGACY_LIBRARY_SECTION}.{LEGACY_LOCATIONS_KEY}]]' "
+            "(ambigüedad prohibida): en version = 2 declara las ubicaciones "
+            "solo en la lista"
         )
 
-    locations: list[Location] = []
-    seen_names: set[str] = set()
-    seen_paths: set[Path] = set()
-    for index, entry in enumerate(raw_locations, start=1):
-        name = entry.get(NAME_KEY)
-        if not isinstance(name, str) or not name.strip():
-            raise ConfigError(
-                f"La ubicación {index} de '[[{LIBRARY_SECTION}.{LOCATIONS_KEY}]]' "
-                f"debe tener un '{NAME_KEY}' de texto no vacío"
-            )
-        path_value = entry.get(PATH_KEY)
-        if not isinstance(path_value, str) or not path_value.strip():
-            raise ConfigError(
-                f"La ubicación '{name}' debe tener un '{PATH_KEY}' de texto no vacío"
-            )
-        if "://" in path_value:
-            raise ConfigError(
-                f"La ubicación '{name}' usa una ruta con esquema "
-                f"('{path_value}'): los volúmenes remotos no están soportados "
-                "todavía; declara una ruta local"
-            )
-        tier = entry.get(TIER_KEY)
-        if not isinstance(tier, str) or tier not in LOCATION_TIERS:
-            raise ConfigError(
-                f"La ubicación '{name}' debe tener un '{TIER_KEY}' de texto: "
-                f"{' o '.join(LOCATION_TIERS)}"
-            )
-        if name in seen_names:
-            raise ConfigError(
-                f"El nombre de ubicación '{name}' está duplicado en "
-                f"'[[{LIBRARY_SECTION}.{LOCATIONS_KEY}]]'"
-            )
-        path = _expand_path(path_value, base_dir)
-        if path in seen_paths:
-            raise ConfigError(
-                f"La ubicación '{name}' comparte ruta expandida con otra "
-                f"({path}): las rutas deben ser únicas"
-            )
-        seen_names.add(name)
-        seen_paths.add(path)
-        locations.append(Location(name=name, path=path, tier=tier))
+    return _validate_media_library_entries(raw_locations, base_dir)
 
-    return None, tuple(locations)
+
+def _validate_declaration(
+    data: dict[str, object], base_dir: Path, version: int
+) -> tuple[tuple[Location, ...], str | None]:
+    """Valida la declaración según la versión y devuelve (entradas, aviso).
+
+    - v3: ``[[media_library]]``; la sintaxis antigua en un fichero v3 es
+      error (la ambigüedad está prohibida).
+    - v1/v2: convierte el formato antiguo al leer (ADR 0001); el aviso único
+      se rellena solo si el fichero declara biblioteca.
+    """
+    if version >= 3:
+        if LEGACY_LIBRARY_SECTION in data:
+            raise ConfigError(
+                "La sintaxis antigua '[library]' / '[[library.locations]]' no "
+                f"es válida en un fichero '{VERSION_KEY} = 3': declara las "
+                f"bibliotecas en '[[{MEDIA_LIBRARY_SECTION}]]'"
+            )
+        return _validate_media_library_entries(
+            data.get(MEDIA_LIBRARY_SECTION), base_dir
+        ), None
+
+    if MEDIA_LIBRARY_SECTION in data:
+        raise ConfigError(
+            f"'[[{MEDIA_LIBRARY_SECTION}]]' solo es válida en "
+            f"'{VERSION_KEY} = 3': sube la versión del fichero de configuración"
+        )
+    locations = _convert_legacy_library_section(data, base_dir, version)
+    if not locations:
+        return (), None
+    warning = (
+        f"La configuración usa el formato antiguo ({VERSION_KEY} = {version}). "
+        "Se ha leído y se reescribirá a "
+        f"'{VERSION_KEY} = 3' ('[[{MEDIA_LIBRARY_SECTION}]]') en el próximo "
+        "guardado."
+    )
+    return locations, warning
 
 
 def _validate_metadata_section(data: dict[str, object], base_dir: Path) -> Path | None:
@@ -284,7 +376,7 @@ def _validate_metadata_section(data: dict[str, object], base_dir: Path) -> Path 
 
     La sección es opt-in: si no existe, la metainformación se deriva de la
     biblioteca. ``path`` admite ``~`` y rutas relativas al directorio del
-    fichero de configuración, igual que ``[library].path``.
+    fichero de configuración, igual que ``[[media_library]].path``.
     """
     if METADATA_SECTION not in data:
         return None
@@ -376,37 +468,31 @@ def _validate_apple_photos_section(data: dict[str, object]) -> ApplePhotosSettin
 
 
 def load_config(config_path: Path | None = None) -> AppConfig:
-    """Carga la configuración global, validando esquema y versión."""
+    """Carga la configuración global, validando esquema y versión.
+
+    Lee ``[[media_library]]`` en ``version = 3`` y convierte los formatos
+    antiguos (v1 y v2, ADR 0001) al leer; el texto del aviso único llega en
+    ``AppConfig.legacy_warning``.
+    """
     resolved = resolve_config_path(config_path)
     if not resolved.exists():
-        return AppConfig(config_path=resolved, library_path=None, version=1)
+        return AppConfig(config_path=resolved, version=1)
 
     data = _read_toml_file(resolved)
     version = _validate_version(data)
-    library_path, locations = _validate_library_section(data, resolved.parent, version)
+    locations, legacy_warning = _validate_declaration(data, resolved.parent, version)
     metadata_path = _validate_metadata_section(data, resolved.parent)
     geocoding = _validate_geocoding_section(data)
     apple_photos = _validate_apple_photos_section(data)
 
-    # ADR 0010: en v1, ``[library].path`` equivale a una única ubicación
-    # ``default`` (fast): la biblioteca preexistente es la principal.
-    if version < 2 and library_path is not None and not locations:
-        locations = (
-            Location(
-                name=DEFAULT_LOCATION_NAME,
-                path=library_path,
-                tier=DEFAULT_LOCATION_TIER,
-            ),
-        )
-
     return AppConfig(
         config_path=resolved,
-        library_path=library_path,
         metadata_path=metadata_path,
         version=version,
         geocoding=geocoding,
         apple_photos=apple_photos,
         locations=locations,
+        legacy_warning=legacy_warning,
     )
 
 
@@ -449,132 +535,173 @@ def _escape_toml_string(value: str) -> str:
     return '"' + "".join(pieces) + '"'
 
 
-def _render_canonical(version: int, library_path: Path | None) -> str:
-    """Contenido completo para un fichero que aún no existe."""
-    lines = [f"{VERSION_KEY} = {version}", "", f"[{LIBRARY_SECTION}]"]
-    if library_path is not None:
-        lines.append(f"{PATH_KEY} = {_escape_toml_string(str(library_path))}")
-    else:
-        lines.append(f'# {PATH_KEY} = "/ruta/a/biblioteca"')
-    return "\n".join(lines) + "\n"
+def _render_canonical() -> str:
+    """Contenido completo para un fichero que aún no existe (v3, ADR 0001).
+
+    El bloque de declaración va entero comentado para que el lector lo
+    acepte como un fichero sin declaración.
+    """
+    return (
+        f"{VERSION_KEY} = {LATEST_CONFIG_VERSION}\n"
+        "\n"
+        f"# [[{MEDIA_LIBRARY_SECTION}]]\n"
+        f'# {NAME_KEY} = "principal"\n'
+        f'# {PATH_KEY} = "/ruta/a/biblioteca"\n'
+        f'# {TIER_KEY} = "fast"\n'
+    )
 
 
-def _table_name(line: str) -> str | None:
-    """Nombre de la tabla declarada en la línea, o ``None`` si no es cabecera.
+def _declaration_header(line: str) -> str | None:
+    """Clave del bloque de declaración en ``line``, o ``None``.
 
-    Las subtablas (``[library.x]``), los arrays de tablas y las cabeceras con
-    claves entre comillas devuelven cadena vacía: no son ``[library]``.
+    Devuelve ``'library'``, ``'library.locations'`` o ``'media_library'``
+    cuando la línea es la cabecera del bloque de declaración (v1, v2 o v3);
+    cadena vacía para cualquier otra cabecera de tabla y ``None`` para
+    líneas que no son cabeceras.
     """
     head = line.strip().partition("#")[0].strip()
     if not (head.startswith("[") and head.endswith("]")):
         return None
-    inner = head.lstrip("[").rstrip("]").strip()
-    if not inner or '"' in inner or "'" in inner or "." in inner:
+    if head.startswith("[[") and head.endswith("]]"):
+        inner = head[2:-2].strip()
+    else:
+        inner = head[1:-1].strip()
+    if not inner or '"' in inner or "'" in inner:
         return ""
-    return inner
+    known = (LEGACY_LIBRARY_SECTION, f"{LEGACY_LIBRARY_SECTION}.{LEGACY_LOCATIONS_KEY}", MEDIA_LIBRARY_SECTION)
+    if inner in known:
+        return inner
+    return ""
 
 
-def _path_line_details(line: str) -> tuple[str, str] | None:
-    """Fin de línea y comentario final de una línea ``path``, si es esa clave."""
-    stripped = line.strip()
-    if not re.match(r"^path\s*=", stripped):
-        return None
+def _declaration_block_v3(locations: tuple[Location, ...]) -> list[str]:
+    """Líneas del bloque ``[[media_library]]`` para las entradas dadas.
 
-    remainder = re.sub(r"^\s*path\s*=\s*", "", stripped, count=1)
-    if remainder.startswith('"'):
-        match = re.match(r'"(?:[^"\\]|\\.)*"', remainder)
-        end_of_value = match.end() if match else 0
-    elif remainder.startswith("'"):
-        end_of_value = remainder.find("'", 1) + 1
-    else:
-        end_of_value = 0
-
-    if end_of_value <= 0:
-        raise ConfigError(f"El campo '[{LIBRARY_SECTION}].{PATH_KEY}' debe ser texto")
-
-    tail = remainder[end_of_value:].strip()
-    if tail and not tail.startswith("#"):
-        raise ConfigError("No se pudo actualizar la configuración: la clave "
-                          f"'{PATH_KEY}' tiene un formato inesperado")
-
-    eol = ""
-    if line.endswith("\r\n"):
-        eol = "\r\n"
-    elif line.endswith("\n"):
-        eol = "\n"
-    return eol, (f"  {tail}" if tail else "")
-
-
-def _update_library_path(text: str, library_path: Path | None) -> str:
-    """Reescribe solo ``[library].path`` y conserva el resto del contenido.
-
-    Comentarios, claves desconocidas, secciones desconocidas y el formato del
-    resto del fichero no se tocan. Si la sección no existe, se añade al final;
-    si existe sin ``path``, la clave se inserta tras la cabecera.
+    Cada entrada va separada de la siguiente por una línea en blanco (la
+    última no lleva separador: el contexto decide lo que sigue).
     """
-    if library_path is not None:
-        active_value = _escape_toml_string(str(library_path))
-    else:
-        active_value = ""
+    block: list[str] = []
+    for position, location in enumerate(locations):
+        if position > 0:
+            block.append("\n")
+        block.extend(
+            (
+                f"[[{MEDIA_LIBRARY_SECTION}]]\n",
+                f"{NAME_KEY} = {_escape_toml_string(location.name)}\n",
+                f"{PATH_KEY} = {_escape_toml_string(str(location.path))}\n",
+                f"{TIER_KEY} = {_escape_toml_string(location.tier)}\n",
+            )
+        )
+    return block
 
-    def new_line(eol: str = "\n", trailing: str = "") -> str:
-        if library_path is not None:
-            return f"{PATH_KEY} = {active_value}{trailing}{eol}"
-        return f"# {PATH_KEY} = \"/ruta/a/biblioteca\"{eol}"
 
-    lines = text.splitlines(keepends=True)
-    if not lines:
-        return _render_canonical(1, library_path)
+def _update_version_line(lines: list[str]) -> list[str]:
+    """Actualiza la línea ``version`` del nivel raíz a ``version = 3``.
 
-    result: list[str] = []
-    section_found = False
-    in_library = False
-    replaced = False
-    insert_at: int | None = None
-    header_ends_open = False
+    Solo se toca la clave ``version`` del nivel raíz (antes de la primera
+    cabecera de tabla). Si no existe, se inserta: antes de la primera
+    cabecera si la hay, o al final del fichero si no. Un valor no entero
+    (que la validación previa ya habría rechazado) produce ``ConfigError``.
+    """
+    for index, line in enumerate(lines):
+        core = line
+        eol = ""
+        if line.endswith("\r\n"):
+            eol = "\r\n"
+            core = line[:-2]
+        elif line.endswith("\n"):
+            eol = "\n"
+            core = line[:-1]
 
-    for line in lines:
-        name = _table_name(line)
-        if name is not None:
-            in_library = name == LIBRARY_SECTION
-            if in_library:
-                if section_found:
-                    raise ConfigError(
-                        "No se pudo actualizar la configuración: la sección "
-                        f"'[{LIBRARY_SECTION}]' está duplicada"
-                    )
-                section_found = True
-                insert_at = len(result) + 1
-                header_ends_open = not line.endswith("\n")
-            result.append(line)
+        head = core.strip().partition("#")[0].strip()
+        if head.startswith("["):
+            # Primera cabecera de tabla: el nivel raíz se acaba aquí.
+            return (
+                lines[:index]
+                + [f"{VERSION_KEY} = {LATEST_CONFIG_VERSION}{eol}"]
+                + lines[index:]
+            )
+        if not head:
             continue
 
-        if in_library and not replaced:
-            details = _path_line_details(line)
-            if details is not None:
-                line_eol, trailing = details
-                if library_path is not None:
-                    result.append(f"{PATH_KEY} = {active_value}{trailing}{line_eol}")
-                else:
-                    result.append(f"# {PATH_KEY} = \"/ruta/a/biblioteca\"{line_eol}")
-                replaced = True
-                continue
+        key_match = re.match(r"^(\s*version\s*=\s*)(.*)$", core)
+        if key_match is None:
+            continue
+        value_match = re.match(r"^(\d+)(.*)$", key_match.group(2))
+        if value_match is None:
+            raise ConfigError(
+                "No se pudo actualizar la configuración: la línea "
+                f"'{VERSION_KEY}' tiene un formato inesperado"
+            )
+        return (
+            lines[:index]
+            + [
+                (
+                    f"{key_match.group(1)}{LATEST_CONFIG_VERSION}"
+                    f"{value_match.group(2)}{eol}"
+                )
+            ]
+            + lines[index + 1 :]
+        )
 
-        result.append(line)
+    if lines and not lines[-1].endswith("\n"):
+        lines = lines[:-1] + [lines[-1] + "\n"]
+    return lines + [f"{VERSION_KEY} = {LATEST_CONFIG_VERSION}\n"]
 
-    if section_found and not replaced:
-        if insert_at is None:  # pragma: no cover - invariante de estructura
-            raise ConfigError("No se pudo actualizar la configuración")
-        body = new_line()
-        if header_ends_open:
-            body = "\n" + body
-        result.insert(insert_at, body)
-    elif not section_found:
-        if not result[-1].endswith("\n"):
+
+def _rewrite_declaration_v3(text: str, config: AppConfig) -> str:
+    """Reescribe el bloque de declaración a ``[[media_library]]`` (v3).
+
+    Sustituye el bloque de declaración —``[library]`` / ``[[library.locations]]``
+    en los formatos antiguos o ``[[media_library]]`` en v3— por las entradas
+    de ``config.locations`` y actualiza la línea ``version`` a 3. El resto
+    del fichero se conserva byte a byte: comentarios, claves y secciones
+    fuera del bloque no se tocan (C01). Si no hay bloque de declaración, se
+    añade al final. Idempotente: dos aplicaciones seguidas dan el mismo
+    resultado.
+    """
+    lines = _update_version_line(text.splitlines(keepends=True))
+    if not lines:
+        return _render_canonical()
+
+    result: list[str] = []
+    index = 0
+    replaced = False
+    while index < len(lines):
+        header = _declaration_header(lines[index])
+        if header is None or header == "":
+            result.append(lines[index])
+            index += 1
+            continue
+
+        # Bloque de declaración: cabecera y líneas propias hasta la siguiente
+        # cabecera de tabla (de cualquier tipo). Los comentarios y claves del
+        # bloque sustituido no se conservan; las líneas en blanco y los
+        # comentarios posteriores a la última clave del bloque sí (separan
+        # las secciones y documentan el resto del fichero).
+        chunk = [lines[index]]
+        index += 1
+        while index < len(lines) and _declaration_header(lines[index]) is None:
+            chunk.append(lines[index])
+            index += 1
+        trailing: list[str] = []
+        while chunk:
+            stripped = chunk[-1].strip()
+            if stripped and not stripped.startswith("#"):
+                break
+            trailing.insert(0, chunk.pop())
+        if not replaced:
+            result.extend(_declaration_block_v3(config.locations))
+            replaced = True
+        result.extend(trailing)
+
+    if not replaced:
+        # Sin bloque de declaración: se añade al final, como hacía el
+        # escritor v1 con la sección.
+        if result and not result[-1].endswith("\n"):
             result.append("\n")
         result.append("\n")
-        result.append(f"[{LIBRARY_SECTION}]\n")
-        result.append(new_line())
+        result.extend(_declaration_block_v3(config.locations))
 
     return "".join(result)
 
@@ -599,30 +726,20 @@ def _write_text_atomic(path: Path, content: str) -> None:
 
 
 def save_config(config: AppConfig) -> None:
-    """Guarda la configuración global de forma atómica y conservadora.
+    """Guarda la configuración global de forma atómica y conservadora (v3).
 
-    Si el fichero ya existe, solo se actualiza ``[library].path``: comentarios,
-    claves y secciones desconocidas se conservan tal cual (C01). ``[metadata]``
-    (ADR 0008) nunca se escribe ni reordena: es opt-in y se edita a mano. Un
-    fichero existente inválido o con versión incompatible produce ``ConfigError``
-    en lugar de sobrescribirse silenciosamente (C02). Acepta ``version = 2``
-    (ADR 0010): rehúsa escribir ``[library].path`` en cualquier fichero v2
-    (con o sin ``[[library.locations]]``) y, sin nada que escribir, deja el
-    fichero v2 intacto: en v2 las ubicaciones se editan a mano y el diálogo
-    de primera ejecución persiste solo en ficheros v1.
+    Escribe siempre ``version = 3`` con la declaración en ``[[media_library]]``
+    (ADR 0001). Fichero nuevo o vacío: plantilla canónica comentada. Fichero
+    existente: se reescribe solo el bloque de declaración —los formatos
+    antiguos v1/v2 se convierten en el mismo guardado— y la línea ``version``;
+    comentarios, claves desconocidas, secciones desconocidas, ``[metadata]``,
+    ``[geocoding]`` y ``[apple_photos]`` se conservan byte a byte (C01). Con
+    ``config.locations`` vacía y fichero existente, no se toca nada: queda
+    intacto, versión incluida. El contenido existente se valida antes de
+    tocarlo (C02), el resultado se re-parsea (C06) y la escritura es atómica.
     """
     path = config.config_path
     path.parent.mkdir(parents=True, exist_ok=True)
-
-    if config.version >= 2 and config.library_path is not None:
-        raise ConfigError(
-            "No se puede escribir '[library].path' en un fichero "
-            f"'{VERSION_KEY} = 2': las ubicaciones se declaran solo en "
-            "'[[library.locations]]', editadas a mano"
-        )
-
-    canonical = _render_canonical(config.version, config.library_path)
-    content = canonical
 
     try:
         text = path.read_text(encoding="utf-8") if path.exists() else None
@@ -630,35 +747,42 @@ def save_config(config: AppConfig) -> None:
         reason = exc.strerror or type(exc).__name__
         raise ConfigError(f"No se pudo leer la configuración: {reason}") from exc
 
-    if text is not None and text.strip():
-        # Validar el contenido existente antes de tocarlo.
-        data = _read_toml_file(path)
-        file_version = _validate_version(data)
-        _validate_library_section(data, path.parent, file_version)
-        _validate_metadata_section(data, path.parent)
-        if file_version >= 2:
-            if config.library_path is not None:
-                raise ConfigError(
-                    "No se puede escribir '[library].path' en un fichero "
-                    f"'{VERSION_KEY} = 2': las ubicaciones se declaran solo en "
-                    "'[[library.locations]]', editadas a mano"
-                )
-            # Un fichero v2 es de edición manual: sin [library].path que
-            # escribir, se deja intacto (conservador, ADR 0010).
-            return
+    if text is None or not text.strip():
+        # Fichero nuevo: con entradas que escribir, el bloque real; sin
+        # ellas, la plantilla canónica entera comentada.
+        if config.locations:
+            content = (
+                f"{VERSION_KEY} = {LATEST_CONFIG_VERSION}\n"
+                "\n"
+                + "".join(_declaration_block_v3(config.locations))
+            )
+        else:
+            content = _render_canonical()
+        _write_text_atomic(path, content)
+        return
 
-        content = _update_library_path(text, config.library_path)
+    # Validar el contenido existente antes de tocarlo (C02).
+    data = _read_toml_file(path)
+    file_version = _validate_version(data)
+    _validate_declaration(data, path.parent, file_version)
+    _validate_metadata_section(data, path.parent)
 
-        # Defensa adicional (C06): el resultado debe seguir siendo TOML válido.
-        try:
-            if tomllib is None:
-                raise ConfigError("No hay soporte para escribir TOML")
-            tomllib.loads(content)
-        except ConfigError:
-            raise
-        except Exception as exc:
-            raise ConfigError(
-                f"No se pudo actualizar la configuración: {exc}"
-            ) from exc
+    if not config.locations:
+        # Sin nada que escribir: intacto, versión incluida (conservador).
+        return
+
+    content = _rewrite_declaration_v3(text, config)
+
+    # Defensa adicional (C06): el resultado debe seguir siendo TOML válido.
+    try:
+        if tomllib is None:
+            raise ConfigError("No hay soporte para escribir TOML")
+        tomllib.loads(content)
+    except ConfigError:
+        raise
+    except Exception as exc:
+        raise ConfigError(
+            f"No se pudo actualizar la configuración: {exc}"
+        ) from exc
 
     _write_text_atomic(path, content)

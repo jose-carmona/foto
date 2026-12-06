@@ -21,7 +21,7 @@ from foto.core.errors import (
     TransferError,
 )
 from foto.storage.catalog import CATALOG_FILE_NAME, Catalog
-from foto.storage.config import ConfigError
+from foto.storage.config import ConfigError, load_config
 from foto.storage.resolver import resolve_locations, resolve_metadata_dir
 from foto.transfer import exporter
 from foto.transfer.exporter import export_library
@@ -30,7 +30,8 @@ logger = logging.getLogger("foto.transfer")
 
 EPILOG = """\
 ubicaciones de la biblioteca (ADR 0010): se declaran solo en config.toml
-  [[library.locations]] (version = 2) o [library].path (version = 1).
+  [[media_library]] en version = 3 (los formatos antiguos [library].path,
+  version = 1, y [[library.locations]], version = 2, se convierten al leer).
   No existe --library: si FOTO_LIBRARY está definida, error explícito.
 precedencia de la metainformación (.foto, ADR 0008):
   1. --metadata PATH
@@ -143,16 +144,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     _configure_logging(args)
 
     try:
+        config = load_config(args.config)
         locations = resolve_locations(config_path=args.config)
     except ConfigError as exc:
         logger.error("Configuración inválida: %s", exc)
         return 2
 
+    # Aviso único de formato antiguo (ADR 0001): stderr, sin cambiar el
+    # código de salida.
+    if config.legacy_warning is not None:
+        print(config.legacy_warning, file=sys.stderr)
+
     if not locations:
         logger.error(
-            "No hay ubicaciones declaradas: decláralas en "
-            "'[[library.locations]]' de config.toml ('[library].path' en un "
-            "fichero 'version = 1')"
+            "No hay bibliotecas declaradas: decláralas en "
+            "'[[media_library]]' de config.toml (los formatos antiguos "
+            "'[library].path' y '[[library.locations]]' se convierten al leer)"
         )
         return 2
 

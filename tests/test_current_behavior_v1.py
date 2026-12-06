@@ -50,6 +50,16 @@ def test_v1_config_declares_the_default_location(tmp_path, monkeypatch):
             tier=DEFAULT_LOCATION_TIER,
         ),
     )
+    # Aviso único de formato antiguo (ADR 0001): el lector lo rellena al
+    # convertir la declaración heredada.
+    from foto.storage.config import load_config
+
+    loaded = load_config(config)
+    assert loaded.legacy_warning == (
+        "La configuración usa el formato antiguo (version = 1). Se ha leído "
+        "y se reescribirá a 'version = 3' ('[[media_library]]') en el "
+        "próximo guardado."
+    )
 
 
 def test_resolution_without_declaration_returns_empty(tmp_path, monkeypatch):

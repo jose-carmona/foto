@@ -728,10 +728,14 @@ def main() -> None:
 
 
 def _config(raiz: Path):
-    """AppConfig mínima coherente con la biblioteca sintética."""
-    from foto.storage.config import AppConfig
+    """AppConfig mínima coherente con la biblioteca sintética (v3)."""
+    from foto.storage.config import AppConfig, Location
 
-    return AppConfig(config_path=raiz / "config.toml", library_path=raiz, version=2)
+    return AppConfig(
+        config_path=raiz / "config.toml",
+        locations=(Location("default", raiz, "fast"),),
+        version=3,
+    )
 
 
 def _reportar(tiempos: list[float]) -> None:

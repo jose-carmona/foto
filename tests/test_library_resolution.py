@@ -18,6 +18,7 @@ from foto.storage.resolver import (
     DEFAULT_LOCATION_TIER,
     resolve_locations,
 )
+from tests.conftest import write_v3_config
 
 
 def _single(name: str, path: Path, tier: str = "fast") -> tuple[Location, ...]:
@@ -41,6 +42,7 @@ def test_v1_config_declares_a_single_default_location(tmp_path, monkeypatch):
 
 
 def test_v2_config_declares_the_list_in_order(tmp_path, monkeypatch):
+    """Formato antiguo (v2): la lista se convierte al leer (ADR 0001)."""
     monkeypatch.delenv("FOTO_LIBRARY", raising=False)
     ssd = tmp_path / "ssd"
     usb = tmp_path / "usb"
@@ -74,6 +76,26 @@ def test_missing_config_declares_nothing(tmp_path, monkeypatch):
     locations = resolve_locations(config_path=tmp_path / "ausente.toml")
 
     assert locations == ()
+
+
+def test_v3_config_declares_the_entries_in_order(tmp_path, monkeypatch):
+    monkeypatch.delenv("FOTO_LIBRARY", raising=False)
+    ssd = tmp_path / "ssd"
+    usb = tmp_path / "usb"
+    config = write_v3_config(
+        tmp_path / "config.toml",
+        [
+            ("ssd", ssd, "fast"),
+            ("usb", usb, "archive"),
+        ],
+    )
+
+    locations = resolve_locations(config_path=config)
+
+    assert locations == (
+        Location(name="ssd", path=ssd.resolve(), tier="fast"),
+        Location(name="usb", path=usb.resolve(), tier="archive"),
+    )
 
 
 def test_v2_without_locations_or_path_is_valid_and_empty(tmp_path, monkeypatch):

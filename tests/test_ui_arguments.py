@@ -18,11 +18,141 @@ from foto.ui.app import (
     _resolve_metadata_dir,
     load_photos,
 )
-from tests.conftest import write_image
+from tests.conftest import write_image, write_v3_config
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    yield app
 
 
 def _parse(*argv: str):
     return _build_ui_parser().parse_args(list(argv))
+
+
+class _DummyWindow:
+    """Sustituto de ``MainWindow`` para el test del diálogo."""
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: None
+
+
+class _FakeQApplication:
+    """Sustituto de ``QApplication``: sin bucle de eventos real."""
+
+    def __init__(self, argv):
+        pass
+
+    def setApplicationName(self, name):
+        pass
+
+    def setWindowIcon(self, icon):
+        pass
+
+    def exec(self):
+        return 0
+
+    @staticmethod
+    def processEvents():
+        pass
+
+
+class _FakeDialogs:
+    """Sustituto de ``QMessageBox``: registra los diálogos modales."""
+
+    def __init__(self):
+        self.calls: list[tuple] = []
+
+    def critical(self, parent, title, text):
+        self.calls.append((title, text))
+
+
+def test_first_run_dialogue_persists_the_default_entry_in_v3(
+    tmp_path, monkeypatch, qapp
+):
+    """Sin declaración, el diálogo persiste una única entrada default (v3)."""
+    import sys
+
+    from foto.ui import app as app_module
+
+    config_path = tmp_path / "config.toml"
+    biblioteca = tmp_path / "biblioteca"
+    biblioteca.mkdir()
+
+    dialogs = _FakeDialogs()
+    monkeypatch.setattr(sys, "argv", ["foto", "--config", str(config_path)])
+    monkeypatch.setattr(app_module, "QApplication", _FakeQApplication)
+    monkeypatch.setattr(app_module, "apply_theme", lambda app: None)
+    monkeypatch.setattr(
+        app_module, "QFileDialog", type(
+            "_FD", (), {
+                "getExistingDirectory": staticmethod(
+                    lambda *a, **k: str(biblioteca)
+                )
+            },
+        )
+    )
+    monkeypatch.setattr(app_module, "QMessageBox", dialogs)
+    monkeypatch.setattr(app_module, "MainWindow", _DummyWindow)
+    monkeypatch.setattr(app_module, "_activate_window", lambda *a, **k: None)
+
+    with pytest.raises(SystemExit) as raised:
+        app_module.main()
+
+    assert raised.value.code == 0
+    assert dialogs.calls == []
+    assert config_path.read_text(encoding="utf-8") == (
+        "version = 3\n"
+        "\n"
+        "[[media_library]]\n"
+        'name = "default"\n'
+        f'path = "{biblioteca}"\n'
+        'tier = "fast"\n'
+    )
+    from foto.storage.config import load_config
+
+    loaded = load_config(config_path)
+    assert loaded.locations == (
+        Location(name="default", path=biblioteca.resolve(), tier="fast"),
+    )
+    assert loaded.version == 3
+    assert loaded.legacy_warning is None
+
+
+def test_first_run_dialogue_keeps_the_v2_guard(tmp_path, monkeypatch, qapp):
+    """Un fichero v2 sin declaración no se toca: guard explícito (ADR 0010)."""
+    import sys
+
+    from foto.ui import app as app_module
+
+    config_path = tmp_path / "config.toml"
+    config_path.write_text(
+        "version = 2\n\n[geocoding]\nlanguage = \"es\"\n", encoding="utf-8"
+    )
+    before = config_path.read_text(encoding="utf-8")
+
+    dialogs = _FakeDialogs()
+    monkeypatch.setattr(sys, "argv", ["foto", "--config", str(config_path)])
+    monkeypatch.setattr(app_module, "QApplication", _FakeQApplication)
+    monkeypatch.setattr(app_module, "apply_theme", lambda app: None)
+    monkeypatch.setattr(app_module, "QMessageBox", dialogs)
+
+    with pytest.raises(SystemExit) as raised:
+        app_module.main()
+
+    assert raised.value.code == 1
+    assert len(dialogs.calls) == 1
+    assert "[[media_library]]" in dialogs.calls[0][1]
+    assert config_path.read_text(encoding="utf-8") == before
 
 
 def test_ui_parser_accepts_the_two_flags(tmp_path):
@@ -56,9 +186,8 @@ def test_ui_help_documents_the_declaration_and_chains(capsys):
 
     assert raised.value.code == 0
     output = capsys.readouterr().out
-    assert "[[library.locations]]" in output
+    assert "[[media_library]]" in output
     assert "FOTO_LIBRARY" in output
-    assert "[library].path" in output
     assert "--metadata" in output
     assert "FOTO_METADATA" in output
     assert "[metadata].path" in output
@@ -83,14 +212,11 @@ def test_ui_resolves_the_locations_like_the_clis(tmp_path, monkeypatch):
     assert config_loaded.config_path == config.resolve()
 
 
-def test_ui_resolves_a_v2_list(tmp_path, monkeypatch):
+def test_ui_resolves_a_v3_declaration(tmp_path, monkeypatch):
     monkeypatch.delenv("FOTO_LIBRARY", raising=False)
     usb = tmp_path / "usb"
-    config = tmp_path / "config.toml"
-    config.write_text(
-        "version = 2\n\n[[library.locations]]\nname = \"usb\"\n"
-        f"path = \"{usb.as_posix()}\"\ntier = \"archive\"\n",
-        encoding="utf-8",
+    config = write_v3_config(
+        tmp_path / "config.toml", [("usb", usb, "archive")]
     )
     args = _parse("--config", str(config))
 

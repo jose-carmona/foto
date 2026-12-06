@@ -1,9 +1,10 @@
 """Sincronización config ↔ catálogo al arrancar ``foto-index`` (ADR 0010).
 
 ``foto-index`` es el único componente que lee la declaración de
-``[[library.locations]]`` para indexar; aquí compara esa declaración con la
-tabla ``locations`` del catálogo y aplica el diff. La identidad de una
-ubicación es su ``name`` (estable; ``path`` y ``tier`` pueden cambiar):
+``[[media_library]]`` (config v3, ADR 0001) para indexar; aquí compara esa
+declaración con la tabla ``locations`` del catálogo y aplica el diff. La
+identidad de una ubicación es su ``name`` (estable; ``path`` y ``tier``
+pueden cambiar):
 
 - **Alta** — nombre declarado que no está en el catálogo: se registra
   ``active`` y se escanea en esa misma ejecución (si está disponible).

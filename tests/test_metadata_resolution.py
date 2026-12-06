@@ -100,7 +100,7 @@ def test_default_with_several_locations_is_an_explicit_error(tmp_path):
 def test_default_without_locations_is_an_explicit_error(tmp_path):
     config = tmp_path / "config.toml"  # no existe
 
-    with pytest.raises(ConfigError, match="No hay ubicaciones declaradas"):
+    with pytest.raises(ConfigError, match="No hay bibliotecas declaradas"):
         resolve_metadata_dir((), config_path=config)
 
 

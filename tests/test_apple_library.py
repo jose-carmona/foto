@@ -207,8 +207,9 @@ def test_tcc_denial_reports_partial_run_without_marking_missing(
 def _cli_args(tmp_path: Path, *extra: str) -> list[str]:
     config = tmp_path / "config.toml"
     config.write_text(
-        "version = 1\n\n[library]\n"
-        f"path = \"{FIXTURE_PACKAGE.as_posix()}\"\n",
+        "version = 3\n\n[[media_library]]\n"
+        f'name = "default"\npath = "{FIXTURE_PACKAGE.as_posix()}"\n'
+        'tier = "fast"\n',
         encoding="utf-8",
     )
     return ["--config", str(config), *extra]
@@ -294,7 +295,8 @@ def test_cli_anomalous_apple_package_without_originals_fails(
     package.mkdir()
     config = tmp_path / "config.toml"
     config.write_text(
-        f'version = 1\n\n[library]\npath = "{package.as_posix()}"\n',
+        "version = 3\n\n[[media_library]]\n"
+        f'name = "default"\npath = "{package.as_posix()}"\ntier = "fast"\n',
         encoding="utf-8",
     )
 

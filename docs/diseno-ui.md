@@ -652,14 +652,16 @@ metainformación (ADR 0008): el catálogo es la fuente de verdad de ubicaciones,
 fotos, rutas y etiquetas (ADR 0010). Cuatro estados de arranque:
 
 - **Sin config:** diálogo de primera ejecución. Pide la carpeta de la
-  biblioteca y persiste `[library].path` en un fichero v1, como hoy. Nunca
-  escribe `[[library.locations]]` ni `[metadata].path`; con una config v2 el
-  diálogo no aparece.
-- **Config v1 sin `[library].path`:** el diálogo lo completa y persiste el
-  fichero v1.
+  biblioteca y persiste una única entrada `default` en `[[media_library]]`
+  con `version = 3` (ADR 0001). Nunca escribe `[metadata].path` ni entradas
+  adicionales; con una config v2 el diálogo no aparece.
+- **Config v1 o v3 sin declaración:** el diálogo lo completa y persiste la
+  entrada `default` en v3 (un fichero v1 se convierte en el mismo guardado,
+  con el aviso único de formato antiguo en la barra de estado).
 - **Config v2 sin `[[library.locations]]`:** error explícito que pide editar
-  la lista a mano en `config.toml`. Sin diálogo: la UI no puede persistir
-  ubicaciones en v2.
+  la declaración a mano en `config.toml` con la sintaxis vigente
+  (`[[media_library]]`). Sin diálogo: la UI no puede persistir ubicaciones
+  en v2.
 - **Sin catálogo:** guard «No hay catálogo. Ejecuta foto-index», que apoya en
   la existencia del catálogo y su esquema; sustituye al guard del descriptor
   `library.toml`, que desapareció (ADR 0010). Sin catálogo no hay sesión.

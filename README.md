@@ -263,9 +263,10 @@ La UI acepta `--config PATH` y `--metadata PATH` (mismas cadenas que los CLIs,
 sigue funcionando desde el Finder o el lanzador. La biblioteca se declara solo
 en `config.toml` ([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)):
 `--library` ya no existe. Los overrides de línea de comandos no se persisten:
-el diálogo de primera ejecución (sin config o con ficheros v1) sigue
-escribiendo solo `[library].path`; la UI nunca escribe `[metadata].path` ni
-`[[library.locations]]` (se editan a mano en `config.toml`).
+el diálogo de primera ejecución (sin config o con ficheros v1 y v3 sin
+declaración) persiste una única entrada `default` en v3; la UI nunca escribe
+`[metadata].path` ni entradas `[[media_library]]` adicionales (se editan a
+mano en `config.toml`).
 
 `PYTHONPATH=src .venv/bin/python -m foto.ui.prototype` abre la demo con fotos
 falsas para revisar la interfaz sin tocar discos.
@@ -273,9 +274,10 @@ falsas para revisar la interfaz sin tocar discos.
 ## Ubicaciones: configuración, biblioteca y metainformación
 
 La biblioteca se declara **solo en `config.toml`**
-([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)): `[[library.locations]]`
-en `version = 2`, o `[library].path` en `version = 1` (una única ubicación
-`default`); `--library` y `FOTO_LIBRARY` ya no existen (definir esta variable
+([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)): `[[media_library]]`
+en `version = 3` (los formatos antiguos `[library].path` en v1 y
+`[[library.locations]]` en v2 se convierten al leer, con un aviso único);
+`--library` y `FOTO_LIBRARY` ya no existen (definir esta variable
 es un error explícito). Para el resto de ubicaciones se mantiene el patrón:
 **override CLI → variable de entorno → `config.toml` → valor por defecto**
 ([ADR 0008](docs/adr/0008-resolucion-de-ubicaciones.md)). Los cuatro
@@ -285,7 +287,7 @@ mismos resolutores en `storage/resolver.py`.
 | Ubicación | Cadena | Valor por defecto |
 | --- | --- | --- |
 | Configuración | `--config` → `FOTO_CONFIG` | `platformdirs.user_config_dir("foto")/config.toml` |
-| Biblioteca | `[[library.locations]]` / `[library].path` de `config.toml` (única fuente, ADR 0010; sin CLI ni entorno) | diálogo de primera ejecución (solo UI, ficheros v1) |
+| Biblioteca | `[[media_library]]` de `config.toml` (única fuente, ADR 0010; sin CLI ni entorno) | diálogo de primera ejecución (solo UI) |
 | Metainformación | `--metadata` → `FOTO_METADATA` → `[metadata].path` | `<única ubicación declarada>/.foto`; con varias, obligatorio concretarla |
 
 - El override de metadatos redirige el **directorio completo**:
@@ -305,29 +307,32 @@ mismos resolutores en `storage/resolver.py`.
   incluye y `save_config` nunca la escribe ni la reordena. Se edita a mano:
 
   ```toml
-  version = 1
+  version = 3
 
-  [library]
+  [[media_library]]
+  name = "principal"
   path = "~/Pictures/Photos Library.photoslibrary"
 
   [metadata]
   # Solo hace falta si la metainformación no va dentro de la biblioteca.
-  # Admite "~" y rutas relativas al directorio de este fichero, como [library].
+  # Admite "~" y rutas relativas al directorio de este fichero, como
+  # [[media_library]].path.
   path = "~/Fotos/ApplePhotos.foto"
   ```
 
-- Con `version = 2`, las ubicaciones se declaran en la lista (editada a
-  mano; `save_config` acepta v2 pero rehúsa escribir `[library].path`):
+- Con `version = 3`, las bibliotecas se declaran una por entrada (editadas a
+  mano; `save_config` reescribe solo el bloque de declaración y conserva el
+  resto del fichero):
 
   ```toml
-  version = 2
+  version = 3
 
-  [[library.locations]]
+  [[media_library]]
   name = "ssd"                    # identificador estable, único
   path = "~/Fotos/Principal"      # "~" y rutas relativas al config
   tier = "fast"                   # fast | archive
 
-  [[library.locations]]
+  [[media_library]]
   name = "usb"
   path = "/Volumes/FotoVault"
   tier = "archive"
@@ -421,8 +426,8 @@ sin interferencias con Photos. El comportamiento está decidido en el
 Para usarla hoy:
 
 Con la biblioteca declarada en `config.toml`
-(`[library].path = "~/Pictures/Photos Library.photoslibrary"` o su
-`[[library.locations]]` equivalente) y la importación activada si se
+(`[[media_library]]` con
+`path = "~/Pictures/Photos Library.photoslibrary"`) y la importación activada si se
 quieren favoritos y caras:
 
 ```toml
@@ -453,8 +458,8 @@ metainformación. Identifica cada foto por el SHA-256 de sus bytes: dos copias
 idénticas son una foto con dos ubicaciones. No modifica, mueve ni borra
 originales; solo escribe en el directorio de metainformación.
 
-Con la biblioteca declarada en `config.toml` (`[library].path` o
-`[[library.locations]]`, [ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)):
+Con la biblioteca declarada en `config.toml` (`[[media_library]]`,
+[ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)):
 
 ```sh
 uv sync
@@ -512,8 +517,9 @@ sin marcar error en ninguna foto; la siguiente pasada continúa por las
 `language`, `user_agent`, `request_interval_seconds` y `timeout_seconds`.
 
 La biblioteca se declara solo en `config.toml`
-([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)): `[[library.locations]]`
-en `version = 2`, `[library].path` en `version = 1`. `--library` ya no existe
+([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)): `[[media_library]]`
+en `version = 3` (los formatos antiguos `[library].path` y
+`[[library.locations]]` se convierten al leer). `--library` ya no existe
 y `FOTO_LIBRARY` definida es un error explícito. El fichero de configuración,
 con `--config` → `FOTO_CONFIG` → `platformdirs`.
 

@@ -1,10 +1,11 @@
 """Resolución de ubicaciones y metainformación compartida por los binarios.
 
 Con el ADR 0010 la biblioteca se declara **solo en el fichero de
-configuración** — ``[[library.locations]]`` en v2; ``[library].path`` en v1
-equivale a una única ubicación ``default`` — y ``resolve_locations()`` es su
-única lectura. Desaparecen ``--library`` y ``FOTO_LIBRARY``: la presencia de
-esta variable es un error explícito, jamás se ignora en silencio.
+configuración** —``[[media_library]]`` en v3 (ADR 0001); los formatos
+antiguos ``[library].path`` (v1) y ``[[library.locations]]`` (v2) se
+convierten al leer— y ``resolve_locations()`` es su única lectura.
+Desaparecen ``--library`` y ``FOTO_LIBRARY``: la presencia de esta variable
+es un error explícito, jamás se ignora en silencio.
 
 La cadena de metainformación del ADR 0008 no cambia en niveles
 (``--metadata`` → ``FOTO_METADATA`` → ``[metadata].path``) y gana la regla
@@ -90,15 +91,16 @@ def resolve_locations(
     La configuración es la única fuente: no existe parámetro de biblioteca ni
     entorno inyectable de rutas. ``FOTO_LIBRARY`` definida es un error
     explícito que enseña la vía nueva (nunca se ignora en silencio). Sin
-    declaración devuelve una tupla vacía; una config v1 con ``[library].path``
-    equivale a una única ubicación ``default``.
+    declaración devuelve una tupla vacía; los formatos antiguos
+    (``[library].path`` en v1 y ``[[library.locations]]`` en v2) se convierten
+    al leer (ADR 0001).
     """
     sources = os.environ if environment is None else environment
     if sources.get(ENVIRONMENT_LIBRARY):
         raise ConfigError(
-            "FOTO_LIBRARY ya no declara la biblioteca: declara las ubicaciones "
-            "en '[[library.locations]]' de config.toml ('[library].path' en "
-            "un fichero 'version = 1')"
+            "FOTO_LIBRARY ya no declara la biblioteca: declárala en "
+            "'[[media_library]]' de config.toml (los formatos antiguos "
+            "'[library].path' y '[[library.locations]]' se convierten al leer)"
         )
     return load_config(config_path).locations
 
@@ -166,9 +168,9 @@ def _resolve_metadata_origin(
         )
     if not locations:
         raise ConfigError(
-            "No hay ubicaciones declaradas: decláralas en "
-            "'[[library.locations]]' de config.toml ('[library].path' en un "
-            "fichero 'version = 1')"
+            "No hay bibliotecas declaradas: decláralas en "
+            "'[[media_library]]' de config.toml (los formatos antiguos "
+            "'[library].path' y '[[library.locations]]' se convierten al leer)"
         )
     raise ConfigError(
         "Con varias ubicaciones declaradas la metainformación debe "

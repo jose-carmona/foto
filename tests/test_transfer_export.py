@@ -398,7 +398,7 @@ def _config_for(tmp_path: Path, root: Path) -> Path:
     return write_v1_config(tmp_path / "config.toml", root)
 
 
-def test_cli_exports_both_files(tmp_path):
+def test_cli_exports_both_files(tmp_path, capsys):
     root = tmp_path / "biblioteca"
     _seeded_library(root)
     out_dir = tmp_path / "salida"
@@ -406,7 +406,12 @@ def test_cli_exports_both_files(tmp_path):
 
     code = main(["--config", str(config), "--out", str(out_dir)])
 
+    captured = capsys.readouterr()
     assert code == 0
+    # Aviso único de formato antiguo (ADR 0001): una sola emisión en stderr,
+    # sin cambiar el código de salida.
+    assert captured.err.count("formato antiguo") == 1
+    assert "[[media_library]]" in captured.err
     tags_data = _read_json(out_dir / "tags.json")
     places_data = _read_json(out_dir / "places.json")
     assert tags_data["format"] == "foto/tags"

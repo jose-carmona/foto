@@ -14,6 +14,7 @@ la definición de done (S5 del prompt).
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -37,10 +38,24 @@ EXCLUDED_DIRECTORIES: tuple[str, ...] = (
 #: raíz del repo). Las fases siguientes retiran aquí sus exclusiones.
 EXCLUDED_FILES: tuple[str, ...] = ()
 
-#: Identificadores retirados que este test vigilará cuando cada fase del plan
-#: renombre los suyos (N3). Vacío en la fase ADR 0000: solo vigila el término
-#: prohibido y los nombres de fichero.
-RETIRED_IDENTIFIERS: tuple[str, ...] = ()
+#: Identificadores retirados que este test vigila (N3). En la fase ADR 0000
+#: estaba vacío (solo vigilaba el término prohibido y los nombres de
+#: fichero); cada fase del plan añade aquí los suyos.
+RETIRED_IDENTIFIERS: tuple[str, ...] = (
+    "LIBRARY_SECTION",
+    "LOCATIONS_KEY",
+    "_validate_library_section",
+    "_update_library_path",
+)
+
+#: Patrón regex adicional retirado: el atributo ``library_path`` de
+#: ``AppConfig`` (sustituido por el lector y el escritor de v3, ADR 0001).
+#: El lookbehind excluye el atributo ``self.library_path`` de la ventana de
+#: la UI, que no es el de la configuración: su renombrado llega con la fase
+#: ADR 0008 y aquí no se anticipa.
+RETIRED_PATTERNS: tuple[str, ...] = (
+    r"(?<!self)\.library_path",
+)
 
 #: Raíces del vigilado de contenido.
 _ROOT_FILES: tuple[str, ...] = (
@@ -96,6 +111,42 @@ def test_the_forbidden_term_is_absent_from_watched_files() -> None:
         for path in _watched_files()
         for finding in _lines_with_forbidden_terms(path)
     ]
+    assert findings == []
+
+
+def _watched_python_files() -> list[Path]:
+    """Ficheros Python vigilados por el retirado de identificadores."""
+    files: list[Path] = []
+    for pattern in ("src/foto/**/*.py", "tests/**/*.py"):
+        files.extend(
+            path
+            for path in REPO_ROOT.glob(pattern)
+            if path.is_file()
+            and "__pycache__" not in path.parts
+            and path != Path(__file__).resolve()
+        )
+    return files
+
+
+def test_retired_identifiers_are_absent_from_source_and_tests() -> None:
+    """Los identificadores retirados (N3) no reaparecen en src/ ni tests/.
+
+    Excepción documentada (ADR 0001): los literales TOML ``[library].path`` y
+    ``[[library.locations]]`` dentro de los mensajes del lector de formatos
+    antiguos (``storage/config.py`` y ``storage/resolver.py``) se permiten;
+    la vigilancia es por identificador, no por el literal.
+    """
+    findings: list[str] = []
+    for path in _watched_python_files():
+        relative = path.relative_to(REPO_ROOT).as_posix()
+        text = path.read_text(encoding="utf-8")
+        for number, line in enumerate(text.splitlines(), start=1):
+            for identifier in RETIRED_IDENTIFIERS:
+                if re.search(rf"\b{identifier}\b", line):
+                    findings.append(f"{relative}:{number}: {identifier}")
+            for pattern in RETIRED_PATTERNS:
+                if re.search(pattern, line):
+                    findings.append(f"{relative}:{number}: {pattern}")
     assert findings == []
 
 

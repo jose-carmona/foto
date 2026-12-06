@@ -15,7 +15,7 @@ import pytest
 from foto.indexer.cli import main
 from foto.storage.catalog import Catalog
 from foto.storage.lock import IndexerLock
-from tests.conftest import read_photos, write_image, write_v1_config
+from tests.conftest import read_photos, write_image, write_v1_config, write_v3_config
 
 
 def test_help_documents_the_declaration_and_exit_codes(capsys):
@@ -24,7 +24,7 @@ def test_help_documents_the_declaration_and_exit_codes(capsys):
 
     assert raised.value.code == 0
     output = capsys.readouterr().out
-    assert "[[library.locations]]" in output
+    assert "[[media_library]]" in output
     assert "FOTO_LIBRARY" in output
     assert "códigos de salida" in output
     assert "--prune-after" in output
@@ -61,21 +61,32 @@ def test_cli_indexes_and_emits_valid_json(tmp_path, capsys):
     assert next(iter(read_photos(root).values()))["metadata_status"] == "pending"
 
 
-def test_cli_indexes_a_v2_single_location(tmp_path, capsys):
-    """Una config v2 con una sola ubicación funciona como la v1."""
+def test_cli_indexes_a_v3_single_library(tmp_path, capsys):
+    """Una config v3 con una sola biblioteca funciona como la v1."""
     root = tmp_path / "biblioteca"
-    write_image(root / "foto.jpg", b"v2")
-    config = tmp_path / "config.toml"
-    config.write_text(
-        "version = 2\n\n[[library.locations]]\nname = \"ssd\"\n"
-        f"path = \"{root.as_posix()}\"\ntier = \"fast\"\n",
-        encoding="utf-8",
+    write_image(root / "foto.jpg", b"v3")
+    config = write_v3_config(
+        tmp_path / "config.toml", [("ssd", root, "fast")]
     )
 
     code = main(["--config", str(config), "--json"])
 
     assert code == 0
     assert (root / ".foto" / "catalog.sqlite").is_file()
+
+
+def test_cli_emits_the_legacy_warning_once(tmp_path, capsys):
+    """Una config v1 declara la biblioteca: el aviso único sale en stderr."""
+    root = tmp_path / "biblioteca"
+    write_image(root / "foto.jpg", b"legado")
+    config = write_v1_config(tmp_path / "config.toml", root)
+
+    code = main(["--config", str(config), "--json"])
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert captured.err.count("formato antiguo") == 1
+    assert "[[media_library]]" in captured.err
 
 
 def test_cli_multi_location_indexes_available_and_reports_unavailable(
@@ -86,13 +97,12 @@ def test_cli_multi_location_indexes_available_and_reports_unavailable(
     usb = tmp_path / "usb"
     write_image(ssd / "una.jpg", b"ssd")
     write_image(usb / "dos.jpg", b"usb")
-    config = tmp_path / "config.toml"
-    config.write_text(
-        "version = 2\n\n[[library.locations]]\nname = \"ssd\"\n"
-        f"path = \"{ssd.as_posix()}\"\ntier = \"fast\"\n"
-        "\n[[library.locations]]\nname = \"usb\"\n"
-        f"path = \"{(tmp_path / 'desmontado').as_posix()}\"\ntier = \"archive\"\n",
-        encoding="utf-8",
+    config = write_v3_config(
+        tmp_path / "config.toml",
+        [
+            ("ssd", ssd, "fast"),
+            ("usb", tmp_path / "desmontado", "archive"),
+        ],
     )
 
     code = main(["--config", str(config), "--metadata", str(tmp_path / "meta"), "--json"])
@@ -108,19 +118,18 @@ def test_cli_multi_location_indexes_available_and_reports_unavailable(
 
 
 def _multi_location_config(tmp_path: Path, *, with_usb: bool = True) -> tuple[Path, Path]:
-    """Config v2 de dos ubicaciones (el USB apunta a un punto ausente)."""
+    """Config v3 de dos bibliotecas (el USB apunta a un punto ausente)."""
     ssd = tmp_path / "ssd"
     write_image(ssd / "una.jpg", b"ssd")
     usb = tmp_path / "usb"
     write_image(usb / "dos.jpg", b"usb")
-    config = tmp_path / "config.toml"
     usb_path = usb if with_usb else tmp_path / "desmontado"
-    config.write_text(
-        "version = 2\n\n[[library.locations]]\nname = \"ssd\"\n"
-        f"path = \"{ssd.as_posix()}\"\ntier = \"fast\"\n"
-        "\n[[library.locations]]\nname = \"usb\"\n"
-        f"path = \"{usb_path.as_posix()}\"\ntier = \"archive\"\n",
-        encoding="utf-8",
+    config = write_v3_config(
+        tmp_path / "config.toml",
+        [
+            ("ssd", ssd, "fast"),
+            ("usb", usb_path, "archive"),
+        ],
     )
     return config, usb
 
@@ -135,10 +144,9 @@ def test_cli_sync_reports_a_removal_and_never_deletes_files(tmp_path, capsys):
     usb_bytes = (usb / "dos.jpg").read_bytes()
     (tmp_path / "usb-de-paso").mkdir()  # el USB «se desmonta» de verdad
     usb.rename(tmp_path / "usb-de-paso" / "usb")
-    config.write_text(
-        "version = 2\n\n[[library.locations]]\nname = \"ssd\"\n"
-        f"path = \"{(tmp_path / 'ssd').as_posix()}\"\ntier = \"fast\"\n",
-        encoding="utf-8",
+    write_v3_config(
+        config,
+        [("ssd", tmp_path / "ssd", "fast")],
     )
 
     code = main(["--config", str(config), "--metadata", str(tmp_path / "meta"), "--json"])
@@ -173,10 +181,9 @@ def test_cli_dry_run_reports_the_sync_diff_without_writing_it(tmp_path, capsys):
     main(["--config", str(config), "--metadata", str(tmp_path / "meta"), "--json"])
     capsys.readouterr()
 
-    config.write_text(
-        "version = 2\n\n[[library.locations]]\nname = \"ssd\"\n"
-        f"path = \"{(tmp_path / 'ssd').as_posix()}\"\ntier = \"fast\"\n",
-        encoding="utf-8",
+    write_v3_config(
+        config,
+        [("ssd", tmp_path / "ssd", "fast")],
     )
     code = main(
         ["--config", str(config), "--metadata", str(tmp_path / "meta"), "--dry-run", "--json"]
@@ -232,8 +239,8 @@ def test_cli_without_declared_locations_exits_2(tmp_path, monkeypatch, capsys):
 
     assert code == 2
     error = capsys.readouterr().err
-    assert "No hay ubicaciones declaradas" in error
-    assert "[[library.locations]]" in error
+    assert "No hay bibliotecas declaradas" in error
+    assert "[[media_library]]" in error
 
 
 def test_cli_uses_library_from_config(tmp_path, monkeypatch):
@@ -260,7 +267,7 @@ def test_cli_foto_library_environment_is_an_explicit_error(tmp_path, monkeypatch
     assert code == 2
     error = capsys.readouterr().err
     assert "FOTO_LIBRARY" in error
-    assert "[[library.locations]]" in error
+    assert "[[media_library]]" in error
     assert not (root / ".foto").exists()
 
 

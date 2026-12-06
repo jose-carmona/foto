@@ -9,10 +9,11 @@ y el resumen; el despacho es por nombre, y los servicios inyectables
 (``Geocoder``, lector de Apple, …) no conocen el pipeline desde aquí.
 
 Multi-ubicación (ADR 0010): al arrancar, y dentro del lock del indexador, la
-pasada sincroniza la declaración de ``[[library.locations]]`` con la tabla
-``locations`` del catálogo (``storage/sync.py``) y después recorre **solo las
-ubicaciones declaradas y disponibles**. Una ubicación ausente (USB
-desmontado) avisa y se degrada: sus filas no se tocan y la pasada no falla.
+pasada sincroniza la declaración de ``[[media_library]]`` (config v3, ADR
+0001) con la tabla ``locations`` del catálogo (``storage/sync.py``) y después
+recorre **solo las ubicaciones declaradas y disponibles**. Una ubicación
+ausente (USB desmontado) avisa y se degrada: sus filas no se tocan y la
+pasada no falla.
 """
 
 from __future__ import annotations
@@ -300,7 +301,7 @@ class Indexer:
         if not self.locations:
             raise IndexingError(
                 "No hay ubicaciones declaradas: decláralas en "
-                "'[[library.locations]]' de config.toml"
+                "'[[media_library]]' de config.toml"
             )
         if self.options.prune_after_days < 0:
             raise IndexingError("--prune-after no puede ser negativo")

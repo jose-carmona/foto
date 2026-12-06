@@ -219,7 +219,11 @@ def test_dismissed_banner_does_not_reappear_after_a_filter_reload(
     )
     window = app_module.MainWindow(
         ssd,
-        AppConfig(config_path=library / "config.toml", library_path=ssd, version=2),
+        AppConfig(
+            config_path=library / "config.toml",
+            locations=(Location("default", ssd, "fast"),),
+            version=3,
+        ),
         metadata,
     )
     try:

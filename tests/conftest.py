@@ -166,12 +166,33 @@ def write_v1_config(path: Path, library: Path) -> Path:
 
 
 def write_v2_config(path: Path, locations: Sequence[tuple[str, Path, str]]) -> Path:
-    """Escribe un ``config.toml`` v2 con ``[[library.locations]]``."""
+    """Escribe un ``config.toml`` v2 con ``[[library.locations]]``.
+
+    Generador del formato antiguo (v2): solo para los tests que ejercitan
+    la lectura heredada (ADR 0001).
+    """
     lines = ["version = 2", ""]
     for name, target, tier in locations:
         lines.extend(
             [
                 "[[library.locations]]",
+                f'name = "{name}"',
+                f'path = "{target.as_posix()}"',
+                f'tier = "{tier}"',
+                "",
+            ]
+        )
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return path
+
+
+def write_v3_config(path: Path, entries: Sequence[tuple[str, Path, str]]) -> Path:
+    """Escribe un ``config.toml`` v3 con ``[[media_library]]`` (ADR 0001)."""
+    lines = ["version = 3", ""]
+    for name, target, tier in entries:
+        lines.extend(
+            [
+                "[[media_library]]",
                 f'name = "{name}"',
                 f'path = "{target.as_posix()}"',
                 f'tier = "{tier}"',

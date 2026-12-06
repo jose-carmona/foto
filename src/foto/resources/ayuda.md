@@ -101,8 +101,8 @@ nombres deben existir en el catálogo.
 
 ## Ubicaciones
 
-La biblioteca puede repartirse en varios discos (`[[library.locations]]` en
-`config.toml`, ADR 0010). Si un disco no está a mano —un USB desmontado, por
+La biblioteca puede repartirse en varios discos (`[[media_library]]` en
+`config.toml`, version = 3, ADR 0010). Si un disco no está a mano —un USB desmontado, por
 ejemplo—, la ventana lo avisa con una tarjeta sobre la rejilla que se cierra
 con `Esc` —también con la «✕», o sola a los 30 segundos—: esas fotos se marcan
 con el icono de aviso, sus metadatos siguen visibles y favoritar o filtrar por

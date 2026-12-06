@@ -179,7 +179,11 @@ def _bombear(qapp, condicion, intentos: int = 4000) -> bool:
 
 def _main_window(qapp, root) -> MainWindow:
     """Ventana de la app real con el catálogo sembrado y ya cargada."""
-    config = AppConfig(config_path=root / "config.toml", library_path=root, version=2)
+    config = AppConfig(
+        config_path=root / "config.toml",
+        locations=(Location("default", root, "fast"),),
+        version=3,
+    )
     window = MainWindow(root, config, root / ".foto")
     window.show()
     assert _bombear(qapp, lambda: window.photos and not window._populate_active)
