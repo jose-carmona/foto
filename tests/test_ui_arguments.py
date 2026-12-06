@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import pytest
 
-from foto.core.errors import LibraryError
+from foto.core.errors import MediaLibraryError
 from foto.storage.catalog import Catalog
-from foto.storage.config import ConfigError, MediaLibrary
+from foto.storage.config import MediaLibrary
 from foto.ui.app import (
     _build_ui_parser,
     _resolve_before_dialog,
@@ -187,7 +187,8 @@ def test_ui_help_documents_the_declaration_and_chains(capsys):
     assert raised.value.code == 0
     output = capsys.readouterr().out
     assert "[[media_library]]" in output
-    assert "variable de entorno" in output
+    assert "FOTO_MEDIA_LIBRARY" in output
+    assert "FOTO_LIBRARY" in output
     assert "--metadata" in output
     assert "FOTO_METADATA" in output
     assert "[metadata].path" in output
@@ -195,6 +196,7 @@ def test_ui_help_documents_the_declaration_and_chains(capsys):
 
 
 def test_ui_resolves_the_locations_like_the_clis(tmp_path, monkeypatch):
+    monkeypatch.delenv("FOTO_MEDIA_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_LIBRARY", raising=False)
     from_config = tmp_path / "biblioteca-config"
     config = tmp_path / "config.toml"
@@ -204,7 +206,7 @@ def test_ui_resolves_the_locations_like_the_clis(tmp_path, monkeypatch):
     )
     args = _parse("--config", str(config))
 
-    config_loaded, media_libraries = _resolve_before_dialog(args)
+    config_loaded, media_libraries, _warning = _resolve_before_dialog(args)
 
     assert media_libraries == (
         MediaLibrary(name="default", path=from_config.resolve(), tier="fast"),
@@ -213,6 +215,7 @@ def test_ui_resolves_the_locations_like_the_clis(tmp_path, monkeypatch):
 
 
 def test_ui_resolves_a_v3_declaration(tmp_path, monkeypatch):
+    monkeypatch.delenv("FOTO_MEDIA_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_LIBRARY", raising=False)
     usb = tmp_path / "usb"
     config = write_v3_config(
@@ -220,17 +223,23 @@ def test_ui_resolves_a_v3_declaration(tmp_path, monkeypatch):
     )
     args = _parse("--config", str(config))
 
-    _, media_libraries = _resolve_before_dialog(args)
+    _, media_libraries, _warning = _resolve_before_dialog(args)
 
     assert media_libraries == (MediaLibrary(name="usb", path=usb.resolve(), tier="archive"),)
 
 
-def test_ui_foto_library_environment_is_an_explicit_error(tmp_path, monkeypatch):
+def test_ui_legacy_environment_library_is_read_with_a_warning(tmp_path, monkeypatch):
+    """``FOTO_LIBRARY`` se lee con la biblioteca añadida (enmienda ADR 0008)."""
     monkeypatch.setenv("FOTO_LIBRARY", str(tmp_path / "entorno"))
-    args = _parse()
+    # Config aislada: sin ella, la resolución leería el config.toml real del
+    # usuario (platformdirs) y taparía el resultado del entorno.
+    args = _parse("--config", str(tmp_path / "config.toml"))
 
-    with pytest.raises(ConfigError, match="FOTO_LIBRARY"):
-        _resolve_before_dialog(args)
+    _, media_libraries, warning = _resolve_before_dialog(args)
+
+    assert [library.name for library in media_libraries] == ["entorno"]
+    assert warning is not None
+    assert "FOTO_LIBRARY" in warning
 
 
 def test_ui_metadata_follows_the_same_chain_as_the_clis(tmp_path, monkeypatch):
@@ -293,10 +302,10 @@ def test_ui_metadata_invalid_path_raises_explicitly(tmp_path):
         _resolve_metadata_dir(
             (MediaLibrary(name="default", path=root, tier="fast"),), args
         )
-    except LibraryError as exc:
+    except MediaLibraryError as exc:
         assert "no es un directorio" in str(exc)
     else:
-        raise AssertionError("se esperaba LibraryError")
+        raise AssertionError("se esperaba MediaLibraryError")
 
 
 def test_ui_load_photos_reads_the_external_metadata_dir(tmp_path, monkeypatch):
@@ -318,7 +327,7 @@ def test_ui_load_photos_reads_the_external_metadata_dir(tmp_path, monkeypatch):
         catalog.insert_file(
             media_library_id=media_library_id,
             rel_path="2026/una.jpg",
-            photo_hash="sha256:" + "a" * 64,
+            media_hash="sha256:" + "a" * 64,
             size=6,
             mtime_ns=1,
             inode=1,

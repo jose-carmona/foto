@@ -21,7 +21,6 @@ from foto.storage.catalog import Catalog
 from foto.storage.config import (
     DEFAULT_MEDIA_LIBRARY_NAME,
     DEFAULT_MEDIA_LIBRARY_TIER,
-    ConfigError,
     MediaLibrary,
 )
 from foto.storage.resolver import resolve_media_libraries
@@ -39,11 +38,12 @@ def test_v1_config_declares_the_default_location(tmp_path, monkeypatch):
     from_config = tmp_path / "cfg"
     config = tmp_path / "config.toml"
     config.write_text(f'version = 1\n[library]\npath = "{from_config}"\n')
+    monkeypatch.delenv("FOTO_MEDIA_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_LIBRARY", raising=False)
 
-    media_libraries = resolve_media_libraries(config_path=config)
+    resolution = resolve_media_libraries(config_path=config)
 
-    assert media_libraries == (
+    assert resolution.libraries == (
         MediaLibrary(
             name=DEFAULT_MEDIA_LIBRARY_NAME,
             path=from_config.resolve(),
@@ -63,20 +63,27 @@ def test_v1_config_declares_the_default_location(tmp_path, monkeypatch):
 
 
 def test_resolution_without_declaration_returns_empty(tmp_path, monkeypatch):
-    """Sin ninguna fuente, el resolvedor no declara ubicaciones (diálogo aparte)."""
+    """Sin ninguna fuente, el resolvedor no declara bibliotecas (diálogo aparte)."""
+    monkeypatch.delenv("FOTO_MEDIA_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_LIBRARY", raising=False)
-    media_libraries = resolve_media_libraries(config_path=tmp_path / "ausente.toml")
-    assert media_libraries == ()
+    resolution = resolve_media_libraries(config_path=tmp_path / "ausente.toml")
+    assert resolution.libraries == ()
 
 
-def test_foto_library_environment_is_rejected(tmp_path, monkeypatch):
-    """``FOTO_LIBRARY`` definida es un error explícito, nunca silencio."""
-    monkeypatch.setenv("FOTO_LIBRARY", str(tmp_path / "env"))
+def test_foto_library_environment_is_read_with_a_warning(tmp_path, monkeypatch):
+    """``FOTO_LIBRARY`` se lee con aviso y la biblioteca se añade (ADR 0008)."""
+    env_root = tmp_path / "env"
+    env_root.mkdir()
     config = tmp_path / "config.toml"
     config.write_text(f'version = 1\n[library]\npath = "{tmp_path / "cfg"}"\n')
 
-    with pytest.raises(ConfigError, match="FOTO_LIBRARY"):
-        resolve_media_libraries(config_path=config)
+    resolution = resolve_media_libraries(config_path=config, environment={
+        "FOTO_LIBRARY": str(env_root)
+    })
+
+    assert resolution.warning is not None
+    assert "FOTO_LIBRARY" in resolution.warning
+    assert [library.name for library in resolution.libraries] == ["default", "env"]
 
 
 # ----------------------------------------------------------------------
@@ -177,7 +184,7 @@ def test_single_root_scan_records_relative_locations(indexed_library):
         assert summary.status == "ok"
         assert summary.added == 2
         counts = catalog.counts()
-        assert counts.photos == 2
+        assert counts.media == 2
         assert counts.media_libraries_total == 2
 
         present = catalog.list_present_files()
@@ -207,7 +214,7 @@ def test_single_root_rescan_marks_missing_without_touching_others(
         assert summary.missing == 1
         assert summary.added == 0
         counts = catalog.counts()
-        assert counts.photos == 2  # la foto no se borra: queda sin ubicación
+        assert counts.media == 2  # la foto no se borra: queda sin ubicación
         assert counts.media_libraries_total == 2
     finally:
         catalog.close()
@@ -231,7 +238,7 @@ def test_single_root_prune_removes_old_missing_rows_and_orphans(
     try:
         counts = catalog.counts()
         assert counts.media_libraries_total == 1
-        assert counts.photos == 1
+        assert counts.media == 1
     finally:
         catalog.close()
 
@@ -251,7 +258,7 @@ def test_prune_never_touches_present_rows(indexed_library):
     try:
         counts = catalog.counts()
         assert counts.media_libraries_total == 2
-        assert counts.photos == 2
+        assert counts.media == 2
     finally:
         catalog.close()
 
@@ -275,7 +282,7 @@ def test_ui_loads_from_catalog_with_absolute_paths_from_single_root(
     assert by_rel["2024/una.jpg"].path == root / "2024" / "una.jpg"
     assert by_rel["2025/dos.jpg"].path == root / "2025" / "dos.jpg"
     # La foto sin metadatos (sin exiftool) queda pendiente, no ausente.
-    assert all(photo.photo_hash.startswith("sha256:") for photo in photos)
+    assert all(photo.media_hash.startswith("sha256:") for photo in photos)
 
 
 def test_ui_requires_the_catalog(tmp_path):
@@ -291,7 +298,7 @@ def test_run_summary_counts_survive_json_round_trip(indexed_library):
     """El resumen de la pasada v1 es serializable (``--json``)."""
     _, _, summary = indexed_library
     payload = summary.to_dict()
-    assert payload["totals"]["photos"] == 2
+    assert payload["totals"]["media"] == 2
     assert payload["totals"]["media_libraries"] == 2
     assert payload["phases"]["scan"]["added"] == 2
     assert payload["phases"]["scan"]["status"] == "ok"

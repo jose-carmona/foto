@@ -514,7 +514,7 @@ def test_load_v2_without_locations_or_path_is_valid_and_empty(tmp_path):
     assert loaded.legacy_warning is None
 
 
-def test_load_v2_rejects_bare_library_path(tmp_path):
+def test_load_v2_rejects_the_bare_path_form(tmp_path):
     config = _config(tmp_path)
     _write_v2(config.config_path, '[library]\npath = "/biblioteca"\n')
 
@@ -522,7 +522,7 @@ def test_load_v2_rejects_bare_library_path(tmp_path):
         load_config(config.config_path)
 
 
-def test_load_v2_rejects_bare_library_path_even_with_the_list(tmp_path):
+def test_load_v2_rejects_the_bare_path_form_even_with_the_list(tmp_path):
     config = _config(tmp_path)
     _write_v2(
         config.config_path,

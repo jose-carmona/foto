@@ -45,7 +45,7 @@ def _add_photo(
     media_library_name: str,
     rel_path: str,
     *,
-    photo_hash: str,
+    media_hash: str,
     extension: str = "",
     file_type: str | None = None,
 ) -> None:
@@ -55,15 +55,15 @@ def _add_photo(
         "SELECT id FROM media_libraries WHERE name = ?", (media_library_name,)
     ).fetchone()["id"]
     connection.execute(
-        "INSERT OR IGNORE INTO photos (hash, extension, file_type, captured_at, "
+        "INSERT OR IGNORE INTO media (hash, extension, file_type, captured_at, "
         "metadata_status, created_at, updated_at) VALUES (?, ?, ?, ?, 'ok', ?, ?)",
-        (photo_hash, extension, file_type, "2026-11-26T12:34:56+00:00", NOW, NOW),
+        (media_hash, extension, file_type, "2026-11-26T12:34:56+00:00", NOW, NOW),
     )
     connection.execute(
-        "INSERT INTO files (media_library_id, rel_path, photo_hash, size, mtime_ns, "
+        "INSERT INTO files (media_library_id, rel_path, media_hash, size, mtime_ns, "
         "status, first_seen_at, last_indexed_at) VALUES (?, ?, ?, 10, 1, "
         "'present', ?, ?)",
-        (media_library_id, rel_path, photo_hash, NOW, NOW),
+        (media_library_id, rel_path, media_hash, NOW, NOW),
     )
     connection.commit()
 
@@ -98,7 +98,7 @@ def test_cached_paths_keep_every_field_for_all_shapes(tmp_path):
                 catalog,
                 "ssd",
                 rel_path,
-                photo_hash=f"h-{index}",
+                media_hash=f"h-{index}",
                 extension=extension,
                 file_type=file_type,
             )
@@ -133,13 +133,13 @@ def test_cached_paths_keep_two_locations_and_tier_choice(tmp_path):
     catalog, ssd, usb = _catalog(tmp_path)
     try:
         _add_photo(
-            catalog, "ssd", "copia.jpg", photo_hash="h-doble", extension=".jpg"
+            catalog, "ssd", "copia.jpg", media_hash="h-doble", extension=".jpg"
         )
         _add_photo(
             catalog,
             "usb",
             "archivos/copia.jpg",
-            photo_hash="h-doble",
+            media_hash="h-doble",
             extension=".jpg",
         )
 
@@ -178,7 +178,7 @@ def test_resolve_runs_once_per_distinct_directory(monkeypatch, tmp_path):
                     catalog,
                     name,
                     rel_path,
-                    photo_hash=f"h-{name}-{index}",
+                    media_hash=f"h-{name}-{index}",
                     extension=".jpg",
                 )
 
@@ -216,7 +216,7 @@ def test_leaf_symlink_is_left_unresolved(tmp_path):
         except OSError:  # pragma: no cover - Windows sin privilegios
             pytest.skip("el entorno no permite crear enlaces simbólicos")
         _add_photo(
-            catalog, "ssd", "enlace.jpg", photo_hash="h-enlace", extension=".jpg"
+            catalog, "ssd", "enlace.jpg", media_hash="h-enlace", extension=".jpg"
         )
 
         photo = load_from_catalog(catalog)[0]

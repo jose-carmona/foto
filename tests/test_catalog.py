@@ -26,11 +26,11 @@ def _seed_named_location(catalog, root, *, name="default", tier="fast") -> int:
     )
 
 
-def _insert_file(catalog, media_library_id, rel_path, photo_hash, **overrides):
+def _insert_file(catalog, media_library_id, rel_path, media_hash, **overrides):
     catalog.insert_file(
         media_library_id=media_library_id,
         rel_path=rel_path,
-        photo_hash=photo_hash,
+        media_hash=media_hash,
         size=overrides.get("size", 5),
         mtime_ns=overrides.get("mtime_ns", 1),
         inode=overrides.get("inode", 1),
@@ -50,7 +50,7 @@ def test_schema_version_and_wal(tmp_path):
                 "SELECT name FROM sqlite_master WHERE type = 'table'"
             )
         }
-        assert {"photos", "media_libraries", "scan_runs"} <= tables
+        assert {"media", "media_libraries", "scan_runs"} <= tables
     finally:
         catalog.close()
 
@@ -85,16 +85,16 @@ def test_dry_run_copies_existing_catalog_without_writing(tmp_path):
 
     simulated = Catalog.open_dry_run(root / ".foto" / "catalog.sqlite")
     try:
-        assert simulated.counts().photos == 1
+        assert simulated.counts().media == 1
         simulated.insert_photo("sha256:" + "b" * 64, ".jpg", "JPEG", NOW)
         simulated.commit()
-        assert simulated.counts().photos == 2
+        assert simulated.counts().media == 2
     finally:
         simulated.close()
 
     real = Catalog.open(root / ".foto" / "catalog.sqlite")
     try:
-        assert real.counts().photos == 1
+        assert real.counts().media == 1
     finally:
         real.close()
 
@@ -107,7 +107,7 @@ def test_dry_run_without_catalog_uses_memory_schema(tmp_path):
     catalog = Catalog.open_dry_run(path)
     try:
         assert catalog.user_version() == SCHEMA_VERSION
-        assert catalog.counts().photos == 0
+        assert catalog.counts().media == 0
     finally:
         catalog.close()
 
@@ -116,19 +116,19 @@ def test_dry_run_without_catalog_uses_memory_schema(tmp_path):
 
 def test_load_from_catalog_exposes_content_hash(tmp_path):
     root, catalog = _open_catalog(tmp_path)
-    photo_hash = "sha256:" + "c" * 64
+    media_hash = "sha256:" + "c" * 64
     (root / "2024").mkdir()
     (root / "2024" / "una.jpg").write_bytes(b"datos")
     try:
-        catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
-        _insert_file(catalog, _seed_named_location(catalog, root), "2024/una.jpg", photo_hash)
+        catalog.insert_photo(media_hash, ".jpg", "JPEG", NOW)
+        _insert_file(catalog, _seed_named_location(catalog, root), "2024/una.jpg", media_hash)
         catalog.commit()
         photos = load_from_catalog(catalog)
     finally:
         catalog.close()
 
     assert len(photos) == 1
-    assert photos[0].photo_hash == photo_hash
+    assert photos[0].media_hash == media_hash
 
 
 # ----------------------------------------------------------------------
@@ -136,10 +136,10 @@ def test_load_from_catalog_exposes_content_hash(tmp_path):
 # ----------------------------------------------------------------------
 def test_open_read_only_reads_data_without_changing_the_file(tmp_path):
     root, catalog = _open_catalog(tmp_path)
-    photo_hash = "sha256:" + "d" * 64
+    media_hash = "sha256:" + "d" * 64
     try:
-        catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
-        _insert_file(catalog, _seed_named_location(catalog, root), "2024/una.jpg", photo_hash)
+        catalog.insert_photo(media_hash, ".jpg", "JPEG", NOW)
+        _insert_file(catalog, _seed_named_location(catalog, root), "2024/una.jpg", media_hash)
         catalog.commit()
     finally:
         catalog.close()
@@ -148,7 +148,7 @@ def test_open_read_only_reads_data_without_changing_the_file(tmp_path):
     before = path.stat()
     read_only = Catalog.open_read_only(path)
     try:
-        assert read_only.counts().photos == 1
+        assert read_only.counts().media == 1
         assert read_only.user_version() == SCHEMA_VERSION
     finally:
         read_only.close()
@@ -167,10 +167,10 @@ def test_open_read_only_does_not_create_a_missing_catalog(tmp_path):
 
 def test_open_read_only_rejects_writes(tmp_path):
     root, catalog = _open_catalog(tmp_path)
-    photo_hash = "sha256:" + "e" * 64
+    media_hash = "sha256:" + "e" * 64
     try:
-        catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
-        _insert_file(catalog, _seed_named_location(catalog, root), "2024/una.jpg", photo_hash)
+        catalog.insert_photo(media_hash, ".jpg", "JPEG", NOW)
+        _insert_file(catalog, _seed_named_location(catalog, root), "2024/una.jpg", media_hash)
         catalog.commit()
     finally:
         catalog.close()
@@ -219,7 +219,7 @@ def test_open_read_only_rejects_unmigrated_schema(tmp_path):
 
 
 # ----------------------------------------------------------------------
-# Migración v5: ``photo_tags.source`` admite ``'import'`` (ADR 0007)
+# Migración v5: ``media_tags.source`` admite ``'import'`` (ADR 0007)
 # ----------------------------------------------------------------------
 V4_PHOTO_HASH = "sha256:" + "f" * 64
 
@@ -286,8 +286,8 @@ def _build_v4_catalog(path):
 def _tags_schema(connection):
     rows = connection.execute(
         "SELECT name, sql FROM sqlite_master WHERE name IN "
-        "('photo_tags', 'photo_tags_assign_unique_idx', "
-        "'photo_tags_photo_idx', 'photo_tags_tag_idx')"
+        "('media_tags', 'media_tags_assign_unique_idx', "
+        "'media_tags_media_hash_idx', 'media_tags_tag_idx')"
     ).fetchall()
     return {str(row["name"]): str(row["sql"]) for row in rows}
 
@@ -304,7 +304,7 @@ def test_v5_migration_preserves_rows_and_accepts_import(tmp_path):
         rows = catalog._conn.execute(
             "SELECT source, status, confidence, region_x, region_y, "
             "region_w, region_h, created_at, updated_at "
-            "FROM photo_tags ORDER BY id"
+            "FROM media_tags ORDER BY id"
         ).fetchall()
         assert [
             (
@@ -331,7 +331,7 @@ def test_v5_migration_preserves_rows_and_accepts_import(tmp_path):
             (NOW, NOW),
         )
         catalog._conn.execute(
-            "INSERT INTO photo_tags (photo_hash, tag_id, source, status, "
+            "INSERT INTO media_tags (media_hash, tag_id, source, status, "
             "created_at, updated_at) VALUES (?, 2, 'import', 'confirmed', ?, ?)",
             (V4_PHOTO_HASH, NOW, NOW),
         )
@@ -339,7 +339,7 @@ def test_v5_migration_preserves_rows_and_accepts_import(tmp_path):
         # Un valor fuera del vocabulario sigue rechazado.
         with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
             catalog._conn.execute(
-                "INSERT INTO photo_tags (photo_hash, tag_id, source, status, "
+                "INSERT INTO media_tags (media_hash, tag_id, source, status, "
                 "created_at, updated_at) VALUES (?, 1, 'xmp_import', "
                 "'confirmed', ?, ?)",
                 (V4_PHOTO_HASH, NOW, NOW),
@@ -374,13 +374,35 @@ def test_v5_schema_is_byte_identical_to_a_fresh_catalog(tmp_path):
             from foto.storage.catalog import SCHEMA_V4_TAGS
 
             scratch.executescript(SCHEMA_V4_TAGS)
-            expected = {
+            scratch_result = {
                 str(row[0]): str(row[1])
                 for row in scratch.execute(
                     "SELECT name, sql FROM sqlite_master "
                     "WHERE name LIKE 'photo_tags_%_idx'"
                 ).fetchall()
             }
+            # La migración a v9 renombra la columna que los índices de la v4
+            # referencian (``photo_hash`` → ``media_hash``) y la v10 renombra
+            # la tabla y los índices; SQLite reescribe su definición al
+            # renombrar. El byte a byte se compara con esos dos cambios
+            # aplicados al DDL de la v4.
+            expected = {}
+            for name, sql in scratch_result.items():
+                new_name = name.replace(
+                    "photo_tags_assign_unique_idx", "media_tags_assign_unique_idx"
+                ).replace(
+                    "photo_tags_photo_idx", "media_tags_media_hash_idx"
+                ).replace("photo_tags_tag_idx", "media_tags_tag_idx")
+                expected[new_name] = (
+                    sql.replace(
+                        "photo_tags_assign_unique_idx",
+                        "media_tags_assign_unique_idx",
+                    )
+                    .replace("photo_tags_photo_idx", "media_tags_media_hash_idx")
+                    .replace("photo_tags_tag_idx", "media_tags_tag_idx")
+                    .replace("photo_tags", "media_tags")
+                    .replace("photo_hash", "media_hash")
+                )
         finally:
             scratch.close()
         actual = {
@@ -410,7 +432,7 @@ def test_v5_migration_is_idempotent(tmp_path):
         assert second.user_version() == SCHEMA_VERSION
         assert _tags_schema(second._conn) == schema_first
         assert second._conn.execute(
-            "SELECT COUNT(*) FROM photo_tags"
+            "SELECT COUNT(*) FROM media_tags"
         ).fetchone()[0] == 2
     finally:
         second.close()

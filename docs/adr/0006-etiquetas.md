@@ -3,16 +3,17 @@
 - **Estado:** aceptada
 - **Fecha:** 2026-11-10 (revisada el 2026-11-11)
 - **Decide:** Jose
-- **Ámbito:** el sistema de etiquetas (tags) del catálogo SQLite —esquema v4
-  (`tags` + `photo_tags`), migración, escritura del visor y su reflejo en la
-  UI— y la sustitución del favorito en memoria por la etiqueta de sistema
-  `fav`. Quedan fuera la sintaxis general de etiquetado (solo `f` → `fav`
-  está decidida), la creación/renombrado/borrado de etiquetas desde la UI, el
-  explorador de etiquetas, el ML y las caras, la exportación XMP y cualquier
-  conexión entre la geolocalización del ADR 0005 y las etiquetas. El pipeline
-  de fases del indexador no cambia.
+- **Ámbito:** el sistema de etiquetas (tags) del catálogo SQLite —taxonomía
+  `tags` + `media_tags` (desde el esquema v10), su columna de identidad
+  `media_hash`, escritura del visor y su reflejo en la UI— y la sustitución
+  del favorito en memoria por la etiqueta de sistema `fav`. Quedan fuera la
+  sintaxis general de etiquetado (solo `f` → `fav` está decidida), la
+  creación/renombrado/borrado de etiquetas desde la UI, el explorador de
+  etiquetas, el ML y las caras, la exportación XMP y cualquier conexión entre
+  la geolocalización del ADR 0005 y las etiquetas. El pipeline de fases del
+  indexador no cambia.
 
-> **Nota de revisión 2026-11-12.** El `CHECK` de `photo_tags.source` se
+> **Nota de revisión 2026-11-12.** El `CHECK` de `media_tags.source` se
 > amplió con el valor `'import'` (reconstrucción de la tabla, migración a
 > esquema v5) por el [`ADR 0007`](0007-exportar-importar-metadatos.md), para
 > que las filas creadas por `foto-import` declaren su procedencia. `fav`
@@ -39,16 +40,18 @@
 > solo de sesión y el arranque sigue aplicando `#fav` por defecto; retirada
 > total de `:tag` sin alias; sin cambios de esquema.
 
-> Vocabulario: biblioteca / media library; véase [ADR 0000](0000-terminologia.md).
+> Vocabulario: biblioteca / media library (directorio de fotos y vídeos a
+> indexar); véase [ADR 0000](0000-terminologia.md), del que toma los nombres
+> de tablas y columnas vigentes.
 
 ## Contexto
 
-El visor tiene un favorito que solo vive en memoria (`favorite: bool` en el
-modelo de UI): se pierde al cerrar la aplicación, no llega al catálogo y no
-sirve para organizar la biblioteca. Al mismo tiempo la Fase 2 (organización)
+El visor tenía un favorito que solo vivía en memoria (`favorite: bool` en el
+modelo de UI): se perdía al cerrar la aplicación, no llegaba al catálogo y no
+servía para organizar la biblioteca. Al mismo tiempo la Fase 2 (organización)
 necesita etiquetas de personas, lugares, eventos y etiquetas libres, y la
 Fase 5 contempla detección de caras en local, lo que exige que cada
-asignación foto–etiqueta pueda llevar **procedencia** (origen, estado,
+asignación ítem–etiqueta pueda llevar **procedencia** (origen, estado,
 confianza) y, para las caras, una **región** de la imagen.
 
 El estudio de etiquetas del 2026-11-10 fija las decisiones de esta entrega.
@@ -60,7 +63,7 @@ Dos de ellas cambian principios asentados:
   etiquetas y los favoritos. La exportación a XMP queda en el roadmap como
   futurible; la importación no existe y no se contempla.
 - En consecuencia, **el catálogo deja de ser 100 % reconstruible**: en lo que
-  es función del contenido (fotos, ubicaciones, metadatos, lugares) sigue
+  es función del contenido (fotos, bibliotecas, metadatos, lugares) sigue
   siéndolo, pero las etiquetas no se regeneran desde disco. Esto se encadena
   con la copia de seguridad (Fase 3 del roadmap).
 
@@ -69,9 +72,9 @@ Restricciones que se mantienen: originales intactos, escritura solo en
 runtime, `PRAGMA user_version` como versión de esquema con migraciones
 idempotentes, WAL y un único escritor con `index.lock` para el indexador.
 
-El ADR 0002 (§ 3 y § 10) ya anticipaba tablas de tags con `photo_hash` como
-clave foránea; llega el momento de crearlas, y con ellas de enmendar el ADR
-0003, que reservaba el modo solo lectura para todo el visor.
+El ADR 0002 (§ 10) ya anticipaba tablas de tags ligadas por el hash de
+contenido; llegaron con esta decisión y desde el esquema v10 la tabla de
+asignaciones se llama `media_tags`.
 
 ## Decisión
 
@@ -101,7 +104,7 @@ los originales siguen intactos y todo lo escrito vive en `.foto/`.
 
 Personas, lugares, eventos, favorito y etiquetas libres son **el mismo
 objeto con distinto `kind`**: dos tablas, `tags` (qué existe) y
-`photo_tags` (qué foto lleva qué etiqueta, y con qué procedencia). Así, la
+`media_tags` (qué ítem lleva qué etiqueta, y con qué procedencia). Así, la
 futura tabla de atributos de personas colgará de `tags` sin migrar nada.
 
 - `kind ∈ ('system', 'person', 'place', 'event', 'free')` con `CHECK` y
@@ -112,13 +115,13 @@ futura tabla de atributos de personas colgará de `tags` sin migrar nada.
   y `tags`. `kind='place'` es solo una etiqueta que el usuario pondrá a
   mano; ninguna etiqueta se genera desde el lugar.
 
-### 3. Esquema `tags` + `photo_tags` (bump de `PRAGMA user_version` a 4)
+### 3. Esquema `tags` + `media_tags`
 
 Claves surrogadas `INTEGER PRIMARY KEY AUTOINCREMENT` en ambas tablas (estilo
-`scan_runs`/`run_phases`) y `photo_tags.photo_hash TEXT` referenciando
-`photos(hash)`: el ADR 0002 descartó ids enteros de foto.
-`created_at`/`updated_at` `NOT NULL` en ambas, como en `photos` y
-`locations`.
+`scan_runs`/`run_phases`) y `media_tags.media_hash TEXT` referenciando
+`media(hash)`: el ADR 0002 descartó ids enteros de ítem.
+`created_at`/`updated_at` `NOT NULL` en ambas, como en la tabla de ítems y
+sus apariciones.
 
 ```sql
 CREATE TABLE IF NOT EXISTS tags (
@@ -135,17 +138,17 @@ CREATE TABLE IF NOT EXISTS tags (
 CREATE UNIQUE INDEX IF NOT EXISTS tags_system_singleton_idx
     ON tags(kind) WHERE kind = 'system';
 
-CREATE TABLE IF NOT EXISTS photo_tags (
+CREATE TABLE IF NOT EXISTS media_tags (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    photo_hash  TEXT NOT NULL REFERENCES photos(hash) ON DELETE CASCADE,
+    media_hash  TEXT NOT NULL REFERENCES media(hash) ON DELETE CASCADE,
     tag_id      INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
     source      TEXT NOT NULL DEFAULT 'manual'
-                CHECK (source IN ('manual', 'ml')),
+                CHECK (source IN ('manual', 'ml', 'import')),
     status      TEXT NOT NULL DEFAULT 'confirmed'
                 CHECK (status IN ('confirmed', 'suggested', 'rejected')),
     confidence  REAL CHECK (confidence IS NULL
                             OR (confidence >= 0.0 AND confidence <= 1.0)),
-    region_x    REAL,                       -- [0,1]; NULL en las cuatro = foto completa
+    region_x    REAL,                       -- [0,1]; NULL en las cuatro = ítem completo
     region_y    REAL,
     region_w    REAL,
     region_h    REAL,
@@ -159,29 +162,33 @@ CREATE TABLE IF NOT EXISTS photo_tags (
             AND region_h > 0.0 AND region_h <= 1.0))
 );
 
--- Una asignación por (foto, etiqueta, cara). El COALESCE existe porque en
+-- Una asignación por (ítem, etiqueta, cara). El COALESCE existe porque en
 -- SQLite los NULL no colisionan en los índices únicos: sin él, la
--- asignación de foto completa (región NULL) se podría duplicar.
-CREATE UNIQUE INDEX IF NOT EXISTS photo_tags_assign_unique_idx
-    ON photo_tags (photo_hash, tag_id,
+-- asignación de ítem completo (región NULL) se podría duplicar.
+CREATE UNIQUE INDEX IF NOT EXISTS media_tags_assign_unique_idx
+    ON media_tags (media_hash, tag_id,
                    COALESCE(region_x, -1.0), COALESCE(region_y, -1.0),
                    COALESCE(region_w, -1.0), COALESCE(region_h, -1.0));
 
-CREATE INDEX IF NOT EXISTS photo_tags_photo_idx ON photo_tags(photo_hash);
-CREATE INDEX IF NOT EXISTS photo_tags_tag_idx   ON photo_tags(tag_id);
+CREATE INDEX IF NOT EXISTS media_tags_media_hash_idx ON media_tags(media_hash);
+CREATE INDEX IF NOT EXISTS media_tags_tag_idx   ON media_tags(tag_id);
 ```
+
+(Abreviado: el DDL completo y la cadena de migraciones v4/v5/v10 viven en
+`src/foto/storage/catalog.py`; la cadena de pasos por ADR está en
+[ADR-0000 § 5](0000-terminologia.md).)
 
 Notas:
 
-- La unicidad de asignaciones es **`(foto, etiqueta, región)`**: el par
-  foto–etiqueta **puede** repetirse cuando cada fila lleva una cara distinta
-  (dos caras de la misma persona en la misma foto); la asignación de foto
-  completa (región `NULL`) es única gracias al `COALESCE`.
-- `photo_tags.created_at` es la marca de «recién etiquetadas»; no se añade
+- La unicidad de asignaciones es **`(ítem, etiqueta, región)`**: el par
+  ítem–etiqueta **puede** repetirse cuando cada fila lleva una cara distinta
+  (dos caras de la misma persona en la misma foto); la asignación de ítem
+  completo (región `NULL`) es única gracias al `COALESCE`.
+- `media_tags.created_at` es la marca de «recién etiquetadas»; no se añade
   índice sobre ella hasta que exista una vista que lo use.
 - Las operaciones de escritura usan `INSERT OR IGNORE`/`UPDATE OR IGNORE`:
   la unicidad la garantiza el esquema, no el código.
-- Al asignar se actualiza `photo_tags.updated_at`; `photos.updated_at` no se
+- Al asignar se actualiza `media_tags.updated_at`; `media.updated_at` no se
   toca nunca desde el visor (ver Decisión 10).
 
 ### 4. `fav`, única etiqueta de sistema
@@ -217,10 +224,11 @@ Notas:
 - Las columnas nacen desde el primer día aunque, sin ML, solo ocurra
   `manual`/`confirmed`: añadirlas después exigiría reconstruir una tabla ya
   poblada.
-- `source ∈ ('manual', 'ml')`; `status ∈ ('confirmed', 'suggested',
+- `source ∈ ('manual', 'ml', 'import')` (el valor `'import'` llegó con el
+  ADR 0007, nota de revisión); `status ∈ ('confirmed', 'suggested',
   'rejected')`; `confidence REAL ∈ [0,1]` opcional, que solo se escribe con
   `source='ml'` (regla de código; el `CHECK` de rango basta en SQL).
-  **No existe el valor `xmp_import`**: no hay importación, y el `CHECK`
+  **No existe el valor `xmp_import`**: no hay importación XMP, y el `CHECK`
   cerrado es el que hace inspeccionable el catálogo.
 - Las asignaciones manuales nacen directamente `confirmed`.
 - Transición `suggested → confirmed`: actualiza la misma fila **sin pisar**
@@ -229,7 +237,7 @@ Notas:
   historial.
 - `rejected` existe desde el principio aunque nada lo produzca aún: su papel
   es **bloquear re-sugerencias**. La futura selección del ML serán las
-  parejas foto–etiqueta **sin fila** en `confirmed` ni `rejected`;
+  parejas ítem–etiqueta **sin fila** en `confirmed` ni `rejected`;
   re-activar una sugerencia será borrar la fila `rejected`, decisión
   explícita del usuario.
 - Los filtros cuentan `confirmed` + `suggested`; `rejected` nunca. Fijo,
@@ -251,7 +259,7 @@ Notas:
   borde con `t`, con el nombre en el tooltip (revisión de 2026-11-24).
 
 > **Revisión (2026-11-24).** Origina en el prompt de rectángulos en el visor:
-> la región **sí viaja** desde `photo_tags` hasta `PhotoTag` y el visor **sí
+> la región **sí viaja** desde `media_tags` hasta `MediaTag` y el visor **sí
 > pinta** el borde del rectángulo al pulsar `t`, con el nombre de la etiqueta
 > en el tooltip. Ni la definición proporcional `[0,1]`, ni el eje `y`, ni el
 > todo-o-nada, ni las reglas de estado (confirmed + suggested, nunca
@@ -290,12 +298,16 @@ las tablas de teclas **no cambian**: ninguna tecla nueva.
   catálogo; el prototipo pasa `None` y `f` conmuta solo en memoria, como
   hoy).
 
-### 9. Migración v4 idempotente
+### 9. Migración por pasos
 
-- Bump a `user_version = 4` en el patrón existente (`executescript` con
-  `IF NOT EXISTS` + parámetros): sirve para catálogos v1–v3 y vacíos, y es
-  idempotente al abrir. La aplica solo `foto-index`, como hasta ahora.
-- **No hay datos que convertir**: el favorito nunca tuvo columna ni
+La migración avanza **un paso por ADR que toca el esquema**, siempre in situ
+y en una transacción única ([ADR-0000 § 5](0000-terminologia.md)): la
+decisión original de esta entrega añadió las dos tablas con el bump a 4; el
+ADR 0007 amplió el `CHECK` de `source` reconstruyendo la tabla (v5); la fase
+del 2026-12-06 renombró la tabla de asignaciones a `media_tags` con sus
+índices (v10). La aplica solo `foto-index`, como hasta ahora.
+
+- **No hubo datos que convertir**: el favorito nunca tuvo columna ni
   persistencia; era memoria de la UI. No hay migración de favoritos que
   inventar.
 - Tras crear las tablas, la migración inserta la etiqueta de sistema:
@@ -303,13 +315,12 @@ las tablas de teclas **no cambian**: ninguna tecla nueva.
   ```sql
   INSERT OR IGNORE INTO tags (name, name_normalized, kind, created_at, updated_at)
   VALUES ('fav', 'fav', 'system', :now, :now);
-  PRAGMA user_version = 4;
   ```
 
 - Un catálogo más nuevo que el binario aborta con el mensaje actual. El
-  visor (solo lectura) exige v4 con el mecanismo existente: tras actualizar
-  el código hay que ejecutar `foto-index` una vez antes de abrir la app
-  (mismo precedente que v3).
+  visor (solo lectura) exige el esquema vigente con el mecanismo existente:
+  tras actualizar el código hay que ejecutar `foto-index` una vez antes de
+  abrir la app (mismo precedente que v3).
 - `--dry-run` sigue funcionando: la copia en memoria se migra igual y no
   escribe en disco.
 
@@ -323,13 +334,13 @@ las tablas de teclas **no cambian**: ninguna tecla nueva.
   sentencia por operación con commit inmediato (estilo `record_phase`),
   para no retrasar checkpoints ni bloquear lotes del indexador más de lo
   inevitable.
-- El visor tiene **prohibido escribir en `photos` y `locations`**: su
-  conexión de escritura queda acotada a `tags` y `photo_tags`. Reconciliar
-  hashes es trabajo de `foto-index`, nunca de la UI. Los errores de
-  escritura se muestran, nunca en silencio.
+- El visor tiene **prohibido escribir en la tabla de ítems ni en sus
+  apariciones**: su conexión de escritura queda acotada a `tags` y
+  `media_tags`. Reconciliar hashes es trabajo de `foto-index`, nunca de la
+  UI. Los errores de escritura se muestran, nunca en silencio.
 - **Enmienda del ADR 0003** con origen «ADR 0006»: el modo lectura se
   mantiene para todo lo existente; la escritura de usuario queda limitada a
-  `tags`/`photo_tags` vía la conexión dedicada.
+  `tags`/`media_tags` vía la conexión dedicada.
 
 ### 11. Consultas y filtros
 
@@ -377,22 +388,22 @@ las tablas de teclas **no cambian**: ninguna tecla nueva.
   (privacidad, igual que los lugares en el ADR 0005). El pipeline de fases
   del ADR 0005 queda listo para una fase futura que escriba sugerencias del
   ML, pero no se toca aquí.
-- `--prune` al borrar fotos arrastra sus `photo_tags` por el `CASCADE`
+- `--prune` al borrar ítems arrastra sus `media_tags` por el `CASCADE`
   (automático con `foreign_keys=ON`). Las **etiquetas huérfanas se
   conservan**: son taxonomía del usuario, no basura; su limpieza será manual
   cuando exista el explorador.
 - **Identidad estricta**: las asignaciones están ligadas al hash de
   contenido y **nunca se trasladan entre hashes**, como los metadatos. `foto`
   nunca modifica fotos, así que un cambio de contenido solo llega desde
-  fuera de la app (edición in place, conversión) y equivale a una **foto
-  nueva sin etiquetas**. El hash viejo, huérfano de ubicaciones, muere con
+  fuera de la app (edición in place, conversión) y equivale a un **ítem
+  nuevo sin etiquetas**. El hash viejo, huérfano de apariciones, muere con
   el `--prune` siguiente y su `CASCADE` se lleva las asignaciones; hasta
-  entonces no molesta (sin ubicaciones `present`, la foto no aparece en el
+  entonces no molesta (sin apariciones `present`, la foto no aparece en el
   visor).
 - Huecos preparados para el ML (nada de fases ni modelos): columnas de
   procedencia, patrón de selección por parejas, marco de fases del ADR 0005
-  y futuras tablas de caras/embeddings **aparte** de `photo_tags`, con
-  `photo_hash` y versión de modelo (ADR 0002 § 10).
+  y futuras tablas de caras/embeddings **aparte** de `media_tags`, con
+  `media_hash` y versión de modelo (ADR 0002 § 10).
 
 ### 13. Visor: panel de etiquetas, `f` y `:tag`
 
@@ -406,6 +417,8 @@ las tablas de teclas **no cambian**: ninguna tecla nueva.
 - **`f`**: conmuta la asignación de `fav` (Decisión 8) con feedback
   optimista, reversión y error persistente si la escritura falla.
 - **`:tag`**: filtro por etiqueta (Decisión 11).
+- El modelo de UI de asignaciones es `MediaTag` (`ui/models.py`): lleva
+  nombre, `kind`, `status`, `source` y, si procede, la región.
 - Queda pendiente la sintaxis general de etiquetado (ver Pendientes): en
   esta entrega no se añaden teclas ni comandos de asignación, y no se puede
   crear ninguna etiqueta que no sea `fav` desde la UI.
@@ -447,7 +460,7 @@ descartada mientras no haya jerarquía. Su diseño no es parte de este ADR.
   reconstruir una tabla poblada.
 - Catálogo inspeccionable: `CHECK`s cerrados, nombres normalizados únicos,
   `fav` singleton garantizado por el esquema y unicidad de asignaciones por
-  `(foto, etiqueta, región)` también en el esquema, no en el código.
+  `(ítem, etiqueta, región)` también en el esquema, no en el código.
 - La UI no gana lógica de negocio: `storage/tags.py` sin Qt, reglas puras en
   `presentation.py`, la ventana nunca ejecuta SQL.
 - El visor no toma `index.lock` y escribe con transacciones mínimas: WAL +
@@ -462,13 +475,13 @@ descartada mientras no haya jerarquía. Su diseño no es parte de este ADR.
   depende de convenciones de nombre del usuario, y un etiquetado repetido o
   mal escrito genera etiquetas distintas que no se pueden unir: borrar las
   asignaciones de una de ellas y etiquetar de nuevo con la buena (el
-  `CASCADE` en `photo_tags.tag_id` lo permite; si la operación existiera,
+  `CASCADE` en `media_tags.tag_id` lo permite; si la operación existiera,
   exigiría confirmación explícita: sería la primera acción destructiva del
   proyecto).
 - Ampliar los `CHECK` cerrados (`kind`, `source`, `status`) exige
   reconstruir la tabla en SQLite; coste conocido y aceptado.
-- Tras actualizar el código, el visor exige un catálogo v4: hay que ejecutar
-  `foto-index` una vez antes de abrir la app.
+- Tras actualizar el código, el visor exige el esquema vigente: hay que
+  ejecutar `foto-index` una vez antes de abrir la app.
 - Con el indexador corriendo, una escritura del visor puede fallar
   (catálogo ocupado, disco, permisos): la UI debe reverter y mostrar el
   error, nunca callarlo.
@@ -476,7 +489,7 @@ descartada mientras no haya jerarquía. Su diseño no es parte de este ADR.
   catálogo: perder `.foto/` pierde también los favs.
 - Identidad estricta: editar el original desde fuera (edición in place,
   conversión) pierde el etiquetado de esa foto —en esta entrega, su `fav`—,
-  porque el contenido nuevo es una foto nueva sin etiquetas.
+  porque el contenido nuevo es un ítem nuevo sin etiquetas.
 - La migración añade dos tablas, cuatro índices y dos `CHECK` compuestos que
   hay que explicar, documentar y probar.
 
@@ -488,13 +501,31 @@ descartada mientras no haya jerarquía. Su diseño no es parte de este ADR.
 | XMP como fuente de verdad de etiquetas | Rectificado por decisión del proyectista: el catálogo gana inspectabilidad y esquema; XMP queda como exportación futurible y la importación no se contempla. |
 | Etiquetas anidadas (padre/hijo, con `parent_id`) | Descartado en la revisión del 2026-11-11: la taxonomía es plana; la jerarquía añade ciclos, herencia en filtrado y expansión de subárboles sin caso de uso real para una biblioteca personal. Agrupar queda en manos de convenciones de nombre. |
 | Fusión de etiquetas (`merged_into`) | Descartado en la revisión del 2026-11-11: no se da soporte a fusionar; la limpieza de etiquetas mal escritas será borrar sus asignaciones y reetiquetar. |
-| `id` entero de foto en `photo_tags` | El ADR 0002 descartó ids enteros de foto: la identidad es el hash de contenido; los ids de foto no estabilizan entre bibliotecas. |
-| Columna `favorite` en `photos` | Acoplaría el favorito al esquema de fotos y lo haría escribir `photos` desde la UI; como etiqueta `fav` reutiliza el mecanismo único y la conexión acotada. |
+| `id` entero de ítem en las asignaciones | El ADR 0002 descartó ids enteros: la identidad es el hash de contenido; los ids no estabilizan entre bibliotecas. |
+| Columna `favorite` en la tabla de ítems | Acoplaría el favorito al esquema y lo haría escribir la tabla de ítems desde la UI; como etiqueta `fav` reutiliza el mecanismo único y la conexión acotada. |
 | Valor `xmp_import` en `source` | No hay importación XMP; el `CHECK` cerrado es el que hace inspeccionable el catálogo. |
 | Una fase del indexador para etiquetas | Las etiquetas son escritura de usuario, no trabajo derivable del contenido; una fase las haría depender de pasadas y del lock. |
 | Regiones en píxeles | Dependen de la resolución del original; las proporcionales `[0,1]` sobre la imagen orientada son estables e independientes del tamaño. |
-| Índice único sin `COALESCE` | En SQLite los `NULL` no colisionan en los índices únicos: sin `COALESCE` se podrían duplicar las asignaciones de foto completa. |
+| Índice único sin `COALESCE` | En SQLite los `NULL` no colisionan en los índices únicos: sin `COALESCE` se podrían duplicar las asignaciones de ítem completo. |
 | Coexistencia temporal del favorito viejo y la etiqueta `fav` | Dos fuentes de verdad para el mismo concepto; el favorito en memoria nunca persistió, así que no hay datos que convertir ni usuarios que migrar. |
+
+### Situación anterior (2026-12-06)
+
+La decisión original de este ADR creó `tags` + `photo_tags` con el bump a
+`user_version = 4` (migración idempotente, `INSERT OR IGNORE` de `fav` con
+`:now`, sin datos que convertir) y, con el ADR 0007, amplió el `CHECK` de
+`photo_tags.source` reconstruyendo la tabla en el esquema v5: renombre a
+`photo_tags_v5_old`, tabla nueva con el `CHECK` ampliado, copia tal cual,
+soltado de la vieja y recreación de los tres índices
+(`photo_tags_assign_unique_idx`, `photo_tags_photo_idx`,
+`photo_tags_tag_idx`) byte a byte iguales a los del ADR 0006. La fase de
+este día renombró la tabla a `media_tags` con sus tres índices (esquema v10),
+en el paso de migración de [ADR-0000 § 5](0000-terminologia.md): un paso por
+ADR que toca el esquema, siempre in situ y conservando filas (incluidas las
+`rejected` y las con región). Los nombres de la época quedan solo en el DDL
+y las migraciones históricas de `src/foto/storage/catalog.py`. No se
+descartó ninguna alternativa de modelo: el cambio es de nombre, no de
+decisión.
 
 ## Decisiones pendientes y riesgos
 
@@ -515,7 +546,7 @@ descartada mientras no haya jerarquía. Su diseño no es parte de este ADR.
   sugerencias con teclado, fase propia del indexador y tabla de atributos de
   personas.
 - **Exportación XMP** (jamás importación), `:sort` por etiqueta, limpieza de
-  etiquetas huérfanas, índice sobre `photo_tags.created_at` cuando exista
+  etiquetas huérfanas, índice sobre `media_tags.created_at` cuando exista
   una vista «recién etiquetadas», y autocompletado del argumento de `:tag`.
 - **Consultas guardadas y colecciones inteligentes**: no entran en este ADR.
 - **Reversibilidad de la simplificación.** Si la taxonomía plana se quedara
@@ -524,6 +555,9 @@ descartada mientras no haya jerarquía. Su diseño no es parte de este ADR.
 - **Riesgo de pérdida**: hasta que exista la copia de seguridad (Fase 3),
   `.foto/` es la única copia de las etiquetas; manipularlo a mano es
   irreversible.
+- La evolución posterior de este ADR (renombrados de esquema e
+  identificadores) sigue el plan por ADR de
+  `prompts/media-library-terminologia-por-adr.md` (§ 8).
 
 > **Enmienda 2026-11-29.** Las menciones a `:tag` como filtro de esta sección
 > quedan sustituidas por `:filter` en la Fase C (P11: retirada total, sin

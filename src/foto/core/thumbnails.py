@@ -56,16 +56,16 @@ def reader_scaled_size(
     return scaled_width, scaled_height
 
 
-def _cache_key(photo_hash: str) -> str:
+def _cache_key(media_hash: str) -> str:
     """Normaliza el hash de contenido para usarlo como nombre de fichero."""
-    digest = photo_hash.removeprefix("sha256:")
+    digest = media_hash.removeprefix("sha256:")
     if len(digest) == 64 and all(character in string.hexdigits for character in digest):
         return digest.lower()
-    return hashlib.sha256(photo_hash.encode("utf-8")).hexdigest()
+    return hashlib.sha256(media_hash.encode("utf-8")).hexdigest()
 
 
 def cache_filename(
-    photo_hash: str,
+    media_hash: str,
     target_width: int,
     target_height: int,
     *,
@@ -80,7 +80,7 @@ def cache_filename(
         raise ValueError("Las dimensiones objetivo deben ser positivas")
     if version < 1:
         raise ValueError("La versión de caché debe ser positiva")
-    return f"{_cache_key(photo_hash)}-{target_width}x{target_height}-v{version}.jpg"
+    return f"{_cache_key(media_hash)}-{target_width}x{target_height}-v{version}.jpg"
 
 
 def eviction_candidates(

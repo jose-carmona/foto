@@ -66,7 +66,7 @@ def _seed(root: Path, count: int, favorites: tuple[int, ...]) -> Path:
             catalog.insert_file(
                 media_library_id=media_library_id,
                 rel_path=f"2024/foto{indice:03d}.jpg",
-                photo_hash=_hash(indice),
+                media_hash=_hash(indice),
                 size=5,
                 mtime_ns=1,
                 inode=indice + 1,

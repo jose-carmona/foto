@@ -94,7 +94,7 @@ def _build_v6_catalog(path: Path, photo_hashes: Sequence[str]) -> None:
 
 def _assignment_rows(catalog: Catalog) -> list[sqlite3.Row]:
     return catalog._conn.execute(
-        "SELECT photo_hash, tag_id, source, status, region_x FROM photo_tags "
+        "SELECT media_hash, tag_id, source, status, region_x FROM media_tags "
         "ORDER BY id"
     ).fetchall()
 
@@ -108,7 +108,7 @@ def test_fresh_catalog_creates_the_v7_schema():
         assert catalog.user_version() == SCHEMA_VERSION
         columns = [
             row["name"]
-            for row in catalog._conn.execute("PRAGMA table_info(photos)")
+            for row in catalog._conn.execute("PRAGMA table_info(media)")
         ]
         assert "apple_uuid" in columns
         indexes = [
@@ -117,7 +117,7 @@ def test_fresh_catalog_creates_the_v7_schema():
                 "SELECT name FROM sqlite_master WHERE type = 'index'"
             )
         ]
-        assert "photos_apple_uuid_idx" in indexes
+        assert "media_apple_uuid_idx" in indexes
     finally:
         catalog.close()
 
@@ -130,7 +130,7 @@ def test_v6_catalog_migrates_to_v7_preserving_rows(tmp_path):
     try:
         assert catalog.user_version() == SCHEMA_VERSION
         rows = catalog._conn.execute(
-            "SELECT hash, apple_uuid FROM photos ORDER BY hash"
+            "SELECT hash, apple_uuid FROM media ORDER BY hash"
         ).fetchall()
         assert [(str(row["hash"]), row["apple_uuid"]) for row in rows] == [
             (HASH_A, None),
@@ -150,7 +150,7 @@ def test_apple_uuid_partial_unique_index(tmp_path):
         catalog.commit()
         with pytest.raises(sqlite3.IntegrityError):
             catalog._conn.execute(
-                "UPDATE photos SET apple_uuid = ? WHERE hash = ?", (UUID, HASH_B)
+                "UPDATE media SET apple_uuid = ? WHERE hash = ?", (UUID, HASH_B)
             )
     finally:
         catalog.close()
@@ -159,7 +159,7 @@ def test_apple_uuid_partial_unique_index(tmp_path):
     catalog = Catalog.open(path)
     try:
         catalog._conn.execute(
-            "INSERT INTO photos (hash, extension, created_at, updated_at) "
+            "INSERT INTO media (hash, extension, created_at, updated_at) "
             "VALUES (?, '.jpg', ?, ?)",
             ("sha256:" + "c" * 64, NOW, NOW),
         )
@@ -179,7 +179,7 @@ def test_set_apple_uuid_follows_the_current_content(tmp_path):
         catalog.set_apple_uuid(HASH_B, UUID, LATER)
         catalog.commit()
         rows = catalog._conn.execute(
-            "SELECT hash, apple_uuid FROM photos WHERE apple_uuid IS NOT NULL"
+            "SELECT hash, apple_uuid FROM media WHERE apple_uuid IS NOT NULL"
         ).fetchall()
         assert [(str(row["hash"]), str(row["apple_uuid"])) for row in rows] == [
             (HASH_B, UUID)
@@ -198,7 +198,7 @@ def test_set_apple_uuid_only_touches_updated_at_when_it_changes(tmp_path):
         catalog.set_apple_uuid(HASH_A, UUID, LATER)
         catalog.commit()
         row = catalog._conn.execute(
-            "SELECT apple_uuid, updated_at FROM photos WHERE hash = ?", (HASH_A,)
+            "SELECT apple_uuid, updated_at FROM media WHERE hash = ?", (HASH_A,)
         ).fetchone()
         assert str(row["updated_at"]) == NOW
     finally:
@@ -212,7 +212,7 @@ def test_upsert_imported_favorite_creates_once_and_respects_manual(tmp_path):
     catalog = Catalog.open_in_memory()
     try:
         catalog._conn.execute(
-            "INSERT INTO photos (hash, extension, created_at, updated_at) "
+            "INSERT INTO media (hash, extension, created_at, updated_at) "
             "VALUES (?, '.jpg', ?, ?)",
             (HASH_A, NOW, NOW),
         )
@@ -240,7 +240,7 @@ def test_revoke_imported_favorite_only_touches_import_rows(tmp_path):
     catalog = Catalog.open_in_memory()
     try:
         catalog._conn.execute(
-            "INSERT INTO photos (hash, extension, created_at, updated_at) "
+            "INSERT INTO media (hash, extension, created_at, updated_at) "
             "VALUES (?, '.jpg', ?, ?)",
             (HASH_A, NOW, NOW),
         )
@@ -285,7 +285,7 @@ def test_imported_person_assignment_unique_per_region():
     catalog = Catalog.open_in_memory()
     try:
         catalog._conn.execute(
-            "INSERT INTO photos (hash, extension, created_at, updated_at) "
+            "INSERT INTO media (hash, extension, created_at, updated_at) "
             "VALUES (?, '.jpg', ?, ?)",
             (HASH_A, NOW, NOW),
         )
@@ -322,7 +322,7 @@ def test_delete_imported_assignment_removes_the_row():
     catalog = Catalog.open_in_memory()
     try:
         catalog._conn.execute(
-            "INSERT INTO photos (hash, extension, created_at, updated_at) "
+            "INSERT INTO media (hash, extension, created_at, updated_at) "
             "VALUES (?, '.jpg', ?, ?)",
             (HASH_A, NOW, NOW),
         )
@@ -348,14 +348,14 @@ def test_present_rel_paths_filters_by_location_and_status():
             name="otra", path=Path("/otras"), tier="fast", now=NOW
         )
         catalog._conn.execute(
-            "INSERT INTO photos (hash, extension, created_at, updated_at) "
+            "INSERT INTO media (hash, extension, created_at, updated_at) "
             "VALUES (?, '.jpg', ?, ?)",
             (HASH_A, NOW, NOW),
         )
         catalog.insert_file(
             media_library_id=first,
             rel_path="originals/1/1A.jpeg",
-            photo_hash=HASH_A,
+            media_hash=HASH_A,
             size=1,
             mtime_ns=1,
             inode=None,
@@ -365,7 +365,7 @@ def test_present_rel_paths_filters_by_location_and_status():
         catalog.insert_file(
             media_library_id=second,
             rel_path="originals/A/2A.jpeg",
-            photo_hash=HASH_A,
+            media_hash=HASH_A,
             size=1,
             mtime_ns=1,
             inode=None,

@@ -12,8 +12,8 @@ import json
 
 from foto.indexer.cli import main as index_main
 from foto.storage.catalog import CATALOG_FILE_NAME
-from foto.storage.library import FOTO_DIR_NAME, thumbs_dir
 from foto.storage.lock import LOCK_FILE_NAME
+from foto.storage.media_library import FOTO_DIR_NAME, thumbs_dir
 from foto.transfer.cli_export import main as export_main
 from foto.transfer.cli_import import main as import_main
 from foto.ui.app import load_photos

@@ -15,7 +15,7 @@ def test_compile_tag_term_uses_visible_statuses_and_hash() -> None:
     """El término se liga, corre por hash y cuenta solo estados visibles (D4)."""
     fragment, parameters = compile_filter(parse_filter("#fav"))
     assert fragment.startswith("AND (EXISTS (")
-    assert "pt.photo_hash = p.hash" in fragment
+    assert "pt.media_hash = p.hash" in fragment
     assert "pt.status IN ('confirmed', 'suggested')" in fragment
     assert "rejected" not in fragment
     assert "t.kind = 'system'" not in fragment

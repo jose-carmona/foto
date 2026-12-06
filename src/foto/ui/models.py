@@ -39,7 +39,7 @@ def _ui_region(assignment: TagAssignment) -> Region | None:
 
 
 @dataclass(frozen=True)
-class PhotoTag:
+class MediaTag:
     """Etiqueta asignada a una foto, tal como la consume la UI (ADR 0006).
 
     ``kind``/``status``/``source`` son los valores del esquema del catálogo
@@ -109,7 +109,7 @@ class Photo:
     place_municipality: str | None = None
     place_display_name: str | None = None
     place_address_json: str | None = None
-    tags: tuple[PhotoTag, ...] = ()
+    tags: tuple[MediaTag, ...] = ()
     path: Path | None = None
     canonical_rel_path: str | None = None
     #: Nombre de la biblioteca cuya aparición sirve la foto (ADR 0010).
@@ -118,7 +118,7 @@ class Photo:
     #: desmontado): *placeholder* fantasma con los datos del catálogo.
     available: bool = True
     other_libraries: tuple[str, ...] = ()
-    photo_hash: str | None = None
+    media_hash: str | None = None
 
     @property
     def favorite(self) -> bool:
@@ -146,12 +146,12 @@ class Photo:
         con las etiquetas como tupla de asignaciones del catálogo— y
         construye el objeto **una sola vez**. Sustituye a la copia campo a
         campo de ``_to_ui_photo``: la única conversión que queda es la de
-        las etiquetas (``TagAssignment`` → ``PhotoTag``), que cambia de
+        las etiquetas (``TagAssignment`` → ``MediaTag``), que cambia de
         forma en la frontera núcleo/UI. Ahí se normaliza también el origen
         de `y` de las regiones importadas (ADR 0009).
         """
         converted = tuple(
-            PhotoTag(
+            MediaTag(
                 name=tag.tag_name,
                 kind=tag.kind,
                 status=tag.status,

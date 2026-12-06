@@ -57,12 +57,12 @@ def two_disks(tmp_path) -> tuple[Path, Path, Path]:
             ("ssd", "2024/una.jpg", b"ssd-una"),
             ("usb", "archivos/tres.jpg", b"usb-tres"),
         ):
-            photo_hash = f"sha256:{hash_bytes(data)}"
-            catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
+            media_hash = f"sha256:{hash_bytes(data)}"
+            catalog.insert_photo(media_hash, ".jpg", "JPEG", NOW)
             catalog.insert_file(
                 media_library_id=ids[media_library_name],
                 rel_path=rel_path,
-                photo_hash=photo_hash,
+                media_hash=media_hash,
                 size=len(data),
                 mtime_ns=1,
                 inode=1,
@@ -170,8 +170,8 @@ def test_ghost_is_served_from_the_other_disk_when_it_exists(tmp_path):
             )
             for library in declared
         }
-        photo_hash = f"sha256:{hash_bytes(b'mismos-bytes')}"
-        catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
+        media_hash = f"sha256:{hash_bytes(b'mismos-bytes')}"
+        catalog.insert_photo(media_hash, ".jpg", "JPEG", NOW)
         for media_library_name, rel_path in (
             ("ssd", "z/doble.jpg"),
             ("usb", "a/doble.jpg"),
@@ -179,7 +179,7 @@ def test_ghost_is_served_from_the_other_disk_when_it_exists(tmp_path):
             catalog.insert_file(
                 media_library_id=ids[media_library_name],
                 rel_path=rel_path,
-                photo_hash=photo_hash,
+                media_hash=media_hash,
                 size=12,
                 mtime_ns=1,
                 inode=1,
@@ -222,7 +222,7 @@ def test_cached_thumbnail_survives_the_unmounted_volume(two_disks):
     assert not missing.exists()
 
     loaded = load_thumbnail(
-        missing, target, photo_hash=f"sha256:{hash_bytes(b'usb-tres')}", cache=cache
+        missing, target, media_hash=f"sha256:{hash_bytes(b'usb-tres')}", cache=cache
     )
 
     assert not loaded.isNull()
@@ -290,12 +290,12 @@ def test_reactivated_location_shows_empty_until_its_scan_runs(tmp_path):
             ("ssd", "una.jpg", b"ssd-una"),
             ("usb", "tres.jpg", b"usb-tres"),
         ):
-            photo_hash = f"sha256:{hash_bytes(data)}"
-            catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
+            media_hash = f"sha256:{hash_bytes(data)}"
+            catalog.insert_photo(media_hash, ".jpg", "JPEG", NOW)
             catalog.insert_file(
                 media_library_id=ids[media_library_name],
                 rel_path=rel_path,
-                photo_hash=photo_hash,
+                media_hash=media_hash,
                 size=len(data),
                 mtime_ns=1,
                 inode=1,

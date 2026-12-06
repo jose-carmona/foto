@@ -1574,7 +1574,7 @@ class PhotoWindow(QMainWindow):
             photo = self.photos.get(key)
             if photo is None or photo.path is None or key in self.thumbnails:
                 continue
-            requests.append((key, photo.path, photo.photo_hash))
+            requests.append((key, photo.path, photo.media_hash))
         self._thumbnail_loader(requests)
         self._trim_thumbnails()
 
@@ -2553,7 +2553,7 @@ class PhotoWindow(QMainWindow):
             return
         updated = with_favorite_tag(photo, not photo.favorite)
         self._apply_photo_update(updated)
-        if self.tag_connection is None or photo.photo_hash is None:
+        if self.tag_connection is None or photo.media_hash is None:
             # Demo y pruebas: el conmutado queda solo en memoria.
             message = "favorito" if updated.favorite else "sin favorito"
             self.status.show_message(message, 2000)
@@ -2561,7 +2561,7 @@ class PhotoWindow(QMainWindow):
         try:
             persisted = toggle_favorite(
                 self.tag_connection,
-                photo.photo_hash,
+                photo.media_hash,
                 now=datetime.now(UTC).isoformat(),
             )
         except CatalogError as exc:

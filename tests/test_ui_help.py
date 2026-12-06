@@ -76,7 +76,7 @@ def _make_window(qapp) -> PhotoWindow:
         dimensions="6000 × 4000",
         size="2 MB",
         location="",
-        photo_hash="sha256:a",
+        media_hash="sha256:a",
     )
     window = PhotoWindow(
         [photo],

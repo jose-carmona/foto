@@ -3,7 +3,8 @@
 El diálogo de primera ejecución persiste la declaración de la biblioteca en
 ``version = 3`` (``[[media_library]]``, ADR 0001): la carga y la escritura
 viven en ``storage/config.py``; la UI solo pide el cambio y muestra el
-resultado, incluido el aviso único de formato antiguo en la barra de estado.
+resultado, incluidos los avisos únicos en la barra de estado (el de formato
+antiguo de config y el de la variable de entorno heredada, ADR 0008).
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from PySide6.QtCore import QObject, QProcess, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QFont, QGuiApplication, QIcon, QImage, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
-from foto.core.errors import CatalogError, LibraryError
+from foto.core.errors import CatalogError, MediaLibraryError
 from foto.core.filter_query import FilterExpr, parse_filter
 from foto.core.library import LibraryLoadCancelled, load_from_catalog
 from foto.storage.availability import AVAILABLE, availability_state
@@ -36,7 +37,7 @@ from foto.storage.config import (
     load_config,
     save_config,
 )
-from foto.storage.library import foto_dir, thumbs_dir
+from foto.storage.media_library import foto_dir, thumbs_dir
 from foto.storage.resolver import resolve_media_libraries, resolve_metadata_dir
 from foto.storage.tags import FAVORITE_TAG, Tag, connect_read_write
 from foto.ui.activity import ActivityTracker
@@ -57,12 +58,13 @@ _RAW_EXTENSIONS = {".arw", ".cr2", ".dng", ".nef", ".raf"}
 # resolutores, y sus overrides de CLI no se persisten en config.toml.
 UI_EPILOG = """\
 bibliotecas (ADR 0010): cada raíz declarada es una biblioteca y se declara
-  solo en config.toml, con [[media_library]] en version = 3 (los formatos
+  en config.toml, con [[media_library]] en version = 3 (los formatos
   antiguos [library].path, version = 1, y [[library.locations]], version = 2,
-  se convierten al leer). No existe --library: si la variable de entorno
-  histórica de biblioteca está definida, error explícito. Sin declaración,
-  el diálogo de primera ejecución persiste una única entrada default en
-  version = 3 (la UI nunca escribe [[media_library]] adicionales).
+  se convierten al leer). FOTO_MEDIA_LIBRARY declara una biblioteca
+  adicional (se añade a las de config); FOTO_LIBRARY se lee con aviso.
+  No existe --library. Sin declaración, el diálogo de primera ejecución
+  persiste una única entrada default en version = 3 (la UI nunca escribe
+  [[media_library]] adicionales).
 precedencia de la metainformación (.foto, ADR 0008):
   1. --metadata PATH
   2. FOTO_METADATA
@@ -95,15 +97,17 @@ def _build_ui_parser() -> argparse.ArgumentParser:
 
 def _resolve_before_dialog(
     args: argparse.Namespace,
-) -> tuple[AppConfig, tuple[MediaLibrary, ...]]:
-    """Config y bibliotecas declaradas según la cadena compartida (ADR 0010).
+) -> tuple[AppConfig, tuple[MediaLibrary, ...], str | None]:
+    """Config, bibliotecas declaradas y aviso del entorno (ADR 0008/0010).
 
     El diálogo de primera ejecución queda como último nivel del llamador,
     nunca como paso del resolvedor. Los overrides de CLI no se persisten.
+    El aviso es el del entorno heredado (``MediaLibraryResolution.warning``):
+    la ventana lo muestra en la barra de estado, junto al de config.
     """
     config = load_config(args.config)
-    media_libraries = resolve_media_libraries(config_path=args.config)
-    return config, media_libraries
+    resolution = resolve_media_libraries(config_path=args.config)
+    return config, resolution.libraries, resolution.warning
 
 
 def _resolve_metadata_dir(
@@ -186,12 +190,12 @@ def _placeholder_icon(path: Path) -> QIcon:
     return QIcon(pixmap)
 
 
-def _metadata_dir_for(library_path: Path, metadata_dir: Path | None) -> Path:
+def _metadata_dir_for(media_library_path: Path, metadata_dir: Path | None) -> Path:
     """Directorio de metadatos efectivo (ADR 0008)."""
-    return metadata_dir if metadata_dir is not None else foto_dir(library_path)
+    return metadata_dir if metadata_dir is not None else foto_dir(media_library_path)
 
 
-def load_photos(library_path: Path, metadata_dir: Path | None = None) -> list[Photo]:
+def load_photos(media_library_path: Path, metadata_dir: Path | None = None) -> list[Photo]:
     """Carga las fotos del catálogo de la biblioteca (fuente de verdad, ADR 0010).
 
     La UI no resuelve ubicaciones ni las lista: abre el catálogo por la
@@ -201,7 +205,7 @@ def load_photos(library_path: Path, metadata_dir: Path | None = None) -> list[Ph
     conexión); el arranque real usa ``load_library``, que comparte una
     única conexión solo-lectura (T1.3).
     """
-    resolved_dir = _metadata_dir_for(library_path, metadata_dir)
+    resolved_dir = _metadata_dir_for(media_library_path, metadata_dir)
 
     catalog_path = resolved_dir / CATALOG_FILE_NAME
     if not catalog_path.exists():
@@ -316,7 +320,7 @@ def _library_snapshot(
 
 
 def load_library(
-    library_path: Path,
+    media_library_path: Path,
     metadata_dir: Path | None = None,
     *,
     should_continue: Callable[[], bool] | None = None,
@@ -337,7 +341,7 @@ def load_library(
     comprueba por foto; al cortar se lanza ``LibraryLoadCancelled`` y la
     conexión se cierra igualmente en el ``finally``.
     """
-    resolved_dir = _metadata_dir_for(library_path, metadata_dir)
+    resolved_dir = _metadata_dir_for(media_library_path, metadata_dir)
 
     catalog_path = resolved_dir / CATALOG_FILE_NAME
     if not catalog_path.exists():
@@ -397,7 +401,7 @@ class LibraryLoadPhases:
 
 
 def load_library_phases(
-    library_path: Path,
+    media_library_path: Path,
     metadata_dir: Path | None = None,
     *,
     should_continue: Callable[[], bool] | None = None,
@@ -436,7 +440,7 @@ def load_library_phases(
     No se crea ningún objeto Qt, no se escribe nada y no se abre la BD dos
     veces (ADR 0011, Decisiones 3 y 4).
     """
-    resolved_dir = _metadata_dir_for(library_path, metadata_dir)
+    resolved_dir = _metadata_dir_for(media_library_path, metadata_dir)
     catalog_path = resolved_dir / CATALOG_FILE_NAME
     if not catalog_path.exists():
         raise FileNotFoundError(
@@ -564,14 +568,14 @@ def load_libraries(metadata_dir: Path) -> tuple[MediaLibraryStatus, ...]:
         catalog.close()
 
 
-def load_tags(library_path: Path, metadata_dir: Path | None = None) -> list[Tag]:
+def load_tags(media_library_path: Path, metadata_dir: Path | None = None) -> list[Tag]:
     """Carga el vocabulario de etiquetas del catálogo (ADR 0006).
 
     Solo lectura, igual que ``load_photos``: el visor exige un catálogo ya
     creado y migrado por ``foto-index``. Variante de una sola carga (T1.3):
     el arranque real usa ``load_library``.
     """
-    catalog_path = _metadata_dir_for(library_path, metadata_dir) / CATALOG_FILE_NAME
+    catalog_path = _metadata_dir_for(media_library_path, metadata_dir) / CATALOG_FILE_NAME
     if not catalog_path.exists():
         raise FileNotFoundError(
             "No se encontró el índice de la biblioteca. Ejecuta 'foto-index' "
@@ -630,14 +634,14 @@ class LibraryLoadWorker(QObject):
 
     def __init__(
         self,
-        library_path: Path,
+        media_library_path: Path,
         metadata_dir: Path,
         *,
         filter_expr: FilterExpr | None = None,
         filter_mode: bool = False,
     ) -> None:
         super().__init__()
-        self._library_path = library_path
+        self._media_library_path = media_library_path
         self._metadata_dir = metadata_dir
         self._filter_expr = filter_expr
         self._filter_mode = filter_mode
@@ -673,7 +677,7 @@ class LibraryLoadWorker(QObject):
                     opciones["filter_expr"] = self._filter_expr
                     opciones["single_phase"] = True
                 phases = load_library_phases(
-                    self._library_path, self._metadata_dir, **opciones
+                    self._media_library_path, self._metadata_dir, **opciones
                 )
             except LibraryLoadCancelled:
                 return
@@ -710,13 +714,15 @@ class LibraryLoadWorker(QObject):
 class MainWindow(PhotoWindow):
     def __init__(
         self,
-        library_path: Path,
+        media_library_path: Path,
         config: AppConfig,
         metadata_dir: Path | None = None,
+        *,
+        environment_warning: str | None = None,
     ) -> None:
-        self.library_path = library_path
+        self.media_library_path = media_library_path
         self.config = config
-        self._metadata_dir = _metadata_dir_for(library_path, metadata_dir)
+        self._metadata_dir = _metadata_dir_for(media_library_path, metadata_dir)
         self._catalog_path = self._metadata_dir / CATALOG_FILE_NAME
         # Fase C: único registrador de ocupación de la app. El token
         # ``filter`` ya estaba reservado por la feature del indicador: aquí
@@ -775,21 +781,28 @@ class MainWindow(PhotoWindow):
         self._total_count: int | None = None
         self._has_more = False
         self._pending_append: list[Photo] = []
-        # Aviso único de formato antiguo (ADR 0001): la barra de estado lo
-        # muestra una vez al arrancar, después del mensaje de bienvenida.
-        if config.legacy_warning is not None:
-            legacy_warning = config.legacy_warning
+        # Avisos únicos al arrancar (ADR 0001 y enmienda del ADR 0008):
+        # la barra de estado los muestra una vez, después del mensaje de
+        # bienvenida; el de config y el del entorno se concatenan si los dos
+        # existen.
+        arranque_warnings = [
+            warning
+            for warning in (config.legacy_warning, environment_warning)
+            if warning is not None
+        ]
+        if arranque_warnings:
+            aviso = " ".join(arranque_warnings)
             # Con contexto: el temporizador se cancela si la ventana se
             # destruye antes de disparar.
             QTimer.singleShot(
-                400, self, lambda: self.status.show_message(legacy_warning, 8000)
+                400, self, lambda: self.status.show_message(aviso, 8000)
             )
         self.activity.begin("catalog")
-        self._start_library_load(library_path, self._metadata_dir)
+        self._start_library_load(media_library_path, self._metadata_dir)
 
     def _start_library_load(
         self,
-        library_path: Path,
+        media_library_path: Path,
         metadata_dir: Path,
         *,
         filter_expr: FilterExpr | None = None,
@@ -804,7 +817,7 @@ class MainWindow(PhotoWindow):
         de dos fases no cambian.
         """
         self._loader = LibraryLoadWorker(
-            library_path, metadata_dir, filter_expr=filter_expr, filter_mode=filter_mode
+            media_library_path, metadata_dir, filter_expr=filter_expr, filter_mode=filter_mode
         )
         self._loader_thread = QThread(self)
         self._loader.moveToThread(self._loader_thread)
@@ -1027,7 +1040,7 @@ class MainWindow(PhotoWindow):
         if not self._visible_count():
             self.set_library_loading(True)
         self._start_library_load(
-            self.library_path, self._metadata_dir, filter_expr=expr, filter_mode=True
+            self.media_library_path, self._metadata_dir, filter_expr=expr, filter_mode=True
         )
 
     def _cancel_filter(self) -> None:
@@ -1104,7 +1117,7 @@ class MainWindow(PhotoWindow):
         self.status.show_error(message)
 
     def _window_title(self) -> str:
-        return f"foto — {self.library_path.name}"
+        return f"foto — {self.media_library_path.name}"
 
     def closeEvent(self, event):
         # Cierre a mitad de carga o con miniaturas en vuelo (T2.6): mismo
@@ -1164,7 +1177,7 @@ def main() -> None:
     apply_theme(app)
 
     try:
-        config, media_libraries = _resolve_before_dialog(args)
+        config, media_libraries, environment_warning = _resolve_before_dialog(args)
     except ConfigError as exc:
         QMessageBox.critical(None, "foto", str(exc))
         sys.exit(1)
@@ -1193,13 +1206,13 @@ def main() -> None:
         if not directory:
             sys.exit(0)
 
-        library_path = Path(directory).resolve()
+        media_library_path = Path(directory).resolve()
         config = AppConfig(
             config_path=config.config_path,
             media_libraries=(
                 MediaLibrary(
                     name=DEFAULT_MEDIA_LIBRARY_NAME,
-                    path=library_path,
+                    path=media_library_path,
                     tier=DEFAULT_MEDIA_LIBRARY_TIER,
                 ),
             ),
@@ -1217,16 +1230,19 @@ def main() -> None:
 
         media_libraries = config.media_libraries
 
-    library_path = media_libraries[0].path
+    media_library_path = media_libraries[0].path
 
     try:
         metadata_dir = _resolve_metadata_dir(media_libraries, args)
-    except (ConfigError, LibraryError) as exc:
+    except (ConfigError, MediaLibraryError) as exc:
         QMessageBox.critical(None, "foto", f"Metainformación inválida: {exc}")
         sys.exit(1)
 
     try:
-        window = MainWindow(library_path, config, metadata_dir)
+        window = MainWindow(
+            media_library_path, config, metadata_dir,
+            environment_warning=environment_warning,
+        )
     except SystemExit:
         raise
     except (OSError, RuntimeError) as exc:

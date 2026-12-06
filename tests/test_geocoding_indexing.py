@@ -148,7 +148,7 @@ def test_new_catalog_has_geocode_cells_and_run_phases(tmp_path):
         }
         assert {"geocode_cells", "run_phases"} <= tables
         columns = {
-            str(row[1]) for row in catalog._conn.execute("PRAGMA table_info(photos)")
+            str(row[1]) for row in catalog._conn.execute("PRAGMA table_info(media)")
         }
         for name in (
             "place_status",
@@ -174,7 +174,7 @@ def test_migration_from_v1_keeps_data_and_bumps_version(tmp_path):
     catalog = Catalog.open(path)
     try:
         assert catalog.user_version() == SCHEMA_VERSION
-        row = catalog._conn.execute("SELECT * FROM photos").fetchone()
+        row = catalog._conn.execute("SELECT * FROM media").fetchone()
         assert row["gps_latitude"] == 40.4168
         assert row["place_status"] == "pending"
         candidates = catalog.count_geocode_candidates(full=False)
@@ -294,7 +294,7 @@ def test_migration_from_v2_adds_detail_and_marks_old_cells(tmp_path):
         }
         assert {"municipality", "display_name", "address_json", "zoom"} <= cell_columns
         photo_columns = {
-            str(row[1]) for row in catalog._conn.execute("PRAGMA table_info(photos)")
+            str(row[1]) for row in catalog._conn.execute("PRAGMA table_info(media)")
         }
         assert {
             "place_municipality",
@@ -312,7 +312,7 @@ def test_migration_from_v2_adds_detail_and_marks_old_cells(tmp_path):
         # hasta que la siguiente pasada las repone.
         rows = {
             r["hash"]: r["place_status"]
-            for r in catalog._conn.execute("SELECT hash, place_status FROM photos")
+            for r in catalog._conn.execute("SELECT hash, place_status FROM media")
         }
         assert rows["sha256:" + "9" * 64] == "pending"
         assert rows["sha256:" + "8" * 64] == "pending"
@@ -337,7 +337,7 @@ def test_next_run_refreshes_a_poor_cell_without_full(tmp_path):
     assert summary.geocode.cache_hits == 0
     catalog = Catalog.open(path)
     try:
-        row = catalog._conn.execute("SELECT * FROM photos WHERE place_status = 'ok'").fetchone()
+        row = catalog._conn.execute("SELECT * FROM media WHERE place_status = 'ok'").fetchone()
         assert row["place_country"] == "España"
         assert row["place_city"] == "Madrid"
         cell = catalog._conn.execute("SELECT zoom FROM geocode_cells").fetchone()
@@ -391,7 +391,7 @@ def test_update_place_guards_ok_state(tmp_path):
     try:
         catalog.insert_photo(photo, ".jpg", "JPEG", "2026-02-02T00:00:00")
         catalog.update_place(photo, MADRID_RECORD, "2026-02-02T00:00:00")
-        row = catalog._conn.execute("SELECT * FROM photos").fetchone()
+        row = catalog._conn.execute("SELECT * FROM media").fetchone()
         assert row["place_status"] == "ok"
         assert row["place_city"] == "Madrid"
         assert row["place_error"] is None
@@ -411,7 +411,7 @@ def test_update_place_stores_the_full_service_detail(tmp_path):
     try:
         catalog.insert_photo(photo, ".jpg", "JPEG", "2026-02-02T00:00:00")
         catalog.update_place(photo, record, "2026-02-02T00:00:00")
-        row = catalog._conn.execute("SELECT * FROM photos").fetchone()
+        row = catalog._conn.execute("SELECT * FROM media").fetchone()
         assert row["place_municipality"] == "Arcachón"
         assert row["place_display_name"] == record.display_name
         assert row["place_address_json"] == record.address_json
@@ -466,7 +466,7 @@ def test_update_metadata_assigns_place_status_from_gps(tmp_path):
             "2026-02-02",
         )
         catalog.update_metadata(photo_no_gps, PhotoMetadata(width=10), "2026-02-02")
-        rows = catalog._conn.execute("SELECT hash, place_status FROM photos").fetchall()
+        rows = catalog._conn.execute("SELECT hash, place_status FROM media").fetchall()
         status = {row["hash"]: row["place_status"] for row in rows}
         assert status[photo] == "pending"
         assert status[photo_no_gps] == "none"
@@ -486,7 +486,7 @@ def test_update_metadata_never_downgrades_ok_place(tmp_path):
             "2026-02-02",
         )
         row = catalog._conn.execute(
-            "SELECT place_status FROM photos"
+            "SELECT place_status FROM media"
         ).fetchone()
         assert row["place_status"] == "ok"
     finally:

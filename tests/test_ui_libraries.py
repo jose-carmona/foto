@@ -68,12 +68,12 @@ def library(tmp_path) -> Path:
             ("ssd", "2024/una.jpg", SSD_DATA),
             ("usb", "archivos/tres.jpg", USB_DATA),
         ):
-            photo_hash = f"sha256:{hash_bytes(data)}"
-            catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
+            media_hash = f"sha256:{hash_bytes(data)}"
+            catalog.insert_photo(media_hash, ".jpg", "JPEG", NOW)
             catalog.insert_file(
                 media_library_id=ids[media_library_name],
                 rel_path=rel_path,
-                photo_hash=photo_hash,
+                media_hash=media_hash,
                 size=len(data),
                 mtime_ns=1,
                 inode=1,

@@ -39,11 +39,11 @@ def _fresh_catalog() -> Catalog:
 
 
 def _seed_photos(catalog: Catalog) -> None:
-    for photo_hash in (PHOTO_A, PHOTO_B, PHOTO_C, PHOTO_D):
+    for media_hash in (PHOTO_A, PHOTO_B, PHOTO_C, PHOTO_D):
         catalog.connection.execute(
-            "INSERT INTO photos (hash, extension, metadata_status, created_at, "
+            "INSERT INTO media (hash, extension, metadata_status, created_at, "
             "updated_at) VALUES (?, '.jpg', 'ok', ?, ?)",
-            (photo_hash, NOW_OLD, NOW_OLD),
+            (media_hash, NOW_OLD, NOW_OLD),
         )
 
 
@@ -58,7 +58,7 @@ def _seed_tag(catalog: Catalog, name: str, normalized: str, kind: str) -> int:
 
 def _seed_assignment(
     catalog: Catalog,
-    photo_hash: str,
+    media_hash: str,
     tag_id: int,
     *,
     source: str = "manual",
@@ -72,21 +72,21 @@ def _seed_assignment(
         region if region is not None else (None, None, None, None)
     )
     catalog.connection.execute(
-        "INSERT INTO photo_tags (photo_hash, tag_id, source, status, confidence, "
+        "INSERT INTO media_tags (media_hash, tag_id, source, status, confidence, "
         "region_x, region_y, region_w, region_h, created_at, updated_at) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (photo_hash, tag_id, source, status, confidence, *region_values,
+        (media_hash, tag_id, source, status, confidence, *region_values,
          created_at, updated_at),
     )
 
 
 def _set_place(
-    catalog: Catalog, photo_hash: str, *, status: str, updated_at: str = NOW_OLD
+    catalog: Catalog, media_hash: str, *, status: str, updated_at: str = NOW_OLD
 ) -> None:
     catalog.connection.execute(
-        "UPDATE photos SET place_status = ?, place_country = 'Viejo', "
+        "UPDATE media SET place_status = ?, place_country = 'Viejo', "
         "place_updated_at = ? WHERE hash = ?",
-        (status, updated_at, photo_hash),
+        (status, updated_at, media_hash),
     )
 
 
@@ -149,12 +149,12 @@ def _places_file() -> model.PlacesFile:
     )
 
 
-def _photo_row(catalog: Catalog, photo_hash: str) -> sqlite3.Row:
+def _photo_row(catalog: Catalog, media_hash: str) -> sqlite3.Row:
     return catalog.connection.execute(
         "SELECT place_status, place_country, place_city, place_display_name, "
         "place_address_json, place_error, place_updated_at "
-        "FROM photos WHERE hash = ?",
-        (photo_hash,),
+        "FROM media WHERE hash = ?",
+        (media_hash,),
     ).fetchone()
 
 
@@ -162,7 +162,7 @@ def _assignment_rows(catalog: Catalog) -> list[sqlite3.Row]:
     return catalog.connection.execute(
         "SELECT pt.source, pt.status, pt.confidence, pt.region_x, pt.region_y, "
         "pt.region_w, pt.region_h, pt.created_at, pt.updated_at, "
-        "t.name_normalized FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id "
+        "t.name_normalized FROM media_tags pt JOIN tags t ON t.id = pt.tag_id "
         "ORDER BY t.name_normalized"
     ).fetchall()
 
@@ -202,9 +202,9 @@ def _logical_dump(catalog: Catalog) -> list[tuple]:
     rows: list[tuple] = []
     for table, columns in (
         ("tags", ("name_normalized", "kind")),
-        ("photo_tags", ("photo_hash", "tag_id", "source", "status", "confidence",
+        ("media_tags", ("media_hash", "tag_id", "source", "status", "confidence",
                         "region_x", "region_y", "region_w", "region_h")),
-        ("photos", ("hash", "place_status", "place_country", "place_updated_at")),
+        ("media", ("hash", "place_status", "place_country", "place_updated_at")),
     ):
         query = f"SELECT {', '.join(columns)} FROM {table} ORDER BY 1"
         rows.extend(
@@ -372,7 +372,7 @@ def test_duplicate_assignment_in_file_is_not_duplicated():
 
         assert counters.assignments_applied == 1
         assert counters.assignments_existing == 1
-        count = catalog.connection.execute("SELECT COUNT(*) FROM photo_tags").fetchone()[0]
+        count = catalog.connection.execute("SELECT COUNT(*) FROM media_tags").fetchone()[0]
         assert count == 1
     finally:
         catalog.close()
@@ -489,12 +489,12 @@ def test_places_transaction_rolls_back_on_failure(monkeypatch):
         original_update_place = catalog.update_place
         calls = 0
 
-        def failing_update_place(photo_hash, record, now):
+        def failing_update_place(media_hash, record, now):
             nonlocal calls
             calls += 1
             if calls == 2:
                 raise RuntimeError("fallo simulado a mitad del fichero")
-            return original_update_place(photo_hash, record, now)
+            return original_update_place(media_hash, record, now)
 
         monkeypatch.setattr(catalog, "update_place", failing_update_place)
         with pytest.raises(RuntimeError, match="fallo simulado"):
@@ -534,7 +534,7 @@ def test_from_dict_rejects_unknown_format_and_version():
         model.tags_file_from_dict({"format": "foto/otro", "version": 1})
     with pytest.raises(TransferError, match="más nueva"):
         model.tags_file_from_dict(
-            {"format": "foto/tags", "version": 2, "generated_at": NOW_FILE,
+            {"format": "foto/tags", "version": 3, "generated_at": NOW_FILE,
              "tags": [], "assignments": []}
         )
     with pytest.raises(TransferError, match="desconocida"):
@@ -544,10 +544,37 @@ def test_from_dict_rejects_unknown_format_and_version():
         )
 
 
+def test_from_dict_accepts_v1_files_with_the_old_key():
+    """La v1 se lee con la clave ``photo`` y la versión viaja al modelo."""
+    payload = model.tags_file_to_dict(_tags_file())
+    payload["version"] = 1
+    for assignment in payload["assignments"]:
+        assignment["photo"] = assignment.pop("media")
+    data = model.tags_file_from_dict(payload)
+
+    assert data.format_version == 1
+    assert data.assignments[0].photo == PHOTO_A
+
+    places_payload = model.places_file_to_dict(_places_file())
+    places_payload["version"] = 1
+    for place in places_payload["places"]:
+        place["photo"] = place.pop("media")
+    places = model.places_file_from_dict(places_payload)
+
+    assert places.format_version == 1
+    assert [place.photo for place in places.places] == [
+        PHOTO_A,
+        PHOTO_B,
+        PHOTO_C,
+        PHOTO_D,
+        PHOTO_MISSING,
+    ]
+
+
 def test_from_dict_rejects_missing_tag_reference():
     payload = model.tags_file_to_dict(_tags_file())
     payload["assignments"] = [
-        {"photo": PHOTO_A, "tag": "ausente", "source": "manual",
+        {"media": PHOTO_A, "tag": "ausente", "source": "manual",
          "status": "confirmed", "confidence": None, "region": None,
          "created_at": NOW_FILE, "updated_at": NOW_FILE}
     ]
@@ -557,7 +584,7 @@ def test_from_dict_rejects_missing_tag_reference():
 
 def test_from_dict_rejects_bad_values():
     payload = model.tags_file_to_dict(_tags_file())
-    payload["assignments"][0]["photo"] = "sha256:corto"
+    payload["assignments"][0]["media"] = "sha256:corto"
     with pytest.raises(TransferError, match="hash de foto mal formado"):
         model.tags_file_from_dict(payload)
 
@@ -643,6 +670,48 @@ def test_cli_imports_both_files(tmp_path, capsys):
         catalog.close()
 
 
+def test_cli_imports_a_v1_file_with_the_same_counters(tmp_path, capsys):
+    """Un fichero v1 se importa igual que su equivalente v2 y avisa en stderr.
+
+    Mismo merge, mismos contadores y filas; el aviso es una línea a stderr
+    y no cambia el código de salida (enmienda del ADR 0007, 2026-12-06).
+    """
+    root = tmp_path / "biblioteca"
+    _seeded_library(root)
+    tags_path, places_path = _write_files(tmp_path)
+    for path in (tags_path, places_path):
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload["version"] = 1
+        section = "assignments" if "assignments" in payload else "places"
+        for entry in payload[section]:
+            entry["photo"] = entry.pop("media")
+        if "counts" in payload and "media" in payload["counts"]:
+            payload["counts"]["photos"] = payload["counts"].pop("media")
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+    code = main(
+        ["--config", str(_config_for(tmp_path, root)), "--tags", str(tags_path),
+         "--places", str(places_path), "--json"]
+    )
+    captured = capsys.readouterr()
+    summary = json.loads(captured.out)
+
+    assert code == 1  # el mismo código que el equivalente v2 (aviso sin force)
+    assert summary["totals"]["tags_created"] == 2
+    assert summary["totals"]["assignments_applied"] == 2
+    assert summary["totals"]["places_filled"] == 2
+    assert "formato v1" in captured.err
+    assert "'photo'" in captured.err
+
+    catalog = Catalog.open_read_only(root / ".foto" / "catalog.sqlite")
+    try:
+        rows = _assignment_rows(catalog)
+        assert all(row["source"] == "import" for row in rows)
+        assert _photo_row(catalog, PHOTO_A)["place_updated_at"] is not None
+    finally:
+        catalog.close()
+
+
 def test_cli_import_is_idempotent_through_the_cli(tmp_path, capsys):
     root = tmp_path / "biblioteca"
     _seeded_library(root)
@@ -706,7 +775,7 @@ def test_cli_invalid_file_returns_2_without_writes(tmp_path, capsys):
     _seeded_library(root)
     tags_path, _ = _write_files(tmp_path)
     payload = json.loads(tags_path.read_text(encoding="utf-8"))
-    payload["version"] = 2
+    payload["version"] = 3  # más nueva que la soportada
     tags_path.write_text(json.dumps(payload), encoding="utf-8")
 
     code = main(["--config", str(_config_for(tmp_path, root)), "--tags", str(tags_path)])

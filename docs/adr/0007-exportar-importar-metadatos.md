@@ -7,14 +7,16 @@
   no son reconstruibles desde los originales: dos ficheros JSON (`tags.json` y
   `places.json`), las herramientas CLI `foto-export` / `foto-import` (sin Qt),
   la semántica de merge aditivo y la ampliación del `CHECK` de
-  `photo_tags.source` con el valor `'import'` (migración a esquema v5). Quedan
+  `media_tags.source` con el valor `'import'` (migración a esquema v5). Quedan
   fuera los metadatos EXIF incrustados (que siguen en los originales), las
   fotos, los sidecars XMP (ni exportar —futurible del ADR 0006— ni importar
   —prohibido—), la UI (nada de comandos `:` ni diálogos), la sincronización a
   la baja (`--sync`/`--replace`, descartada) y la copia de seguridad automática
   de la Fase 3. El pipeline de fases del indexador no cambia.
 
-> Vocabulario: biblioteca / media library; véase [ADR 0000](0000-terminologia.md).
+> Vocabulario: biblioteca / media library (directorio de fotos y vídeos a
+> indexar); véase [ADR 0000](0000-terminologia.md), del que toma los nombres
+> de tablas y columnas vigentes.
 
 ## Contexto
 
@@ -39,13 +41,13 @@ originales intactos, escritura solo en `.foto/` (más el fichero de exportación
 que el usuario pida), `core/`, `storage/` y la nueva `transfer/` sin Qt, sin
 dependencias nuevas de runtime (`json` y stdlib bastan), `PRAGMA
 user_version` con migraciones idempotentes, WAL y escritor único con
-`index.lock` para quien escribe en `photos`.
+`index.lock` para quien escribe en la tabla de ítems.
 
 ## Decisión
 
 ### 1. Motivo: lo no reconstruible se respalda; lo costoso se conserva
 
-- Las **etiquetas** (`tags` + `photo_tags`, incluido el favorito `fav`) no son
+- Las **etiquetas** (`tags` + `media_tags`, incluido el favorito `fav`) no son
   reconstruibles: son metadatos de usuario y exigen copia de seguridad
   (consecuencia negativa del ADR 0006). Este formato es su vía de respaldo y
   su vía de migración entre bibliotecas.
@@ -72,7 +74,7 @@ Se generan **dos ficheros por biblioteca y por tipo**, con nombre fijo:
 Nunca un fichero combinado: mezclar lo imprescindible con lo descartable
 obligaría a importar direcciones para recuperar favoritos.
 
-### 3. Formato de los ficheros (v1, congelado)
+### 3. Formato de los ficheros (v2, vigente; se lee la v1)
 
 UTF-8, `indent=2`, `ensure_ascii=False`, terminados en `\n`. **Orden
 determinista**: dos exportaciones seguidas sin cambios producen el mismo
@@ -85,7 +87,7 @@ las miniaturas y la configuración.
 ```json
 {
   "format": "foto/tags",
-  "version": 1,
+  "version": 2,
   "generated_at": "2026-11-12T10:00:00+00:00",
   "counts": {"tags": 42, "assignments": 1200},
   "tags": [
@@ -99,7 +101,7 @@ las miniaturas y la configuración.
   ],
   "assignments": [
     {
-      "photo": "sha256:<64 hex>",
+      "media": "sha256:<64 hex>",
       "tag": "lisboa",
       "source": "manual",
       "status": "confirmed",
@@ -117,12 +119,12 @@ las miniaturas y la configuración.
 ```json
 {
   "format": "foto/places",
-  "version": 1,
+  "version": 2,
   "generated_at": "2026-11-12T10:00:00+00:00",
-  "counts": {"photos": 800},
+  "counts": {"media": 800},
   "places": [
     {
-      "photo": "sha256:<64 hex>",
+      "media": "sha256:<64 hex>",
       "country": "Portugal",
       "country_code": "PT",
       "state": "Lisboa",
@@ -138,17 +140,17 @@ las miniaturas y la configuración.
 
 Reglas del formato:
 
-- **Identidad y referencias**: la identidad de la foto es el hash de contenido
+- **Identidad y referencias**: la identidad del ítem es el hash de contenido
   `sha256:<64 hex>` (ADR 0002); los `id` `AUTOINCREMENT` nunca viajan ni
   aparecen. Las asignaciones referencian la etiqueta por su
   `name_normalized` (clave estable por definición: es `UNIQUE`, ADR 0006).
 - **Orden**: `tags` por `normalized`; `assignments` por
-  `(photo, normalized, región)`; `places` por `photo`.
-- **`region`**: `null` (foto completa) o array `[x, y, w, h]` en `[0,1]` con
+  `(media, normalized, región)`; `places` por `media`.
+- **`region`**: `null` (ítem completo) o array `[x, y, w, h]` en `[0,1]` con
   `w,h > 0`, exactamente el modelo del ADR 0006 § 7 (imagen orientada tal
   como se muestra).
 - **`confidence`**: `null` salvo que la fila lo tenga (filas ML, o valores
-  conservados por imports previos tras v5).
+  conservados por imports previos).
 - Se exportan **todas** las etiquetas: las huérfanas también (son taxonomía
   del usuario, ADR 0006 Decisión 12) y `fav` (`kind='system'`).
 - `places.json` solo incluye filas `place_status='ok'`; `address` es el
@@ -157,17 +159,19 @@ Reglas del formato:
 - `generated_at` lleva offset explícito, misma convención ISO 8601 que las
   fechas del catálogo.
 
-La **versión del formato es 1 y queda congelada**: cambiarlo exigirá versionar
-y migrar el lector (un fichero de formato más nuevo que el binario aborta con
-mensaje claro, mismo criterio que el catálogo).
+**Versionado.** La versión vigente del formato es **2**; el lector acepta la
+**1** con aviso (los ficheros v1 usan la clave `photo` en las entradas y
+`counts.photos` en `places.json`), con el mismo criterio de versionado que el
+catálogo: un fichero de versión **más nueva que la soportada aborta** con
+mensaje claro, y los ficheros de la versión anterior se siguen leyendo.
 
 ### 4. Semántica de `foto-export`
 
 - **Solo lectura** del catálogo (`open_read_only`): nunca escribe en él, no
   toma `index.lock` y funciona con `foto-index` o la app corriendo (WAL).
 - Selección `--tags` / `--places` (por defecto, ambos, a ficheros separados);
-  destino `--out DIR` (por defecto `<fototeca>/.foto/exports/`, ignorado por
-  git; crea el directorio si falta).
+  destino `--out DIR` (por defecto `<biblioteca>/.foto/exports/`, ignorado
+  por git; crea el directorio si falta).
 - `--dry-run`: calcula y valida todo, no escribe ficheros (informa tamaño y
   conteos previstos).
 - Nombres de fichero fijos; si existe uno anterior se sobreescribe (es una
@@ -190,9 +194,9 @@ mensaje claro, mismo criterio que el catálogo).
   la existente, aplicando igual las asignaciones; `kind='system'` con nombre
   distinto de `fav` → no puede existir por el índice singleton: aviso y fila
   ignorada.
-- **Asignaciones**: para cada fila del fichero con foto presente en el
+- **Asignaciones**: para cada fila del fichero con ítem presente en el
   catálogo, `INSERT OR IGNORE` con `source='import'` (Decisión 8) y `status`,
-  `confidence`, `region` y fechas del fichero. La unicidad `(foto, etiqueta,
+  `confidence`, `region` y fechas del fichero. La unicidad `(ítem, etiqueta,
   región)` la garantiza el índice con `COALESCE` del esquema, no el código.
 - **Filas existentes: intocables.** Si la asignación ya existe, el import no
   la pisa ni le cambia `source`/`status`/fechas: merge aditivo puro.
@@ -205,18 +209,19 @@ mensaje claro, mismo criterio que el catálogo).
   fichero inválido aborta con código `2` y **cero escrituras**.
 - **Una única transacción por fichero**: o aplica el fichero entero o no
   aplica nada.
-- **Hashes ausentes** (fotos del fichero que no están en el catálogo): se
+- **Hashes ausentes** (ítems del fichero que no están en el catálogo): se
   cuentan y se informan en el resumen (`hashes_ausentes` en texto y JSON;
   detalle con `--verbose`, sin volcar rutas personales). No abortan, no se
   escriben en ninguna parte y **el fichero los conserva** para futuros
   imports.
-- Tras un import, el catálogo queda en v5 y la app puede abrirlo
-  directamente (el import no toca `photos` salvo `place_*`).
+- Tras un import, el catálogo queda en el esquema vigente y la app puede
+  abrirlo directamente (el import no toca la tabla de ítems salvo
+  `place_*`).
 
 ### 6. Lugares al importar: aditivos sobre lo resuelto
 
-- Solo fotos presentes en el catálogo. Se rellenan las columnas `place_*`
-  **solo** de fotos con `place_status ∈ ('pending', 'none')`: lo resuelto
+- Solo ítems presentes en el catálogo. Se rellenan las columnas `place_*`
+  **solo** de ítems con `place_status ∈ ('pending', 'none')`: lo resuelto
   manda sobre lo importado. **Nunca se pisan `ok` ni `error`** (salvo
   `error` con `--force`: el import puede reintentar lo que Nominatim
   rechazó, pero jamás sobreescribe un `ok`).
@@ -225,9 +230,9 @@ mensaje claro, mismo criterio que el catálogo).
   re-serializado canónico), `place_status='ok'`, `place_error=NULL` y
   `place_updated_at` con la **hora del import** (por parámetro, estilo
   migraciones): la fila cambia ahora, aunque el lugar venga del fichero.
-- Es la única herramienta fuera del indexador que escribe en `photos`
-  (columnas `place_*`); por eso firma `index.lock` (Decisión 9). La caché
-  `geocode_cells` no se toca: el import no habla con la red.
+- Es la única herramienta fuera del indexador que escribe en la tabla de
+  ítems (columnas `place_*`); por eso firma `index.lock` (Decisión 9). La
+  caché `geocode_cells` no se toca: el import no habla con la red.
 
 ### 7. Hashes ausentes: informar y conservar; sin sincronización a la baja
 
@@ -253,23 +258,15 @@ sigue sin existir.
   reexportación.
 - El valor **`xmp_import` sigue sin existir** y ninguna herramienta importa
   XMP (su exportación sigue siendo futurible y su importación, prohibida).
-- Ampliar el `CHECK` cerrado exige **reconstruir la tabla** en SQLite
-  (coste conocido y aceptado del ADR 0006): migración a
-  `user_version = 5`, idempotente, en el patrón de casa (`executescript` con
-  `IF NOT EXISTS` + parámetros) — crear tabla nueva temporal, copiar filas,
-  soltar la vieja, renombrar y recrear los tres índices de `photo_tags`
-  (`photo_tags_assign_unique_idx` con sus `COALESCE`, `photo_tags_photo_idx`
-  y `photo_tags_tag_idx`) **byte a byte iguales** a los del ADR 0006. El
-  resultado debe ser idéntico al esquema de un catálogo creado de cero.
+- La ampliación del `CHECK` cerrado se hizo con la reconstrucción de la
+  tabla en SQLite (coste conocido y aceptado del ADR 0006), migración a
+  `user_version = 5`; el estado vigente es el esquema v10, con la tabla
+  `media_tags` (cadena de migraciones en
+  [ADR-0000 § 5](0000-terminologia.md)).
 - **Re-redacción de la regla de `confidence`** del ADR 0006 («solo se escribe
   con `source='ml'`»): pasa a regir la **escritura del visor**; el import
   conserva el valor del fichero si lo trae (el `CHECK` de rango `[0,1]`
   sigue siendo la defensa en SQL).
-- Sirve para catálogos v4 y vacíos. Un catálogo más nuevo que el binario
-  aborta con el mensaje actual. Tras actualizar el código hay que ejecutar
-  `foto-index` (o el import) una vez antes de abrir la app, como en v3→v4.
-  El visor exige v5 con el mecanismo existente (`open_read_only` valida la
-  versión mínima).
 
 ### 9. Concurrencia: lectores sin lock, import como escritor único
 
@@ -277,12 +274,12 @@ sigue sin existir.
   lectura (WAL) y convive con `foto-index` y la app.
 - **`foto-import` es escritor único y toma `index.lock`** como `foto-index`
   (`storage/lock.py`): si otro indexador lo tiene, sale con código `3`. Lo
-  justifica escribir en `photos` (columnas `place_*`) además de en
-  `tags`/`photo_tags`: **escribir `photos` es trabajo de herramientas de
-  indexado, nunca de la UI** (criterio del ADR 0006 Decisión 10, llevado a
-  las herramientas de línea de comandos). `--dry-run` no toma el lock ni
-  escribe: valida contra una copia en memoria del catálogo (mismo patrón que
-  `foto-index`).
+  justifica escribir en la tabla de ítems (columnas `place_*`) además de en
+  `tags`/`media_tags`: **escribir la tabla de ítems es trabajo de
+  herramientas de indexado, nunca de la UI** (criterio del ADR 0006
+  Decisión 10, llevado a las herramientas de línea de comandos). `--dry-run`
+  no toma el lock ni escribe: valida contra una copia en memoria del
+  catálogo (mismo patrón que `foto-index`).
 
 ### 10. Privacidad
 
@@ -293,7 +290,7 @@ direcciones de terceros (`address` y `display_name` de Nominatim). Por eso:
   completas y los lugares en los ADR 0005/0006): solo conteos, y el detalle
   de hashes ausentes con `--verbose` no incluye rutas personales.
 - El fichero de exportación va **donde el usuario diga** (`--out`); el
-  destino por defecto es `<fototeca>/.foto/exports/`, dentro de `.foto/`
+  destino por defecto es `<biblioteca>/.foto/exports/`, dentro de `.foto/`
   (ignorado por git, regla 1 de `AGENT.md`). El usuario decide con qué
   respaldo protegerlo: es el dueño de sus datos, pero la herramienta no los
   publica.
@@ -316,24 +313,28 @@ direcciones de terceros (`address` y `display_name` de Nominatim). Por eso:
   importación» viaja en el esquema.
 - Los ficheros separados permiten respaldar lo imprescindible sin arrastrar
   direcciones de terceros.
+- La lectura de la v1 mantiene legibles los ficheros de respaldo escritos
+  antes del renombrado (mismo criterio que la configuración v1/v2 y el
+  entorno heredado).
 
 **Negativas**
 
-- La migración v5 **reconstruye `photo_tags`** (coste proporcional a sus
-  filas) y el visor exige ejecutar `foto-index` una vez tras actualizar el
-  código, como en v3→v4 y v4.
+- La reconstrucción v5 de la tabla de asignaciones tuvo coste proporcional a
+  sus filas, y el visor exigió ejecutar `foto-index` una vez tras actualizar
+  el código, como en v3→v4.
 - **El JSON no es una copia completa del catálogo**: no contiene fotos,
   miniaturas ni historial de `runs`; no sustituye a la copia de la Fase 3, la
   complementa.
-- Un import de lugares **escribe en `photos`** y por eso firma `index.lock`:
-  una segunda herramienta compite por el escritor único.
+- Un import de lugares **escribe en la tabla de ítems** y por eso firma
+  `index.lock`: una segunda herramienta compite por el escritor único.
 - Dos bibliotecas que importan el mismo fichero **divergen** en `source`
   (todas las filas nuevas quedan `import`) y en fechas (`place_updated_at` es
   la hora de cada import); el fichero conserva la verdad original para
   reexportar, pero el catálogo no.
-- El **formato v1 queda congelado**: cualquier cambio de esquema del fichero
-  exigirá versión y migración del lector, y los ficheros viejos deberán
-  seguir leyéndose.
+- **El formato v2 y la lectura de la v1 obligan a mantener dos claves de
+  entrada** en el lector hasta que la v1 desaparezca; cualquier cambio
+  futuro exigirá versión y migración del lector, y los ficheros viejos
+  deberán seguir leyéndose.
 - Las filas `rejected` importadas **bloquean re-sugerencias** en la
   biblioteca destino por diseño: una biblioteca que reciba un fichero con
   rechazos hereda esas decisiones.
@@ -350,8 +351,9 @@ direcciones de terceros (`address` y `display_name` de Nominatim). Por eso:
 | Exportar todo el catálogo (fotos, EXIF, historial) | Las fotos y sus metadatos incrustados ya viven en los originales (fuente de verdad); el historial de `runs` es derivado y no aporta al respaldo de usuario. |
 | XMP como formato de intercambio | La exportación XMP sigue siendo futurible (ADR 0006) y su importación está prohibida; JSON de stdlib basta, sin dependencias ni shell. |
 | Importar lugares pisando estados `ok`/`error` sin `--force` | Lo resuelto manda: pisar un `ok` con datos de un fichero viejo degradaría el catálogo; el import no habla con la red ni re-deriva nada. |
-| Trasladar asignaciones entre hashes | Contradice la identidad estricta del ADR 0006: el contenido nuevo es una foto nueva sin etiquetas. El fichero respeta los hashes originales y los ausentes se informan. |
+| Trasladar asignaciones entre hashes | Contradice la identidad estricta del ADR 0006: el contenido nuevo es un ítem nuevo sin etiquetas. El fichero respeta los hashes originales y los ausentes se informan. |
 | Un fichero por foto o metadatos por ruta | Rompería la deduplicación por contenido; el hash ya es la clave estable entre bibliotecas. |
+| Dejar el formato en v1 con la clave `photo` | El formato es parte del contrato de terminología: la clave nombra la identidad del ítem, que desde el esquema v9 es `media_hash` (ADR-0000 § 4). Congelar la clave vieja obligaría a dos vocabularios en el mismo fichero. |
 
 ## Decisiones pendientes y riesgos
 
@@ -364,8 +366,8 @@ direcciones de terceros (`address` y `display_name` de Nominatim). Por eso:
 - **Copia de seguridad automática** (disco local/S3, Fase 3): puede usar
   `foto-export` como pieza; no se diseña aquí.
 - **Exportar más metadatos** (regiones de caras, futura tabla de atributos de
-  personas, embeddings): el formato v1 no los incluye; versionarlo exigirá
-  migrar lectores.
+  personas, embeddings): el formato vigente no los incluye; versionarlo
+  exigirá migrar lectores.
 - **Riesgo de divergencia de `kind`**: si el fichero trae una etiqueta con
   `kind` distinto al de la biblioteca destino, el import avisa y conserva la
   existente; una biblioteca puede desviar su taxonomía de la del fichero, y
@@ -373,3 +375,6 @@ direcciones de terceros (`address` y `display_name` de Nominatim). Por eso:
 - **Ficheros grandes en memoria**: el import valida el fichero completo
   antes de escribir; para bibliotecas de cientos de miles de asignaciones el
   coste es aceptable pero habrá que medirlo antes de crecer el formato.
+- La evolución posterior de este ADR (versión del formato y vocabulario)
+  sigue el plan por ADR de
+  `prompts/media-library-terminologia-por-adr.md` (§ 8).

@@ -11,7 +11,7 @@ from pathlib import Path
 from re import Pattern
 from typing import Literal
 
-from foto.core.errors import LibraryError
+from foto.core.errors import MediaLibraryError
 from foto.core.library import IMAGE_EXTENSIONS
 
 logger = logging.getLogger(__name__)
@@ -41,7 +41,7 @@ def is_apple_photos_library(root: Path) -> bool:
 class ScanPolicy:
     """Política declarativa de escaneo (ADR 0009, § 1).
 
-    Sin política (``None`` en ``LibraryScanner``) el recorrido es el de
+    Sin política (``None`` en ``MediaLibraryScanner``) el recorrido es el de
     siempre sobre la raíz entera. Con política: ``include_roots`` restringe
     el recorrido a raíces relativas (vacío = raíz entera);
     ``excluded_dir_names`` excluye directorios por nombre dentro de lo
@@ -128,7 +128,7 @@ def _excluded_by_policy(policy: ScanPolicy, name: str) -> bool:
     return any(pattern.match(stem) for pattern in policy.excluded_file_patterns)
 
 
-class LibraryScanner:
+class MediaLibraryScanner:
     """Recorre la raíz sin seguir symlinks e ignorando ``.foto/``.
 
     Con una ``ScanPolicy`` (ADR 0009) el recorrido se restringe a las raíces
@@ -171,7 +171,7 @@ class LibraryScanner:
             except OSError:
                 missing = False  # el scandir del recorrido reportará la causa
             if missing:
-                raise LibraryError(
+                raise MediaLibraryError(
                     "La política de escaneo incluye la raíz relativa "
                     f"«{relative_root}» y no existe o no es un directorio "
                     "en la raíz de la biblioteca"

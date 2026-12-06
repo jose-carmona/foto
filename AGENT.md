@@ -27,11 +27,12 @@ arquitectura y roadmap. Para cualquier cambio de interfaz, lee también
   las acciones con un único dispatcher (`_dispatch`) con registro acción →
   handler. Todos son módulos sin Qt que la ventana consume.
 - Indexador `foto-index` completo en `src/foto/indexer/` + `core/` + `storage/`:
-  catálogo SQLite incremental (esquema v7, con las tablas `tags` y
-  `photo_tags` de [ADR 0006](docs/adr/0006-etiquetas.md) —`photo_tags.source`
+  catálogo SQLite incremental (esquema v10, con las tablas `tags` y
+  `media_tags` de [ADR 0006](docs/adr/0006-etiquetas.md)
+  —`media_tags.source`
   ampliado con `'import'` por el
   [ADR 0007](docs/adr/0007-exportar-importar-metadatos.md)— y la etiqueta de
-  sistema `fav` sembrada por `kind='system'`; la columna `photos.apple_uuid`
+  sistema `fav` sembrada por `kind='system'`; la columna `apple_uuid`
   de [ADR 0009](docs/adr/0009-indexado-apple-photos.md) es la clave de unión
   con los assets de Apple), hashes SHA-256 de contenido,
   rutas relativas por ubicación (`files.location_id` + `rel_path`, ADR 0010),
@@ -227,10 +228,12 @@ resolución (configuración, biblioteca y metainformación), en
   ubicación `archive` ni de un paquete Apple (ADR 0010).
 - **Secretos:** llavero del sistema o variables de entorno. Nunca en `config.toml`.
 - **Precedencia (override CLI → entorno → `config.toml` → por defecto):**
-  biblioteca: sin CLI ni entorno: `[[media_library]]` de `config.toml` es la
-  única fuente; `FOTO_LIBRARY` definida es error explícito y `--library` ya no
-  existe (ADR 0010). Sin declaración, el diálogo de primera ejecución (solo
-  UI, en ficheros nuevos, v1 y v3 sin declaración) persiste una única entrada
+  biblioteca: sin CLI: `[[media_library]]` de `config.toml` más
+  `FOTO_MEDIA_LIBRARY`, que declara una biblioteca adicional (se añade a las
+  de config); `FOTO_LIBRARY` se lee con aviso como valor heredado y
+  `--library` no existe (ADR 0008 y ADR 0010). Sin declaración, el diálogo
+  de primera ejecución (solo UI, en ficheros nuevos, v1 y v3 sin declaración)
+  persiste una única entrada
   `default` en v3.
   Metainformación: `--metadata` → `FOTO_METADATA` → `[metadata].path` →
   `<única ubicación>/.foto`. Config: `--config` → `FOTO_CONFIG` →
@@ -248,8 +251,8 @@ Decisión completa en `docs/adr/0002-indexado.md`.
 El marco de fases y la geocodificación, en `docs/adr/0005-fases-y-geocodificacion.md`.
 Resumen operativo:
 
-- **Identidad:** `sha256:<64 hex>` del contenido. Una fila en `photos` por hash y
-  N filas en `files` (esquema v8 del ADR 0010, más la columna
+- **Identidad:** `sha256:<64 hex>` del contenido. Una fila en `media` por hash y
+  N filas en `files` (esquema v9 del ADR 0002, más la columna
   `apple_uuid` del v7, ADR 0009) por `(media_library_id, rel_path)`,
   con la tabla `media_libraries` de bibliotecas declaradas como única
   referencia de bibliotecas.
@@ -284,7 +287,7 @@ Resumen operativo:
   lee `database/Photos.sqlite` en solo lectura estricta
   (`mode=ro&immutable=1`, sin `-wal`/`-shm`) e importa únicamente
   favoritos (`fav`, `source='import'`) y personas con su región facial
-  (etiquetas `person` sugeridas); el vínculo es `photos.apple_uuid` y lo
+  (etiquetas `person` sugeridas); el vínculo es `media.apple_uuid` y lo
   puesto a mano jamás se sobrescribe ni se revoca (quitar con `f` un
   favorito importado deja una fila `rejected` que impide que la
   importación lo reviva). El resto de metadatos de Apple queda fuera

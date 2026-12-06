@@ -113,16 +113,16 @@ def _construir_biblioteca(raiz: Path, fotos: int, originales: bool) -> Path:
         )
         base = datetime(2015, 1, 1, tzinfo=UTC)
         for index in range(fotos):
-            photo_hash = _hash_sintetico(index)
+            media_hash = _hash_sintetico(index)
             captura = base + timedelta(minutes=index * 7)
-            catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
+            catalog.insert_photo(media_hash, ".jpg", "JPEG", NOW)
             # Metadatos normalizados directos (el indexador los extraería con
             # exiftool): fecha, cámara cíclica, GPS en un 30 %.
             make, model = CÁMARAS[index % len(CÁMARAS)]
             con_lugar = index % 10 < 3
             catalog._conn.execute(
                 """
-                UPDATE photos SET
+                UPDATE media SET
                     captured_at = ?, camera_make = ?, camera_model = ?,
                     lens_model = ?, iso = ?, f_number = ?, exposure_time = ?,
                     focal_length = ?, width = ?, height = ?,
@@ -142,7 +142,7 @@ def _construir_biblioteca(raiz: Path, fotos: int, originales: bool) -> Path:
                     4000,
                     (41.0 + index % 90 / 10) if con_lugar else None,
                     (2.0 + index % 90 / 10) if con_lugar else None,
-                    photo_hash,
+                    media_hash,
                 ),
             )
             rel_path = f"{captura.year}/{captura.month:02d}/IMG_{index:05d}.jpg"
@@ -150,7 +150,7 @@ def _construir_biblioteca(raiz: Path, fotos: int, originales: bool) -> Path:
             catalog.insert_file(
                 media_library_id=media_library_id,
                 rel_path=rel_path,
-                photo_hash=photo_hash,
+                media_hash=media_hash,
                 size=size,
                 mtime_ns=1_700_000_000_000_000_000 + index,
                 inode=index + 1,
@@ -533,7 +533,7 @@ def _filter_sql(raiz: Path, metadata: Path, args) -> None:
     connection = sqlite3.connect(catalog_path)
     try:
         connection.execute(
-            "UPDATE photos SET place_city = ? WHERE hash = ?", ("Málaga", acento_hash)
+            "UPDATE media SET place_city = ? WHERE hash = ?", ("Málaga", acento_hash)
         )
         connection.commit()
     finally:
@@ -563,7 +563,7 @@ def _filter_sql(raiz: Path, metadata: Path, args) -> None:
         objetos = len(load_from_catalog(catalog, filter_expr=fav))
         objetos_base = len(load_from_catalog(catalog))
         aciertos = {
-            str(row["photo_hash"])
+            str(row["media_hash"])
             for row in catalog.list_present_files(filter_expr=malaga)
         }
     finally:

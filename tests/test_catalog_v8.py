@@ -80,6 +80,11 @@ CREATE TABLE photo_tags (
                 CHECK (source IN ('manual', 'ml', 'import')),
     status      TEXT NOT NULL DEFAULT 'confirmed'
                 CHECK (status IN ('confirmed', 'suggested', 'rejected')),
+    confidence  REAL,
+    region_x    REAL,
+    region_y    REAL,
+    region_w    REAL,
+    region_h    REAL,
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
 );
@@ -152,7 +157,7 @@ def _build_v7_catalog(
             )
             expected["files"][rel_path] = {
                 "library": library_name,
-                "photo_hash": photo_hash,
+                "media_hash": photo_hash,
                 "status": status,
             }
         if favorite is not None:
@@ -234,7 +239,7 @@ def test_v7_migrates_to_v8_preserving_counts_and_timestamps(tmp_path):
 
     catalog = Catalog.open(path)
     try:
-        assert catalog.user_version() == 8
+        assert catalog.user_version() == SCHEMA_VERSION
         connection = catalog._conn
 
         # Tablas y columna: media_libraries y files.media_library_id.
@@ -244,7 +249,7 @@ def test_v7_migrates_to_v8_preserving_counts_and_timestamps(tmp_path):
                 "SELECT name FROM sqlite_master WHERE type = 'table'"
             )
         }
-        assert {"photos", "files", "media_libraries", "tags", "photo_tags"} <= tables
+        assert {"media", "files", "media_libraries", "tags", "media_tags"} <= tables
         assert "locations" not in tables
         columns = [str(row[1]) for row in connection.execute("PRAGMA table_info(files)")]
         assert "media_library_id" in columns
@@ -279,7 +284,7 @@ def test_v7_migrates_to_v8_preserving_counts_and_timestamps(tmp_path):
         for rel_path, before in expected["files"].items():
             after = files_after[rel_path]
             assert after["status"] == before["status"], rel_path
-            assert after["photo_hash"] == before["photo_hash"], rel_path
+            assert after["media_hash"] == before["media_hash"], rel_path
             assert int(after["media_library_id"]) == by_name[before["library"]]
             if before["status"] == "missing":
                 assert after["missing_since"] == "2026-10-01T00:00:00+00:00"
@@ -296,10 +301,10 @@ def test_v7_migrates_to_v8_preserving_counts_and_timestamps(tmp_path):
 
         # Etiquetas y favorito intactos.
         fav = connection.execute(
-            "SELECT pt.photo_hash FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id "
+            "SELECT pt.media_hash FROM media_tags pt JOIN tags t ON t.id = pt.tag_id "
             "WHERE t.kind = 'system'"
         ).fetchone()
-        assert fav is not None and str(fav["photo_hash"]) == favorite
+        assert fav is not None and str(fav["media_hash"]) == favorite
 
         # El índice se recreó con el nombre nuevo y la columna nueva.
         indexes = {
@@ -313,7 +318,7 @@ def test_v7_migrates_to_v8_preserving_counts_and_timestamps(tmp_path):
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
         with pytest.raises(sqlite3.IntegrityError):
             connection.execute(
-                "INSERT INTO files (media_library_id, rel_path, photo_hash, size, "
+                "INSERT INTO files (media_library_id, rel_path, media_hash, size, "
                 "mtime_ns, status, first_seen_at, last_indexed_at) "
                 "VALUES (?, 'x.jpg', ?, 1, 1, 'present', ?, ?)",
                 (999_999, HASH_A, NOW, NOW),
@@ -368,7 +373,7 @@ def test_full_chain_from_v6(tmp_path):
         declared_media_libraries=(MediaLibrary("default", Path("/fotos"), "fast"),),
     )
     try:
-        assert catalog.user_version() == 8
+        assert catalog.user_version() == SCHEMA_VERSION
         row = catalog._conn.execute(
             "SELECT media_library_id FROM files WHERE rel_path = '2024/una.jpg'"
         ).fetchone()
@@ -385,7 +390,7 @@ def test_future_version_is_rejected(tmp_path):
     _build_v7_catalog(path, libraries, files)
 
     connection = sqlite3.connect(path)
-    connection.execute("PRAGMA user_version = 9")
+    connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
     connection.commit()
     connection.close()
 

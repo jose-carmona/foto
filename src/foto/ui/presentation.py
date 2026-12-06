@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 
 from foto.core.geocoding import Place
 from foto.storage.tags import FAVORITE_TAG, Region, Tag, normalize_tag_name
-from foto.ui.models import MediaLibraryStatus, Photo, PhotoTag
+from foto.ui.models import MediaLibraryStatus, MediaTag, Photo
 
 # ---------------------------------------------------------------------------
 # Etiquetas (ADR 0006)
@@ -35,7 +35,7 @@ def with_favorite_tag(photo: Photo, favorite: bool) -> Photo:
     tags = tuple(tag for tag in photo.tags if tag.kind != "system")
     if favorite:
         tags += (
-            PhotoTag(
+            MediaTag(
                 name=FAVORITE_TAG,
                 kind="system",
                 status="confirmed",
@@ -376,7 +376,7 @@ def photo_search_text(photo: Photo) -> str:
         photo.location,
         photo.canonical_rel_path or "",
         " ".join(photo.other_libraries),
-        photo.photo_hash or "",
+        photo.media_hash or "",
         " ".join(
             tag.name for tag in photo.tags if tag.status in TAG_VISIBLE_STATUSES
         ),

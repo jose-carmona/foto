@@ -17,7 +17,7 @@ from foto.ui.app import load_photos
 from tests.conftest import write_image
 
 NOW = "2026-10-30T12:00:00+00:00"
-def _seed_catalog(root, photo_hash: str) -> None:
+def _seed_catalog(root, media_hash: str) -> None:
     (root / ".foto").mkdir(parents=True, exist_ok=True)
     declared = (MediaLibrary("default", root, "fast"),)
     catalog = Catalog.open(
@@ -27,11 +27,11 @@ def _seed_catalog(root, photo_hash: str) -> None:
         media_library_id = catalog.insert_named_media_library(
             name="default", path=root, tier="fast", now=NOW
         )
-        catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
+        catalog.insert_photo(media_hash, ".jpg", "JPEG", NOW)
         catalog.insert_file(
             media_library_id=media_library_id,
             rel_path="2024/una.jpg",
-            photo_hash=photo_hash,
+            media_hash=media_hash,
             size=5,
             mtime_ns=1,
             inode=1,
@@ -47,17 +47,17 @@ def test_ui_loads_the_resolved_place_fields(tmp_path):
     root = tmp_path / "biblioteca"
     write_image(root / "2024" / "una.jpg", b"visibles")
     (root / ".foto").mkdir()
-    photo_hash = "sha256:" + "d" * 64
+    media_hash = "sha256:" + "d" * 64
     catalog = Catalog.open(root / ".foto" / "catalog.sqlite")
     try:
         media_library_id = catalog.insert_named_media_library(
             name="default", path=root, tier="fast", now=NOW
         )
-        catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
+        catalog.insert_photo(media_hash, ".jpg", "JPEG", NOW)
         catalog.insert_file(
             media_library_id=media_library_id,
             rel_path="2024/una.jpg",
-            photo_hash=photo_hash,
+            media_hash=media_hash,
             size=5,
             mtime_ns=1,
             inode=1,
@@ -65,7 +65,7 @@ def test_ui_loads_the_resolved_place_fields(tmp_path):
             now=NOW,
         )
         catalog.update_place(
-            photo_hash,
+            media_hash,
             PlaceRecord(
                 place=Place(
                     country="España",
@@ -104,7 +104,7 @@ def test_ui_loads_photos_from_an_existing_catalog(tmp_path):
 
     assert len(photos) == 1
     assert photos[0].name == "una.jpg"
-    assert photos[0].photo_hash == "sha256:" + "d" * 64
+    assert photos[0].media_hash == "sha256:" + "d" * 64
 
 
 # ----------------------------------------------------------------------

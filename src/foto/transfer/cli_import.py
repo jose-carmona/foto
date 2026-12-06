@@ -1,7 +1,7 @@
 """Interfaz de línea de comandos de ``foto-import`` (ADR 0007).
 
 Escritor único: toma ``index.lock`` como ``foto-index``, porque escribe en
-``photos`` (columnas ``place_*``) además de en ``tags``/``photo_tags``. Con
+``photos`` (columnas ``place_*``) además de en ``tags``/``media_tags``. Con
 ``--dry-run`` no toma el lock ni escribe: valida y aplica sobre una copia en
 memoria del catálogo (mismo patrón que ``foto-index``).
 """
@@ -18,15 +18,16 @@ from pathlib import Path
 
 from foto.core.errors import (
     CatalogError,
-    LibraryError,
     LockBusyError,
     LockError,
+    MediaLibraryError,
     TransferError,
 )
 from foto.storage.catalog import CATALOG_FILE_NAME, Catalog
 from foto.storage.config import ConfigError, load_config
 from foto.storage.lock import LOCK_FILE_NAME, IndexerLock
 from foto.storage.resolver import resolve_media_libraries, resolve_metadata_dir
+from foto.transfer import model
 from foto.transfer.importer import (
     AppliedFile,
     ImportCounters,
@@ -41,10 +42,11 @@ logger = logging.getLogger("foto.transfer")
 
 EPILOG = """\
 bibliotecas (ADR 0010): cada raíz declarada es una biblioteca y se
-  declara solo en config.toml, con [[media_library]] en version = 3 (los
+  declara en config.toml, con [[media_library]] en version = 3 (los
   formatos antiguos [library].path, version = 1, y [[library.locations]],
-  version = 2, se convierten al leer). No existe --library: si la variable
-  de entorno histórica de biblioteca está definida, error explícito.
+  version = 2, se convierten al leer). FOTO_MEDIA_LIBRARY declara una
+  biblioteca adicional (se añade a las de config); FOTO_LIBRARY se lee
+  con aviso. No existe --library.
 precedencia de la metainformación (.foto, ADR 0008):
   1. --metadata PATH
   2. FOTO_METADATA
@@ -188,7 +190,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         config = load_config(args.config)
-        media_libraries = resolve_media_libraries(config_path=args.config)
+        resolution = resolve_media_libraries(config_path=args.config)
+        media_libraries = list(resolution.libraries)
     except ConfigError as exc:
         logger.error("Configuración inválida: %s", exc)
         return 2
@@ -197,6 +200,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     # código de salida.
     if config.legacy_warning is not None:
         print(config.legacy_warning, file=sys.stderr)
+    # Aviso único de la variable de entorno heredada (ADR 0008): stderr,
+    # una línea, sin cambiar el código de salida.
+    if resolution.warning is not None:
+        print(resolution.warning, file=sys.stderr)
 
     if not media_libraries:
         logger.error(
@@ -213,7 +220,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         metadata_dir = resolve_metadata_dir(
             media_libraries, args.metadata, config_path=args.config
         ).metadata_dir
-    except (ConfigError, LibraryError) as exc:
+    except (ConfigError, MediaLibraryError) as exc:
         logger.error("Metainformación inválida: %s", exc)
         return 2
     assert metadata_dir is not None
@@ -247,6 +254,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     except TransferError as exc:
         logger.error("%s", exc)
         return 2
+
+    # Aviso único de formato antiguo (ADR 0007, v1): stderr, una línea por
+    # fichero, sin cambiar el código de salida. Espejo del aviso de la
+    # configuración y del entorno.
+    for fichero, datos in (
+        (args.tags, tags_data),
+        (args.places, places_data),
+    ):
+        if datos is not None and datos.format_version < model.FORMAT_VERSION:
+            print(
+                f"El fichero {fichero} usa el formato v{datos.format_version} "
+                "('photo'); se lee igual (vigente: "
+                f"v{model.FORMAT_VERSION}, 'media').",
+                file=sys.stderr,
+            )
 
     lock: IndexerLock | None = None
     catalog: Catalog | None = None
@@ -332,7 +354,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except KeyboardInterrupt:
         logger.error("Importación interrumpida")
         return 130
-    except (CatalogError, LibraryError, TransferError) as exc:
+    except (CatalogError, MediaLibraryError, TransferError) as exc:
         logger.error("%s", exc)
         return 2
     except Exception as exc:

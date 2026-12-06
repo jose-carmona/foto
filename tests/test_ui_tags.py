@@ -35,7 +35,7 @@ from foto.ui.app import MainWindow, load_tags
 from foto.ui.canvas import PhotoCanvas
 from foto.ui.chips import PANEL_CHIP_H, TagChipFlow
 from foto.ui.grid import FAVORITE_ROLE
-from foto.ui.models import Photo, PhotoTag
+from foto.ui.models import MediaTag, Photo
 from foto.ui.presentation import (
     find_tag_in_catalog,
     photo_matches_tag_name,
@@ -58,7 +58,7 @@ HASH_B = "sha256:" + "b" * 64
 # ----------------------------------------------------------------------
 # Utilidades
 # ----------------------------------------------------------------------
-def _pure_photo(tags: tuple[PhotoTag, ...]) -> Photo:
+def _pure_photo(tags: tuple[MediaTag, ...]) -> Photo:
     """Photo mínima para las reglas puras, sin catálogo ni ficheros."""
     return Photo(
         name="a.jpg",
@@ -74,13 +74,13 @@ def _pure_photo(tags: tuple[PhotoTag, ...]) -> Photo:
         dimensions="6000 × 4000",
         size="2 MB",
         location="",
-        photo_hash=HASH_A,
+        media_hash=HASH_A,
         tags=tags,
     )
 
 
-def _fav(status: str = "confirmed") -> PhotoTag:
-    return PhotoTag(name="fav", kind="system", status=status, source="manual")
+def _fav(status: str = "confirmed") -> MediaTag:
+    return MediaTag(name="fav", kind="system", status=status, source="manual")
 
 
 @pytest.fixture()
@@ -99,12 +99,12 @@ def library(tmp_path):
         media_library_id = catalog.insert_named_media_library(
             name="default", path=root, tier="fast", now=NOW
         )
-        for photo_hash, rel_path in ((HASH_A, "2024/a.jpg"), (HASH_B, "2024/b.jpg")):
-            catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
+        for media_hash, rel_path in ((HASH_A, "2024/a.jpg"), (HASH_B, "2024/b.jpg")):
+            catalog.insert_photo(media_hash, ".jpg", "JPEG", NOW)
             catalog.insert_file(
                 media_library_id=media_library_id,
                 rel_path=rel_path,
-                photo_hash=photo_hash,
+                media_hash=media_hash,
                 size=4,
                 mtime_ns=1,
                 inode=1,
@@ -136,12 +136,12 @@ def library(tmp_path):
         montana = find_tag_by_name(connection, "montaña")
         ciudad = find_tag_by_name(connection, "ciudad")
         connection.execute(
-            "UPDATE photo_tags SET status = 'suggested', source = 'ml' "
+            "UPDATE media_tags SET status = 'suggested', source = 'ml' "
             "WHERE tag_id = ?",
             (montana.id,),
         )
         connection.execute(
-            "UPDATE photo_tags SET status = 'rejected' WHERE tag_id = ?",
+            "UPDATE media_tags SET status = 'rejected' WHERE tag_id = ?",
             (ciudad.id,),
         )
         connection.commit()
@@ -225,7 +225,7 @@ def test_favorite_counts_confirmed_and_suggested_but_not_rejected():
 
 
 def test_with_favorite_tag_keeps_the_other_tags():
-    playa = PhotoTag(name="playa", kind="free", status="confirmed", source="manual")
+    playa = MediaTag(name="playa", kind="free", status="confirmed", source="manual")
     photo = _pure_photo(tags=(playa,))
 
     tagged = with_favorite_tag(photo, True)
@@ -244,8 +244,8 @@ def test_with_favorite_tag_keeps_the_other_tags():
 def test_photo_search_text_includes_visible_tag_names_only():
     tags = (
         _fav(),
-        PhotoTag(name="Playa", kind="free", status="confirmed", source="manual"),
-        PhotoTag(name="secreto", kind="free", status="rejected", source="manual"),
+        MediaTag(name="Playa", kind="free", status="confirmed", source="manual"),
+        MediaTag(name="secreto", kind="free", status="rejected", source="manual"),
     )
 
     text = photo_search_text(_pure_photo(tags=tags))
@@ -258,8 +258,8 @@ def test_photo_search_text_includes_visible_tag_names_only():
 def test_photo_matches_tag_name_normalizes_and_ignores_rejected():
     tags = (
         _fav(),
-        PhotoTag(name="Año 2024", kind="free", status="confirmed", source="manual"),
-        PhotoTag(name="secreto", kind="free", status="rejected", source="manual"),
+        MediaTag(name="Año 2024", kind="free", status="confirmed", source="manual"),
+        MediaTag(name="secreto", kind="free", status="rejected", source="manual"),
     )
     photo = _pure_photo(tags=tags)
 
@@ -273,8 +273,8 @@ def test_photo_matches_tag_name_normalizes_and_ignores_rejected():
 
 def test_find_tag_in_catalog_resolves_by_normalized_name():
     catalog = (
-        PhotoTag(name="fav", kind="system", status="confirmed", source="manual"),
-        PhotoTag(name="Año 2024", kind="free", status="confirmed", source="manual"),
+        MediaTag(name="fav", kind="system", status="confirmed", source="manual"),
+        MediaTag(name="Año 2024", kind="free", status="confirmed", source="manual"),
     )
 
     assert find_tag_in_catalog("año 2024", catalog) is not None
@@ -285,9 +285,9 @@ def test_find_tag_in_catalog_resolves_by_normalized_name():
 def test_tag_chips_carry_name_tooltip_and_favorite_flag():
     tags = (
         _fav(),
-        PhotoTag(name="playa", kind="free", status="confirmed", source="manual"),
-        PhotoTag(name="montaña", kind="free", status="suggested", source="ml"),
-        PhotoTag(name="secreto", kind="free", status="rejected", source="manual"),
+        MediaTag(name="playa", kind="free", status="confirmed", source="manual"),
+        MediaTag(name="montaña", kind="free", status="suggested", source="ml"),
+        MediaTag(name="secreto", kind="free", status="rejected", source="manual"),
     )
 
     chips = tag_chips(_pure_photo(tags=tags))
@@ -303,7 +303,7 @@ def test_tag_chips_without_favorite_have_no_heart_chip():
     chips = tag_chips(
         _pure_photo(
             tags=(
-                PhotoTag(name="playa", kind="free", status="confirmed", source="manual"),
+                MediaTag(name="playa", kind="free", status="confirmed", source="manual"),
             )
         )
     )
@@ -461,7 +461,7 @@ def test_favorite_follows_persisted_state(qapp, library):
 
         # Otro escritor borra la asignación por fuera de la UI.
         window.tag_connection.execute(
-            "DELETE FROM photo_tags WHERE photo_hash = ? AND tag_id = "
+            "DELETE FROM media_tags WHERE media_hash = ? AND tag_id = "
             "(SELECT id FROM tags WHERE kind = 'system' AND name = 'fav')",
             (HASH_A,),
         )

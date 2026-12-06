@@ -13,9 +13,9 @@ from foto.core.errors import (
     CatalogError,
     CatalogVersionError,
     IndexingError,
-    LibraryError,
     LockBusyError,
     LockError,
+    MediaLibraryError,
 )
 from foto.core.indexing import INDEXING_PHASES, Indexer, IndexingOptions, IndexingSummary
 from foto.core.scanner import is_apple_photos_library
@@ -34,17 +34,17 @@ from foto.storage.resolver import (
 logger = logging.getLogger("foto.indexer")
 
 EPILOG = """\
-bibliotecas de la biblioteca personal (ADR 0010): se declaran solo en
+bibliotecas de la biblioteca personal (ADR 0010): se declaran en
   config.toml, con [[media_library]] en version = 3 (los formatos antiguos
   [library].path, version = 1, y [[library.locations]], version = 2, se
-  convierten al leer). Cada raíz declarada es una biblioteca. No existe
-  --library: si la variable de entorno histórica de biblioteca está
-  definida, error explícito. Al arrancar, foto-index sincroniza la
-  declaración con el catálogo: registra las bibliotecas nuevas y marca
-  deleted las quitadas de la config (no borra nada: la limpieza de filas
-  es de --prune). Una biblioteca ausente (USB desmontado) avisa y se
-  degrada: salida 0, sus fotos no se tocan y jamás se da de baja por estar
-  desconectada.
+  convierten al leer). Cada raíz declarada es una biblioteca.
+  FOTO_MEDIA_LIBRARY declara una biblioteca adicional (se añade a las de
+  config); FOTO_LIBRARY se lee con aviso. No existe --library. Al arrancar,
+  foto-index sincroniza la declaración con el catálogo: registra las
+  bibliotecas nuevas y marca deleted las quitadas de la config (no borra
+  nada: la limpieza de filas es de --prune). Una biblioteca ausente (USB
+  desmontado) avisa y se degrada: salida 0, sus fotos no se tocan y jamás se
+  da de baja por estar desconectada.
 precedencia de la metainformación (.foto, ADR 0008):
   1. --metadata PATH
   2. FOTO_METADATA
@@ -157,8 +157,13 @@ def _configure_logging(args: argparse.Namespace) -> None:
 
 
 def _resolve_media_libraries(args: argparse.Namespace) -> list:
-    """Bibliotecas declaradas en la config (única fuente, ADR 0010)."""
-    return list(resolve_media_libraries(config_path=args.config))
+    """Bibliotecas declaradas en config y en el entorno (ADR 0008/0010)."""
+    resolution = resolve_media_libraries(config_path=args.config)
+    if resolution.warning is not None:
+        # Aviso único de la variable heredada (ADR 0008): stderr, sin cambiar
+        # el código de salida.
+        print(resolution.warning, file=sys.stderr)
+    return list(resolution.libraries)
 
 
 def _check_apple_package(root: Path) -> None:
@@ -178,7 +183,7 @@ def _check_apple_package(root: Path) -> None:
         )
         return
     if not present:
-        raise LibraryError(
+        raise MediaLibraryError(
             "La raíz parece un paquete de Apple Photos pero no contiene "
             "originals/: paquete anómalo o no es una biblioteca de Photos"
         )
@@ -201,8 +206,8 @@ def _emit_summary(summary: IndexingSummary, args: argparse.Namespace) -> None:
     )
     print(
         "  "
-        f"fotos={summary.photos_total} bibliotecas={summary.media_libraries_total} "
-        f"duplicadas={summary.duplicate_photos} "
+        f"fotos={summary.media_total} bibliotecas={summary.media_libraries_total} "
+        f"duplicadas={summary.duplicate_media} "
         f"metadatos_extraidos={summary.metadata_extracted} pendientes_metadatos="
         f"{summary.metadata_pending}"
     )
@@ -211,11 +216,11 @@ def _emit_summary(summary: IndexingSummary, args: argparse.Namespace) -> None:
         f"ficheros_hasheados={summary.hashed_files} bytes_hasheados={summary.hashed_bytes} "
         f"errores={summary.errors} duración={summary.duration_seconds:.3f}s"
     )
-    if summary.pruned_media_libraries or summary.pruned_photos:
+    if summary.pruned_media_libraries or summary.pruned_media:
         print(
             "  "
             f"limpiadas={summary.pruned_media_libraries} bibliotecas y "
-            f"{summary.pruned_photos} fotos"
+            f"{summary.pruned_media} fotos"
         )
     _emit_media_libraries_block(summary)
     _emit_geocode_phase(summary)
@@ -317,7 +322,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if library.path.is_dir() and is_apple_photos_library(library.path):
             try:
                 _check_apple_package(library.path)
-            except LibraryError as exc:
+            except MediaLibraryError as exc:
                 logger.error("%s", exc)
                 return 2
 
@@ -327,7 +332,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         resolution = resolve_metadata_dir(
             media_libraries, args.metadata, config_path=args.config
         )
-    except (ConfigError, LibraryError) as exc:
+    except (ConfigError, MediaLibraryError) as exc:
         logger.error("Metainformación inválida: %s", exc)
         return 2
     metadata_dir = resolution.metadata_dir
@@ -453,7 +458,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except KeyboardInterrupt:
         logger.error("Indexado interrumpido")
         return 130
-    except LibraryError as exc:
+    except MediaLibraryError as exc:
         logger.error("%s", exc)
         return 2
     except IndexingError as exc:

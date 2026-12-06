@@ -115,9 +115,9 @@ def _compile_node(
         parameters.append(expr.name)
         return (
             "EXISTS ("
-            "SELECT 1 FROM photo_tags pt "
+            "SELECT 1 FROM media_tags pt "
             "JOIN tags t ON t.id = pt.tag_id "
-            "WHERE pt.photo_hash = p.hash "
+            "WHERE pt.media_hash = p.hash "
             f"AND pt.status IN ({_VISIBLE_STATUSES_SQL}){kind} "
             f"AND {fold_sql('t.name_normalized')} = ?"
             ")"
@@ -143,16 +143,16 @@ def _compile_node(
             "EXISTS ("
             "SELECT 1 FROM files f2 "
             "JOIN media_libraries loc2 ON loc2.id = f2.media_library_id "
-            "WHERE f2.photo_hash = p.hash "
+            "WHERE f2.media_hash = p.hash "
             "AND f2.status = 'present' AND loc2.state = 'active' "
             f"AND ({path_clauses})"
             ")"
         )
         clauses.append(
             "EXISTS ("
-            "SELECT 1 FROM photo_tags pt2 "
+            "SELECT 1 FROM media_tags pt2 "
             "JOIN tags t2 ON t2.id = pt2.tag_id "
-            "WHERE pt2.photo_hash = p.hash "
+            "WHERE pt2.media_hash = p.hash "
             f"AND pt2.status IN ({_VISIBLE_STATUSES_SQL}) "
             f"AND {_like('t2.name', expr.text, parameters)}"
             ")"

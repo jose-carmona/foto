@@ -19,7 +19,7 @@ from foto.storage.config import (
     DEFAULT_MEDIA_LIBRARY_TIER,
     MediaLibrary,
 )
-from foto.storage.library import FOTO_DIR_NAME
+from foto.storage.media_library import FOTO_DIR_NAME
 
 
 @pytest.fixture(autouse=True)
@@ -374,7 +374,7 @@ def read_media_libraries(root: Path) -> dict[str, dict[str, object]]:
     catalog = Catalog.open(root / ".foto" / "catalog.sqlite")
     try:
         rows = catalog._conn.execute(
-            "SELECT media_library_id, rel_path, photo_hash, status, missing_since, "
+            "SELECT media_library_id, rel_path, media_hash, status, missing_since, "
             "size, mtime_ns FROM files ORDER BY rel_path"
         ).fetchall()
         return {str(row["rel_path"]): dict(row) for row in rows}
@@ -398,7 +398,7 @@ def read_photos(root: Path) -> dict[str, dict[str, object]]:
     """Lee las fotos del catálogo para las aserciones."""
     catalog = Catalog.open(root / ".foto" / "catalog.sqlite")
     try:
-        rows = catalog._conn.execute("SELECT * FROM photos ORDER BY hash").fetchall()
+        rows = catalog._conn.execute("SELECT * FROM media ORDER BY hash").fetchall()
         return {str(row["hash"]): dict(row) for row in rows}
     finally:
         catalog.close()

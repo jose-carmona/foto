@@ -11,7 +11,7 @@ class IndexingError(FotoError):
     """Error del proceso de indexado."""
 
 
-class LibraryError(IndexingError):
+class MediaLibraryError(IndexingError):
     """La biblioteca no existe, no es válida o no se puede preparar."""
 
 

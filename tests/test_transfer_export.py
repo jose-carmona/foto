@@ -14,7 +14,7 @@ from foto.core.errors import TransferError
 from foto.storage.catalog import Catalog
 from foto.transfer import exporter, model
 from foto.transfer.cli_export import main
-from foto.transfer.exporter import export_library
+from foto.transfer.exporter import export_media_library
 from tests.conftest import write_v1_config
 
 GENERATED = "2026-11-12T10:00:00+00:00"
@@ -29,11 +29,11 @@ VALID_ADDRESS = {"road": "Rua Augusta", "city": "Lisboa"}
 
 
 def _seed_photos(connection) -> None:
-    for photo_hash in (PHOTO_A, PHOTO_B, PHOTO_C, PHOTO_D):
+    for media_hash in (PHOTO_A, PHOTO_B, PHOTO_C, PHOTO_D):
         connection.execute(
-            "INSERT INTO photos (hash, extension, metadata_status, created_at, "
+            "INSERT INTO media (hash, extension, metadata_status, created_at, "
             "updated_at) VALUES (?, '.jpg', 'ok', ?, ?)",
-            (photo_hash, NOW, NOW),
+            (media_hash, NOW, NOW),
         )
 
 
@@ -59,17 +59,17 @@ def _seed_assignments(connection) -> None:
         (PHOTO_A, 2, "ml", "suggested", 0.85, (0.1, 0.2, 0.3, 0.4)),
         (PHOTO_B, 2, "import", "rejected", None, None),
     )
-    for photo_hash, tag_id, source, status, confidence, region in rows:
+    for media_hash, tag_id, source, status, confidence, region in rows:
         region_values = (
             (region[0], region[1], region[2], region[3])
             if region is not None
             else (None, None, None, None)
         )
         connection.execute(
-            "INSERT INTO photo_tags (photo_hash, tag_id, source, status, "
+            "INSERT INTO media_tags (media_hash, tag_id, source, status, "
             "confidence, region_x, region_y, region_w, region_h, "
             "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (photo_hash, tag_id, source, status, confidence, *region_values, NOW, NOW),
+            (media_hash, tag_id, source, status, confidence, *region_values, NOW, NOW),
         )
 
 
@@ -80,14 +80,14 @@ def _seed_places(connection) -> None:
         (PHOTO_C, "pending", None, None),
         (PHOTO_D, "error", None, None),
     )
-    for photo_hash, status, address_json, display_name in updates:
+    for media_hash, status, address_json, display_name in updates:
         connection.execute(
-            "UPDATE photos SET place_status = ?, place_address_json = ?, "
+            "UPDATE media SET place_status = ?, place_address_json = ?, "
             "place_display_name = ?, place_country = 'Portugal', "
             "place_country_code = 'PT', place_state = 'Lisboa', "
             "place_city = 'Lisboa', place_municipality = 'Lisboa', "
             "place_updated_at = ? WHERE hash = ?",
-            (status, address_json, display_name, NOW, photo_hash),
+            (status, address_json, display_name, NOW, media_hash),
         )
 
 
@@ -103,7 +103,7 @@ def _seeded_catalog() -> Catalog:
 
 
 def _export(connection, tmp_path: Path, *, dry_run: bool = False, out_name="destino"):
-    return export_library(
+    return export_media_library(
         connection,
         tmp_path / out_name,
         export_tags=True,
@@ -129,7 +129,7 @@ def test_tags_file_header_and_counts(tmp_path):
 
     data = _read_json(tmp_path / "destino" / "tags.json")
     assert data["format"] == "foto/tags"
-    assert data["version"] == 1
+    assert data["version"] == 2
     assert data["generated_at"] == GENERATED
     assert data["counts"] == {"tags": 3, "assignments": 3}
 
@@ -172,7 +172,7 @@ def test_region_null_and_array(tmp_path):
         catalog.close()
 
     assignments = {
-        (assignment["photo"], assignment["tag"]): assignment
+        (assignment["media"], assignment["tag"]): assignment
         for assignment in _read_json(tmp_path / "destino" / "tags.json")["assignments"]
     }
     assert assignments[(PHOTO_A, "fav")]["region"] is None
@@ -188,7 +188,7 @@ def test_assignments_preserve_source_status_and_confidence(tmp_path):
         catalog.close()
 
     assignments = {
-        (assignment["photo"], assignment["tag"]): assignment
+        (assignment["media"], assignment["tag"]): assignment
         for assignment in _read_json(tmp_path / "destino" / "tags.json")["assignments"]
     }
     assert assignments[(PHOTO_A, "fav")]["source"] == "manual"
@@ -231,9 +231,9 @@ def test_places_include_only_ok_rows(tmp_path):
 
     data = _read_json(tmp_path / "destino" / "places.json")
     assert data["format"] == "foto/places"
-    assert data["version"] == 1
-    assert data["counts"] == {"photos": 2}
-    photos = [place["photo"] for place in data["places"]]
+    assert data["version"] == 2
+    assert data["counts"] == {"media": 2}
+    photos = [place["media"] for place in data["places"]]
     assert photos == [PHOTO_A, PHOTO_B]  # orden por hash
     assert summary.places == 2
 
@@ -260,7 +260,7 @@ def test_unparseable_address_exports_null_with_warning(tmp_path):
     catalog = _seeded_catalog()
     try:
         catalog.connection.execute(
-            "UPDATE photos SET place_address_json = 'no-soy-json', "
+            "UPDATE media SET place_address_json = 'no-soy-json', "
             "place_display_name = 'Calle de los terceros' WHERE hash = ?",
             (PHOTO_B,),
         )
@@ -270,7 +270,7 @@ def test_unparseable_address_exports_null_with_warning(tmp_path):
         catalog.close()
 
     places = _read_json(tmp_path / "destino" / "places.json")["places"]
-    broken = next(place for place in places if place["photo"] == PHOTO_B)
+    broken = next(place for place in places if place["media"] == PHOTO_B)
     assert broken["address"] is None
     assert broken["display_name"] == "Calle de los terceros"
     assert summary.address_warnings == 1
@@ -343,8 +343,8 @@ def test_summary_contains_no_names_or_addresses(tmp_path):
 # Validación pura del modelo
 # ----------------------------------------------------------------------
 def test_validation_rejects_bad_values():
-    assert model.validate_photo_hash("sha256:abc") is not None
-    assert model.validate_photo_hash(PHOTO_A) is None
+    assert model.validate_media_hash("sha256:abc") is not None
+    assert model.validate_media_hash(PHOTO_A) is None
     assert model.validate_tag_kind("album") is not None
     assert model.validate_assignment_source("xmp_import") is not None
     assert model.validate_assignment_status("archived") is not None
@@ -417,7 +417,7 @@ def test_cli_exports_both_files(tmp_path, capsys):
     assert tags_data["format"] == "foto/tags"
     assert tags_data["counts"] == {"tags": 3, "assignments": 3}
     assert places_data["format"] == "foto/places"
-    assert places_data["counts"] == {"photos": 2}
+    assert places_data["counts"] == {"media": 2}
 
 
 def test_cli_selection_and_json_summary(tmp_path, capsys):
@@ -449,7 +449,7 @@ def test_cli_places_only(tmp_path):
 
     assert code == 0
     assert (tmp_path / "solo-lugares" / "tags.json").exists() is False
-    assert _read_json(tmp_path / "solo-lugares" / "places.json")["counts"] == {"photos": 2}
+    assert _read_json(tmp_path / "solo-lugares" / "places.json")["counts"] == {"media": 2}
 
 
 def test_cli_default_out_is_exports_dir(tmp_path):
@@ -472,7 +472,7 @@ def test_cli_address_warning_returns_1(tmp_path):
     conn = sqlite3.connect(catalog_path)
     try:
         conn.execute(
-            "UPDATE photos SET place_address_json = 'no-soy-json' WHERE hash = ?",
+            "UPDATE media SET place_address_json = 'no-soy-json' WHERE hash = ?",
             (PHOTO_B,),
         )
         conn.commit()
@@ -483,7 +483,7 @@ def test_cli_address_warning_returns_1(tmp_path):
 
     assert code == 1
     places = _read_json(tmp_path / "salida" / "places.json")["places"]
-    broken = next(place for place in places if place["photo"] == PHOTO_B)
+    broken = next(place for place in places if place["media"] == PHOTO_B)
     assert broken["address"] is None
 
 

@@ -47,6 +47,37 @@ def _build_v5_catalog(path: Path, rows: list[tuple[str, str, str]]) -> None:
                 connection.execute(
                     f"ALTER TABLE photos ADD COLUMN {name} {definition}"
                 )
+        # Un catálogo v5 real lleva las tablas de etiquetas (v4/v5, historia):
+        # la migración a v9 renombra la columna de ``photo_tags``.
+        connection.executescript(
+            """
+            CREATE TABLE photo_tags (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                photo_hash  TEXT NOT NULL REFERENCES photos(hash) ON DELETE CASCADE,
+                tag_id      INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+                source      TEXT NOT NULL DEFAULT 'manual'
+                            CHECK (source IN ('manual', 'ml', 'import')),
+                status      TEXT NOT NULL DEFAULT 'confirmed'
+                            CHECK (status IN ('confirmed', 'suggested', 'rejected')),
+                confidence  REAL,
+                region_x    REAL,
+                region_y    REAL,
+                region_w    REAL,
+                region_h    REAL,
+                created_at  TEXT NOT NULL,
+                updated_at  TEXT NOT NULL
+            );
+            CREATE TABLE tags (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                name            TEXT NOT NULL CHECK (length(trim(name)) > 0),
+                name_normalized TEXT NOT NULL UNIQUE,
+                kind            TEXT NOT NULL DEFAULT 'free'
+                                CHECK (kind IN ('system', 'person', 'place', 'event', 'free')),
+                created_at      TEXT NOT NULL,
+                updated_at      TEXT NOT NULL
+            );
+            """
+        )
         connection.execute("PRAGMA user_version = 5")
         hashes = sorted({photo_hash for _, photo_hash, _ in rows})
         for photo_hash in hashes:
@@ -84,7 +115,7 @@ def test_fresh_catalog_creates_the_v6_schema():
                 "SELECT name FROM sqlite_master WHERE type = 'table'"
             )
         }
-        assert {"photos", "files", "media_libraries"} <= tables
+        assert {"media", "files", "media_libraries"} <= tables
         # Clave compuesta de ``files`` (T3.9).
         columns = [
             (row["name"], row["pk"])
@@ -235,24 +266,24 @@ def test_same_rel_path_in_two_media_libraries_coexists(tmp_path):
         )
         catalog.insert_photo(HASH_A, ".jpg", None, NOW)
         catalog.insert_file(
-            media_library_id=ssd, rel_path="2024/x.jpg", photo_hash=HASH_A,
+            media_library_id=ssd, rel_path="2024/x.jpg", media_hash=HASH_A,
             size=5, mtime_ns=1, inode=1, device=1, now=NOW,
         )
         catalog.insert_file(
-            media_library_id=usb, rel_path="2024/x.jpg", photo_hash=HASH_A,
+            media_library_id=usb, rel_path="2024/x.jpg", media_hash=HASH_A,
             size=5, mtime_ns=1, inode=1, device=1, now=NOW,
         )
 
         assert catalog.get_file(ssd, "2024/x.jpg").media_library_id == ssd
         assert catalog.get_file(usb, "2024/x.jpg").media_library_id == usb
         # Deduplicación por hash intacta: una sola foto, dos apariciones.
-        assert catalog.counts().photos == 1
+        assert catalog.counts().media == 1
         assert catalog.counts().media_libraries_total == 2
-        assert catalog.counts().duplicate_photos == 1
+        assert catalog.counts().duplicate_media == 1
 
         with pytest.raises(sqlite3.IntegrityError):
             catalog.insert_file(
-                media_library_id=ssd, rel_path="2024/x.jpg", photo_hash=HASH_A,
+                media_library_id=ssd, rel_path="2024/x.jpg", media_hash=HASH_A,
                 size=5, mtime_ns=1, inode=1, device=1, now=NOW,
             )
     finally:
@@ -268,7 +299,7 @@ def test_files_status_accepts_deleted_and_rejects_unknown(tmp_path):
         )
         catalog.insert_photo(HASH_A, ".jpg", None, NOW)
         catalog.insert_file(
-            media_library_id=library, rel_path="a.jpg", photo_hash=HASH_A,
+            media_library_id=library, rel_path="a.jpg", media_hash=HASH_A,
             size=5, mtime_ns=1, inode=1, device=1, now=NOW,
         )
         catalog._conn.execute(

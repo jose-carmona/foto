@@ -91,17 +91,17 @@ def read_tags_file(connection: sqlite3.Connection, generated_at: str) -> TagsFil
     )
 
     assignment_rows = connection.execute(
-        "SELECT pt.photo_hash, t.name_normalized, pt.source, pt.status, "
+        "SELECT pt.media_hash, t.name_normalized, pt.source, pt.status, "
         "pt.confidence, pt.region_x, pt.region_y, pt.region_w, pt.region_h, "
         "pt.created_at, pt.updated_at "
-        "FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id "
-        "ORDER BY pt.photo_hash, t.name_normalized, "
+        "FROM media_tags pt JOIN tags t ON t.id = pt.tag_id "
+        "ORDER BY pt.media_hash, t.name_normalized, "
         "COALESCE(pt.region_x, -1.0), COALESCE(pt.region_y, -1.0), "
         "COALESCE(pt.region_w, -1.0), COALESCE(pt.region_h, -1.0)"
     ).fetchall()
     assignments = tuple(
         AssignmentEntry(
-            photo=str(row["photo_hash"]),
+            photo=str(row["media_hash"]),
             tag=str(row["name_normalized"]),
             source=str(row["source"]),
             status=str(row["status"]),
@@ -141,7 +141,7 @@ def read_places_file(
     rows = connection.execute(
         "SELECT hash, place_country, place_country_code, place_state, place_city, "
         "place_municipality, place_display_name, place_address_json, "
-        "place_updated_at FROM photos "
+        "place_updated_at FROM media "
         "WHERE place_status = 'ok' ORDER BY hash"
     ).fetchall()
     places: list[PlaceEntry] = []
@@ -201,7 +201,7 @@ def _write_atomically(path: Path, content: bytes) -> None:
         raise
 
 
-def export_library(
+def export_media_library(
     connection: sqlite3.Connection,
     out_dir: Path,
     *,

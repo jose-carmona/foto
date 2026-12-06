@@ -25,7 +25,8 @@ def test_help_documents_the_declaration_and_exit_codes(capsys):
     assert raised.value.code == 0
     output = capsys.readouterr().out
     assert "[[media_library]]" in output
-    assert "variable de entorno" in output
+    assert "FOTO_MEDIA_LIBRARY" in output
+    assert "FOTO_LIBRARY" in output
     assert "códigos de salida" in output
     assert "--prune-after" in output
 
@@ -50,7 +51,7 @@ def test_cli_indexes_and_emits_valid_json(tmp_path, capsys):
     assert code == 0
     assert summary["status"] == "ok"
     assert summary["phases"]["scan"]["added"] == 1
-    assert summary["totals"]["photos"] == 1
+    assert summary["totals"]["media"] == 1
     assert summary["totals"]["metadata_pending"] == 1
     assert summary["phases"]["scan"]["hashed_files"] == 1
     assert summary["phases"]["scan"]["metadata_extracted"] == 0
@@ -114,7 +115,7 @@ def test_cli_multi_location_indexes_available_and_reports_unavailable(
     assert summary["media_libraries"]["added"] == ["ssd", "usb"]
     assert summary["media_libraries"]["scanned"] == ["ssd"]
     assert summary["media_libraries"]["unavailable"] == ["usb"]
-    assert summary["totals"]["photos"] == 1
+    assert summary["totals"]["media"] == 1
 
 
 def _multi_location_config(tmp_path: Path, *, with_usb: bool = True) -> tuple[Path, Path]:
@@ -232,6 +233,7 @@ def test_cli_missing_root_exits_2_and_creates_nothing(tmp_path, capsys):
 
 
 def test_cli_without_declared_locations_exits_2(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("FOTO_MEDIA_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_CONFIG", raising=False)
 
@@ -244,6 +246,7 @@ def test_cli_without_declared_locations_exits_2(tmp_path, monkeypatch, capsys):
 
 
 def test_cli_uses_library_from_config(tmp_path, monkeypatch):
+    monkeypatch.delenv("FOTO_MEDIA_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_LIBRARY", raising=False)
     root = tmp_path / "biblioteca-config"
     write_image(root / "foto.jpg", b"config")
@@ -255,20 +258,29 @@ def test_cli_uses_library_from_config(tmp_path, monkeypatch):
     assert (root / ".foto" / "catalog.sqlite").is_file()
 
 
-def test_cli_foto_library_environment_is_an_explicit_error(tmp_path, monkeypatch, capsys):
-    """FOTO_LIBRARY definida nunca se ignora en silencio (ADR 0010)."""
-    root = tmp_path / "biblioteca-entorno"
-    write_image(root / "foto.jpg", b"entorno")
+def test_cli_legacy_environment_library_is_read_with_a_warning(
+    tmp_path, monkeypatch, capsys
+):
+    """``FOTO_LIBRARY`` se lee con aviso y su biblioteca se indexa (ADR 0008)."""
+    root = tmp_path / "biblioteca-config"
+    write_image(root / "foto.jpg", b"config")
+    del_entorno = tmp_path / "biblioteca-entorno"
+    write_image(del_entorno / "otra.jpg", b"entorno")
     config = write_v1_config(tmp_path / "config.toml", root)
-    monkeypatch.setenv("FOTO_LIBRARY", str(root))
+    monkeypatch.setenv("FOTO_LIBRARY", str(del_entorno))
 
-    code = main(["--config", str(config), "--json"])
+    code = main(
+        [
+            "--config", str(config),
+            "--metadata", str(root / ".foto"),
+            "--json",
+        ]
+    )
 
-    assert code == 2
+    assert code == 0
     error = capsys.readouterr().err
     assert "FOTO_LIBRARY" in error
-    assert "[[media_library]]" in error
-    assert not (root / ".foto").exists()
+    assert (root / ".foto" / "catalog.sqlite").is_file()
 
 
 def test_cli_lock_busy_exits_3(tmp_path, capsys):

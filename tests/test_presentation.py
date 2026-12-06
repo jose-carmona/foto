@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from foto.ui import presentation
-from foto.ui.models import MediaLibraryStatus, Photo, PhotoTag
+from foto.ui.models import MediaLibraryStatus, MediaTag, Photo
 from foto.ui.presentation import (
     DEFAULT_SORT,
     KEY_0,
@@ -57,7 +57,7 @@ def _photo(
     *,
     taken: str = "2024-05-01 12:34",
     camera: str = "Nikon Z 6",
-    tags: tuple[PhotoTag, ...] = (),
+    tags: tuple[MediaTag, ...] = (),
     canonical_rel_path: str | None = None,
     canonical_library: str | None = None,
     available: bool = True,
@@ -91,7 +91,7 @@ def _photo(
         canonical_library=canonical_library,
         available=available,
         other_libraries=other_libraries,
-        photo_hash=f"sha256:{abs(hash(name)) % 100000:08d}",
+        media_hash=f"sha256:{abs(hash(name)) % 100000:08d}",
         place_country=place_country,
         place_country_code=place_country_code,
         place_state=place_state,
@@ -661,7 +661,7 @@ def test_photo_accessible_name_lists_the_file_name():
 
 
 def test_photo_accessible_name_appends_the_favorite_state():
-    fav = PhotoTag(name="fav", kind="system", status="confirmed", source="manual")
+    fav = MediaTag(name="fav", kind="system", status="confirmed", source="manual")
     assert photo_accessible_name(_photo("duna.jpg", tags=(fav,))) == (
         "duna.jpg, favorito"
     )

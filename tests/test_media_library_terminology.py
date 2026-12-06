@@ -109,15 +109,39 @@ RETIRED_IDENTIFIERS: tuple[str, ...] = (
     "canonical" + "_location",
     "other_lo" + "cations",
     "_fotos" + "_text",
+    # Fase ADR 0008 (enmienda del ADR 0008, 2026-12-06): la tabla «Antes»
+    # de § 2 del prompt de la fase.
+    "Lib" + "raryError",
+    "ENVIRONMENT_" + "LIBRARY",
+    # Fase ADR 0002 (esquema v9, 2026-12-06): columna de identidad, escáner
+    # y contadores del resumen.
+    "Lib" + "raryScanner",
+    "photos_t" + "otal",
+    "duplicate_" + "photos",
+    "pruned_p" + "hotos",
+    "validate_p" + "hoto_hash",
+    # Fase ADR 0006 (esquema v10, 2026-12-06): tabla de asignaciones,
+    # modelo de UI y sus tres índices de la época.
+    "photo_t" + "ags",
+    "Ph" + "otoTag",
+    "photo_tags_assign_u" + "nique_idx",
+    "photo_tags_p" + "hoto_idx",
+    "photo_tags_t" + "ag_idx",
 )
 
-#: Patrón regex adicional retirado: el atributo ``library_path`` de
-#: ``AppConfig`` (sustituido por el lector y el escritor de v3, ADR 0001).
-#: El lookbehind excluye el atributo ``self.library_path`` de la ventana de
-#: la UI, que no es el de la configuración: su renombrado llega con la fase
-#: ADR 0008 y aquí no se anticipa.
+#: Patrón regex adicional retirado (fase ADR 0008): el atributo y parámetro
+#: de la familia ``media_library_path`` —de ``AppConfig`` (sustituido por el
+#: lector y el escritor de v3, ADR 0001) y de la ventana de la UI, cuyo
+#: atributo propio ya no existe—. El lookbehind del patrón anterior
+#: (``(?<!self)``) se retira.
 RETIRED_PATTERNS: tuple[str, ...] = (
-    r"(?<!self)\.library_path",
+    # Por concatenación (patrón del módulo): así el grep de verificación
+    # de la fase sobre los identificadores retirados devuelve 0
+    # líneas en tests/.
+    r"\blib" + "rary_path\b",
+    # Fase ADR 0002 (esquema v9): la columna de identidad de la tabla de
+    # ítems y de las asignaciones, en Python y en SQL vivo.
+    r"\bph" + "oto_hash\b",
     # ``AppConfig.locations`` y sus lecturas (ADR 0010): el lookbehind
     #: excluye el literal TOML del formato antiguo ``[[library.locations]]``,
     #: que sigue leyéndose con aviso (ADR 0001) y no es un atributo.
@@ -134,14 +158,30 @@ _HISTORIC_SQL_IDENTIFIERS: tuple[str, ...] = (
     "locati" + "on_id",
     "files_loc" + "ation_idx",
     "locat" + "ions",
+    # Fase ADR 0006: la tabla y los índices de la época en el DDL y las
+    # migraciones históricas (con ``photo_tags_v5_old``).
+    "photo_t" + "ags",
+    "photo_tags_assign_u" + "nique_idx",
+    "photo_tags_p" + "hoto_idx",
+    "photo_tags_t" + "ag_idx",
 )
 _HISTORIC_SQL_PATTERN = r"(?<!library\.)\blocations\b"
+# La columna de identidad de la época (fase ADR 0002): el DDL y las
+# migraciones históricas de ``storage/catalog.py`` y los fixtures que
+# fabrican catálogos v1–v8 conservan ``photo_hash``.
+_HISTORIC_HASH_PATTERN = r"\bph" + "oto_hash\b"
 _HISTORIC_SQL_FILES: tuple[str, ...] = (
     "src/foto/storage/catalog.py",
     "tests/test_catalog_v6.py",
     "tests/test_catalog_v7.py",
     "tests/test_catalog_v8.py",
+    "tests/test_catalog_v9.py",
+    "tests/test_catalog_v10.py",
     "tests/test_geocoding_indexing.py",
+    # La aserción histórica de los índices de la v5 (fase ADR 0006): el
+    # nombre del índice de la época vive en el patrón ``LIKE`` de la
+    # comparación byte a byte.
+    "tests/test_catalog.py",
 )
 
 #: El lector de formatos antiguos (ADR 0001) conserva el literal ``locations``
@@ -240,6 +280,11 @@ def test_retired_identifiers_are_absent_from_source_and_tests() -> None:
       ``locations``; ahí termina su vigilancia. También el lector de
       formatos antiguos conserva el literal ``locations`` como valor de
       ``LEGACY_LOCATIONS_KEY`` (ADR 0001).
+    - Fase ADR 0008 (enmienda del ADR 0008, 2026-12-06): la constante
+      ``LEGACY_ENVIRONMENT_LIBRARY`` y sus mensajes en
+      ``storage/resolver.py`` llevan el literal de la variable heredada, y
+      los docstrings de ``--help`` la mencionan como historia; es lectura
+      heredada legítima, no un identificador vigente.
     - Los identificadores geográficos (``:sort location``, ``LocationTerm``,
       ``photo_location_display``, ``_format_location``, las columnas
       ``place_*`` y el campo ``location`` del ítem) no están en la lista.
@@ -256,7 +301,10 @@ def test_retired_identifiers_are_absent_from_source_and_tests() -> None:
                 if re.search(rf"\b{identifier}\b", line):
                     findings.append(f"{relative}:{number}: {identifier}")
             for pattern in RETIRED_PATTERNS:
-                if historic and pattern == _HISTORIC_SQL_PATTERN:
+                if historic and pattern in (
+                    _HISTORIC_SQL_PATTERN,
+                    _HISTORIC_HASH_PATTERN,
+                ):
                     continue
                 if pattern == _HISTORIC_SQL_PATTERN and relative in (
                     _LEGACY_READER_FILES

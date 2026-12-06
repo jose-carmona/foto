@@ -91,7 +91,7 @@ LOCATION_PHOTOS = [
         place_country="Francia",
         place_country_code="FR",
         place_city="París",
-        photo_hash="sha256:" + "1" * 64,
+        media_hash="sha256:" + "1" * 64,
     ),
     Photo(
         name="barcelona.jpg",
@@ -111,7 +111,7 @@ LOCATION_PHOTOS = [
         place_country_code="ES",
         place_state="Cataluña",
         place_city="Barcelona",
-        photo_hash="sha256:" + "2" * 64,
+        media_hash="sha256:" + "2" * 64,
     ),
     Photo(
         name="sin-lugar.jpg",
@@ -127,7 +127,7 @@ LOCATION_PHOTOS = [
         dimensions="6000 × 4000",
         size="2 MB",
         location="",
-        photo_hash="sha256:" + "3" * 64,
+        media_hash="sha256:" + "3" * 64,
     ),
 ]
 

@@ -46,7 +46,7 @@ def three_photos(tmp_path):
         _index(root, catalog, (MediaLibrary("default", root, "fast"),))
         hashes = [
             str(row["hash"])
-            for row in catalog._conn.execute("SELECT hash FROM photos ORDER BY hash")
+            for row in catalog._conn.execute("SELECT hash FROM media ORDER BY hash")
         ]
         assert len(hashes) == 3
         yield catalog, hashes
@@ -54,25 +54,25 @@ def three_photos(tmp_path):
         catalog.close()
 
 
-def _set_status(catalog: Catalog, photo_hash: str, status: str) -> None:
+def _set_status(catalog: Catalog, media_hash: str, status: str) -> None:
     """Cambia el estado de la asignación de ``fav`` de una foto con SQL."""
     fav = favorite_tag(catalog._conn)
     catalog._conn.execute(
-        "UPDATE photo_tags SET status = ?, updated_at = ? "
-        "WHERE photo_hash = ? AND tag_id = ?",
-        (status, NOW, photo_hash, fav.id),
+        "UPDATE media_tags SET status = ?, updated_at = ? "
+        "WHERE media_hash = ? AND tag_id = ?",
+        (status, NOW, media_hash, fav.id),
     )
     catalog.commit()
 
 
-def _add_suggested(catalog: Catalog, photo_hash: str) -> None:
+def _add_suggested(catalog: Catalog, media_hash: str) -> None:
     """Añade una asignación ``suggested`` de ``fav`` (como haría el ML)."""
     fav = favorite_tag(catalog._conn)
     catalog._conn.execute(
-        "INSERT INTO photo_tags "
-        "(photo_hash, tag_id, source, status, created_at, updated_at) "
+        "INSERT INTO media_tags "
+        "(media_hash, tag_id, source, status, created_at, updated_at) "
         "VALUES (?, ?, 'ml', 'suggested', ?, ?)",
-        (photo_hash, fav.id, NOW, NOW),
+        (media_hash, fav.id, NOW, NOW),
     )
     catalog.commit()
 
@@ -85,9 +85,9 @@ def test_list_present_files_filters_by_system_tag(three_photos):
 
     toggle_favorite(catalog._conn, hashes[0], now=NOW)
     filtered = catalog.list_present_files(system_tag=FAVORITE_TAG)
-    assert [str(row["photo_hash"]) for row in filtered] == [hashes[0]]
+    assert [str(row["media_hash"]) for row in filtered] == [hashes[0]]
 
-    unfiltered = next(row for row in all_rows if row["photo_hash"] == hashes[0])
+    unfiltered = next(row for row in all_rows if row["media_hash"] == hashes[0])
     assert filtered[0].keys() == unfiltered.keys()
     assert dict(filtered[0]) == dict(unfiltered)
 
@@ -99,8 +99,8 @@ def test_load_from_catalog_filters_before_materialization(three_photos):
 
     filtered = load_from_catalog(catalog, system_tag=FAVORITE_TAG)
     expected = [photo for photo in load_from_catalog(catalog) if photo.favorite]
-    assert [photo.photo_hash for photo in filtered] == [hashes[0]]
-    assert [photo.photo_hash for photo in expected] == [hashes[0]]
+    assert [photo.media_hash for photo in filtered] == [hashes[0]]
+    assert [photo.media_hash for photo in expected] == [hashes[0]]
     assert filtered[0] == expected[0]
 
     # ``models.py`` no importa Qt: la fábrica real de la UI también se respeta.
@@ -109,7 +109,7 @@ def test_load_from_catalog_filters_before_materialization(three_photos):
     )
     assert len(ui_photos) == 1
     assert ui_photos[0].favorite is True
-    assert ui_photos[0].photo_hash == hashes[0]
+    assert ui_photos[0].media_hash == hashes[0]
 
 
 def test_rejected_system_tag_does_not_count(three_photos):
@@ -124,9 +124,9 @@ def test_rejected_system_tag_does_not_count(three_photos):
 
     _add_suggested(catalog, hashes[1])
     filtered = catalog.list_present_files(system_tag=FAVORITE_TAG)
-    assert [str(row["photo_hash"]) for row in filtered] == [hashes[1]]
+    assert [str(row["media_hash"]) for row in filtered] == [hashes[1]]
     loaded = load_from_catalog(catalog, system_tag=FAVORITE_TAG)
-    assert [photo.photo_hash for photo in loaded] == [hashes[1]]
+    assert [photo.media_hash for photo in loaded] == [hashes[1]]
     assert catalog.has_system_tag(FAVORITE_TAG) is True
 
 
@@ -140,8 +140,8 @@ def test_free_tag_with_same_name_does_not_count(three_photos):
     )
     free_id = int(catalog._conn.execute("SELECT last_insert_rowid()").fetchone()[0])
     catalog._conn.execute(
-        "INSERT INTO photo_tags "
-        "(photo_hash, tag_id, source, status, created_at, updated_at) "
+        "INSERT INTO media_tags "
+        "(media_hash, tag_id, source, status, created_at, updated_at) "
         "VALUES (?, ?, 'manual', 'confirmed', ?, ?)",
         (hashes[0], free_id, NOW, NOW),
     )
@@ -170,11 +170,11 @@ def test_filter_keeps_canonical_choice_and_other_locations(tmp_path):
     catalog = Catalog.open_in_memory()
     try:
         _index(ssd.parent, catalog, declared)
-        photo_hash = str(catalog._conn.execute("SELECT hash FROM photos").fetchone()[0])
-        toggle_favorite(catalog._conn, photo_hash, now=NOW)
+        media_hash = str(catalog._conn.execute("SELECT hash FROM media").fetchone()[0])
+        toggle_favorite(catalog._conn, media_hash, now=NOW)
 
         complete = [
-            photo for photo in load_from_catalog(catalog) if photo.photo_hash == photo_hash
+            photo for photo in load_from_catalog(catalog) if photo.media_hash == media_hash
         ]
         filtered = load_from_catalog(catalog, system_tag=FAVORITE_TAG)
 
@@ -216,10 +216,10 @@ def test_normalization_and_invalid_name(three_photos):
     catalog, hashes = three_photos
     toggle_favorite(catalog._conn, hashes[0], now=NOW)
 
-    assert [str(row["photo_hash"]) for row in catalog.list_present_files("FAV")] == [
+    assert [str(row["media_hash"]) for row in catalog.list_present_files("FAV")] == [
         hashes[0]
     ]
-    assert [photo.photo_hash for photo in load_from_catalog(catalog, system_tag="FAV")] == [
+    assert [photo.media_hash for photo in load_from_catalog(catalog, system_tag="FAV")] == [
         hashes[0]
     ]
     assert catalog.has_system_tag("FAV") is True
@@ -245,7 +245,7 @@ def test_factory_is_respected_with_filter(three_photos):
     )
     complete = load_from_catalog(catalog, factory=factory)
     expected = next(
-        vars(photo) for photo in complete if photo.photo_hash == hashes[0]
+        vars(photo) for photo in complete if photo.media_hash == hashes[0]
     )
 
     assert len(filtered) == 1
@@ -272,20 +272,20 @@ def _ensure_tag(catalog: Catalog, name: str, kind: str = "free") -> int:
     return int(catalog._conn.execute("SELECT last_insert_rowid()").fetchone()[0])
 
 
-def _assign(catalog: Catalog, photo_hash: str, tag_id: int, status: str = "confirmed") -> None:
+def _assign(catalog: Catalog, media_hash: str, tag_id: int, status: str = "confirmed") -> None:
     """Asigna una etiqueta a una foto con el estado dado."""
     catalog._conn.execute(
-        "INSERT OR IGNORE INTO photo_tags "
-        "(photo_hash, tag_id, source, status, created_at, updated_at) "
+        "INSERT OR IGNORE INTO media_tags "
+        "(media_hash, tag_id, source, status, created_at, updated_at) "
         "VALUES (?, ?, 'manual', ?, ?, ?)",
-        (photo_hash, tag_id, status, NOW, NOW),
+        (media_hash, tag_id, status, NOW, NOW),
     )
     catalog.commit()
 
 
 def _hashes_for(catalog: Catalog, expr) -> set[str]:
     """Hashes que devuelve la consulta filtrada (una foto puede tener 2 filas)."""
-    return {str(row["photo_hash"]) for row in catalog.list_present_files(filter_expr=expr)}
+    return {str(row["media_hash"]) for row in catalog.list_present_files(filter_expr=expr)}
 
 
 def test_filter_expr_with_free_tag_keeps_system_tag_semantics(three_photos):
@@ -296,7 +296,7 @@ def test_filter_expr_with_free_tag_keeps_system_tag_semantics(three_photos):
 
     expr = parse_filter("#favorito")
     assert _hashes_for(catalog, expr) == {hashes[0]}
-    assert [photo.photo_hash for photo in load_from_catalog(catalog, filter_expr=expr)] == [
+    assert [photo.media_hash for photo in load_from_catalog(catalog, filter_expr=expr)] == [
         hashes[0]
     ]
     # La API antigua sigue resolviendo solo `kind='system'`.
@@ -325,7 +325,7 @@ def test_filter_expr_location_with_accent_in_database(three_photos):
     """`%malaga` encuentra `Málaga` en `place_city` con cualquiera de las tres formas."""
     catalog, hashes = three_photos
     catalog._conn.execute(
-        "UPDATE photos SET place_city = ? WHERE hash = ?", ("Málaga", hashes[0])
+        "UPDATE media SET place_city = ? WHERE hash = ?", ("Málaga", hashes[0])
     )
     catalog.commit()
     for query in ("%malaga", "%Málaga", "%MALAGA"):
@@ -337,12 +337,12 @@ def test_filter_expr_text_searches_name_path_metadata_and_tag(three_photos):
     """/texto/ cubre ruta, metadatos y nombre de etiqueta visible."""
     catalog, hashes = three_photos
     rows = catalog.list_present_files()
-    rel_by_hash = {str(row["photo_hash"]): str(row["rel_path"]) for row in rows}
-    target = next(photo_hash for photo_hash, rel in rel_by_hash.items() if "foto1" in rel)
+    rel_by_hash = {str(row["media_hash"]): str(row["rel_path"]) for row in rows}
+    target = next(media_hash for media_hash, rel in rel_by_hash.items() if "foto1" in rel)
     assert _hashes_for(catalog, parse_filter("/foto1/")) == {target}
 
     catalog._conn.execute(
-        "UPDATE photos SET camera_model = ? WHERE hash = ?", ("Memphis", hashes[1])
+        "UPDATE media SET camera_model = ? WHERE hash = ?", ("Memphis", hashes[1])
     )
     catalog.commit()
     assert _hashes_for(catalog, parse_filter("/memphis/")) == {hashes[1]}
@@ -362,13 +362,13 @@ def test_filter_expr_counts_one_photo_per_hash_and_keeps_replicas(tmp_path):
     catalog = Catalog.open_in_memory()
     try:
         _index(ssd.parent, catalog, declared)
-        photo_hash = str(catalog._conn.execute("SELECT hash FROM photos").fetchone()[0])
-        toggle_favorite(catalog._conn, photo_hash, now=NOW)
+        media_hash = str(catalog._conn.execute("SELECT hash FROM media").fetchone()[0])
+        toggle_favorite(catalog._conn, media_hash, now=NOW)
 
         expr = parse_filter("#fav")
         rows = catalog.list_present_files(filter_expr=expr)
         assert len(rows) == 2
-        assert {str(row["photo_hash"]) for row in rows} == {photo_hash}
+        assert {str(row["media_hash"]) for row in rows} == {media_hash}
         loaded = load_from_catalog(catalog, factory=Photo.from_catalog, filter_expr=expr)
         assert len(loaded) == 1
         assert loaded[0].path == (ssd / "z" / "original.jpg").resolve()
@@ -407,8 +407,8 @@ def test_load_from_catalog_with_filter_matches_list_present_files(three_photos):
     expr = parse_filter("#fav")
     rows = catalog.list_present_files(filter_expr=expr)
     loaded = load_from_catalog(catalog, factory=Photo.from_catalog, filter_expr=expr)
-    assert [photo.photo_hash for photo in loaded] == [
-        str(row["photo_hash"]) for row in rows
+    assert [photo.media_hash for photo in loaded] == [
+        str(row["media_hash"]) for row in rows
     ] == [hashes[0]]
 
 

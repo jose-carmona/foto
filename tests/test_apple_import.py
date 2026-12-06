@@ -17,7 +17,7 @@ import pytest
 
 from foto.core.errors import ApplePhotosError
 from foto.core.indexing import Indexer, IndexingOptions, IndexingSummary
-from foto.core.scanner import LibraryScanner, apple_photos_scan_policy
+from foto.core.scanner import MediaLibraryScanner, apple_photos_scan_policy
 from foto.indexer.cli import main
 from foto.storage.apple_photos import (
     ApplePerson,
@@ -42,8 +42,8 @@ VARIANT_JPEG = f"originals/1/{UUID_JPEG}_1.jpeg"
 NOMBRE_PERSONA = "María García"
 
 
-def _apple_scanner_factory(root: Path) -> LibraryScanner:
-    return LibraryScanner(root, policy=apple_photos_scan_policy())
+def _apple_scanner_factory(root: Path) -> MediaLibraryScanner:
+    return MediaLibraryScanner(root, policy=apple_photos_scan_policy())
 
 
 def _build_package(tmp_path: Path, *, with_database: bool = True) -> Path:
@@ -106,7 +106,7 @@ def _tags_state(root: Path) -> list[tuple[str, str, str, tuple | None]]:
         rows = catalog._conn.execute(
             "SELECT t.name, t.kind, pt.source, pt.status, "
             "pt.region_x, pt.region_y, pt.region_w, pt.region_h "
-            "FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id ORDER BY t.name"
+            "FROM media_tags pt JOIN tags t ON t.id = pt.tag_id ORDER BY t.name"
         ).fetchall()
         return [
             (
@@ -127,7 +127,7 @@ def _apple_uuids(root: Path) -> dict[str, str]:
     catalog = _open_catalog(root)
     try:
         rows = catalog._conn.execute(
-            "SELECT apple_uuid, hash FROM photos WHERE apple_uuid IS NOT NULL"
+            "SELECT apple_uuid, hash FROM media WHERE apple_uuid IS NOT NULL"
         ).fetchall()
         return {str(row["apple_uuid"]): str(row["hash"]) for row in rows}
     finally:
@@ -286,7 +286,7 @@ def test_phase_without_factory_is_skipped_with_reason(tmp_path):
 def test_phase_without_apple_locations_is_skipped(tmp_path):
     root = tmp_path / "biblioteca-normal"
     write_image(root / "a.jpg", b"a")
-    summary = _run_index(root, scanner=lambda path: LibraryScanner(path))
+    summary = _run_index(root, scanner=lambda path: MediaLibraryScanner(path))
 
     apple = summary.apple_import
     assert apple.status == "skipped"
@@ -385,9 +385,9 @@ def test_unfavored_imported_favorite_survives_the_next_pass(tmp_path):
     catalog = _open_catalog(root)
     try:
         hash_jpeg = catalog._conn.execute(
-            "SELECT photo_hash FROM photo_tags pt JOIN tags t "
+            "SELECT media_hash FROM media_tags pt JOIN tags t "
             "ON t.id = pt.tag_id WHERE t.kind = 'system'"
-        ).fetchone()["photo_hash"]
+        ).fetchone()["media_hash"]
         assert toggle_favorite(catalog._conn, hash_jpeg, now=LATER) is False
     finally:
         catalog.close()
@@ -398,7 +398,7 @@ def test_unfavored_imported_favorite_survives_the_next_pass(tmp_path):
     catalog = _open_catalog(root)
     try:
         rows = catalog._conn.execute(
-            "SELECT source, status FROM photo_tags pt JOIN tags t "
+            "SELECT source, status FROM media_tags pt JOIN tags t "
             "ON t.id = pt.tag_id WHERE t.kind = 'system'"
         ).fetchall()
         assert [(str(r["source"]), str(r["status"])) for r in rows] == [
@@ -417,7 +417,7 @@ def test_unfavored_imported_favorite_survives_the_next_pass(tmp_path):
     catalog = _open_catalog(root)
     try:
         rows = catalog._conn.execute(
-            "SELECT source, status FROM photo_tags pt JOIN tags t "
+            "SELECT source, status FROM media_tags pt JOIN tags t "
             "ON t.id = pt.tag_id WHERE t.kind = 'system'"
         ).fetchall()
         assert [(str(r["source"]), str(r["status"])) for r in rows] == [
@@ -435,7 +435,7 @@ def test_manual_favorite_is_never_overwritten(tmp_path):
     catalog = _open_catalog(root)
     try:
         catalog._conn.execute(
-            "UPDATE photo_tags SET source = 'manual' WHERE tag_id = "
+            "UPDATE media_tags SET source = 'manual' WHERE tag_id = "
             "(SELECT id FROM tags WHERE kind = 'system')"
         )
         catalog.commit()
@@ -504,7 +504,7 @@ def test_manual_person_assignment_survives_revocation(tmp_path):
     catalog = _open_catalog(root)
     try:
         catalog._conn.execute(
-            "UPDATE photo_tags SET source = 'manual', status = 'confirmed' "
+            "UPDATE media_tags SET source = 'manual', status = 'confirmed' "
             "WHERE tag_id = (SELECT id FROM tags WHERE "
             f"name_normalized = '{NOMBRE_PERSONA.casefold()}')"
         )

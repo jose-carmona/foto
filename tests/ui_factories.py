@@ -21,7 +21,7 @@ def make_photo(name: str, taken: str, **overrides) -> Photo:
         "dimensions": "6000 × 4000",
         "size": "2 MB",
         "location": "",
-        "photo_hash": f"sha256:{name}",
+        "media_hash": f"sha256:{name}",
     }
     fields.update(overrides)
     return Photo(**fields)

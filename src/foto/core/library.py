@@ -66,7 +66,7 @@ class CatalogPhoto:
     #: desmontado): la foto se degrada a *placeholder* (ADR 0010, Decisión 6).
     available: bool = True
     other_libraries: tuple[str, ...] = ()
-    photo_hash: str | None = None
+    media_hash: str | None = None
 
     @property
     def favorite(self) -> bool:
@@ -86,15 +86,15 @@ class CatalogPhoto:
 
 
 
-def list_images(library_path: Path) -> list[Path]:
+def list_images(media_library_path: Path) -> list[Path]:
     """Lista imágenes en la biblioteca (recursivo).
 
     Obsoleto para la UI: el visor consume el catálogo. Se mantiene por compatibilidad.
     """
     images: list[Path] = []
-    if not library_path.exists():
+    if not media_library_path.exists():
         return images
-    for root, dirs, files in os.walk(library_path):
+    for root, dirs, files in os.walk(media_library_path):
         # Ignorar .foto
         if ".foto" in Path(root).parts:
             continue
@@ -302,20 +302,20 @@ def load_from_catalog[T](
     )
     grouped: dict[str, list] = {}
     for row in rows:
-        grouped.setdefault(row["photo_hash"], []).append(row)
+        grouped.setdefault(row["media_hash"], []).append(row)
 
     assignments = catalog.tag_assignments()
 
     if system_tag is not None:
         normalized = normalize_tag_name(system_tag)
         grouped = {
-            photo_hash: items
-            for photo_hash, items in grouped.items()
+            media_hash: items
+            for media_hash, items in grouped.items()
             if any(
                 tag.kind == "system"
                 and tag.status in ("confirmed", "suggested")
                 and normalize_tag_name(tag.tag_name) == normalized
-                for tag in assignments.get(photo_hash, ())
+                for tag in assignments.get(media_hash, ())
             )
         }
 
@@ -340,7 +340,7 @@ def load_from_catalog[T](
     resolved_parents: dict[tuple[str, str], Path] = {}
 
     photos: list[T] = []
-    for photo_hash, items in grouped.items():
+    for media_hash, items in grouped.items():
         if should_continue is not None and not should_continue():
             raise LibraryLoadCancelled
         items_sorted = sorted(
@@ -405,7 +405,7 @@ def load_from_catalog[T](
             place_municipality=canonical["place_municipality"],
             place_display_name=canonical["place_display_name"],
             place_address_json=canonical["place_address_json"],
-            tags=assignments.get(photo_hash, ()),
+            tags=assignments.get(media_hash, ()),
             path=full_path,
             canonical_rel_path=str(canonical["rel_path"]),
             canonical_library=str(canonical["media_library_name"]),
@@ -413,7 +413,7 @@ def load_from_catalog[T](
             other_libraries=tuple(
                 f"{row['media_library_name']}:{row['rel_path']}" for row in others
             ),
-            photo_hash=photo_hash,
+            media_hash=media_hash,
         )
         photos.append(photo)
 

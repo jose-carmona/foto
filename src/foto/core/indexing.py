@@ -38,7 +38,7 @@ from foto.core.hashing import Hasher, Sha256Hasher
 from foto.core.metadata import ExtractionOutcome, MetadataExtractor
 from foto.core.scanner import (
     FileSignature,
-    LibraryScanner,
+    MediaLibraryScanner,
     ScanIssue,
     apple_photos_scan_policy,
     is_apple_photos_library,
@@ -141,9 +141,9 @@ class IndexingSummary:
     added: int = 0
     modified: int = 0
     missing: int = 0
-    photos_total: int = 0
+    media_total: int = 0
     media_libraries_total: int = 0
-    duplicate_photos: int = 0
+    duplicate_media: int = 0
     hashed_bytes: int = 0
     hashed_files: int = 0
     metadata_extracted: int = 0
@@ -151,7 +151,7 @@ class IndexingSummary:
     metadata_pending: int = 0
     place_pending: int = 0
     pruned_media_libraries: int = 0
-    pruned_photos: int = 0
+    pruned_media: int = 0
     duration_seconds: float = 0.0
     partial_reason: str | None = None
     media_libraries_scanned: tuple[str, ...] = ()
@@ -169,9 +169,9 @@ class IndexingSummary:
             "dry_run": self.dry_run,
             "duration_seconds": self.duration_seconds,
             "totals": {
-                "photos": self.photos_total,
+                "media": self.media_total,
                 "media_libraries": self.media_libraries_total,
-                "duplicate_photos": self.duplicate_photos,
+                "duplicate_media": self.duplicate_media,
                 "metadata_pending": self.metadata_pending,
                 "place_pending": self.place_pending,
             },
@@ -195,7 +195,7 @@ class IndexingSummary:
                     "metadata_extracted": self.metadata_extracted,
                     "metadata_pending": self.metadata_pending,
                     "pruned_media_libraries": self.pruned_media_libraries,
-                    "pruned_photos": self.pruned_photos,
+                    "pruned_media": self.pruned_media,
                 },
                 "geocode": {
                     "status": self.geocode.status,
@@ -262,7 +262,7 @@ class Indexer:
         hasher: Hasher | None = None,
         extractor: MetadataExtractor | None = None,
         geocoder: Geocoder | None = None,
-        scanner: Callable[[Path], LibraryScanner] | None = None,
+        scanner: Callable[[Path], MediaLibraryScanner] | None = None,
         apple_library_factory: Callable[[Path], ApplePhotosLibrary] | None = None,
         now: Callable[[], datetime] = _utcnow,
         batch_size: int = DEFAULT_BATCH_SIZE,
@@ -357,9 +357,9 @@ class Indexer:
                     raise
 
             counts = self.catalog.counts()
-            summary.photos_total = counts.photos
+            summary.media_total = counts.media
             summary.media_libraries_total = counts.media_libraries_total
-            summary.duplicate_photos = counts.duplicate_photos
+            summary.duplicate_media = counts.duplicate_media
             summary.metadata_pending = counts.metadata_pending
             summary.place_pending = counts.place_pending
             summary.duration_seconds = round(time.monotonic() - started_monotonic, 3)
@@ -468,7 +468,7 @@ class Indexer:
         if self.options.prune:
             (
                 summary.pruned_media_libraries,
-                summary.pruned_photos,
+                summary.pruned_media,
             ) = self.catalog.prune(
                 self._now(),
                 self.options.prune_after_days,
@@ -551,14 +551,14 @@ class Indexer:
         self.catalog.commit()
         return []
 
-    def _make_scanner(self, root: Path) -> LibraryScanner:
+    def _make_scanner(self, root: Path) -> MediaLibraryScanner:
         """El scanner de una biblioteca: inyectado o el de siempre (ADR 0009).
 
         La política Apple se aplica **por biblioteca** mirando la raíz
         (ADR 0010, Decisión 9): el resto de bibliotecas recorren su raíz
         entera. Si la política es incompatible con la raíz (raíz relativa
-        incluida ausente), ``LibraryScanner.scan`` lo eleva como
-        ``LibraryError`` antes de procesar ningún fichero.
+        incluida ausente), ``MediaLibraryScanner.scan`` lo eleva como
+        ``MediaLibraryError`` antes de procesar ningún fichero.
         """
         source = self.scanner
         if source is not None:
@@ -566,7 +566,7 @@ class Indexer:
         policy = (
             apple_photos_scan_policy() if is_apple_photos_library(root) else None
         )
-        return LibraryScanner(root, policy=policy)
+        return MediaLibraryScanner(root, policy=policy)
 
 
     def _process_file(
@@ -592,7 +592,7 @@ class Indexer:
 
         # Firma distinta o modo --full: hay que leer y hashear.
         try:
-            photo_hash, fresh, hashed_bytes = self._stable_hash(scanned.path)
+            media_hash, fresh, hashed_bytes = self._stable_hash(scanned.path)
         except (HashError, OSError) as exc:
             summary.errors += 1
             logger.warning("No se pudo hashear %s: %s", scanned.rel_path, exc)
@@ -600,11 +600,11 @@ class Indexer:
 
         summary.hashed_bytes += hashed_bytes
         summary.hashed_files += 1
-        if photo_hash == existing.photo_hash:
+        if media_hash == existing.media_hash:
             self.catalog.update_file_signature(
                 media_library_id=record.id,
                 rel_path=scanned.rel_path,
-                photo_hash=photo_hash,
+                media_hash=media_hash,
                 size=fresh.size,
                 mtime_ns=fresh.mtime_ns,
                 inode=fresh.inode,
@@ -615,7 +615,7 @@ class Indexer:
             return
 
         self.catalog.insert_photo(
-            photo_hash,
+            media_hash,
             scanned.path.suffix.lower(),
             None,
             now,
@@ -623,7 +623,7 @@ class Indexer:
         self.catalog.update_file_signature(
             media_library_id=record.id,
             rel_path=scanned.rel_path,
-            photo_hash=photo_hash,
+            media_hash=media_hash,
             size=fresh.size,
             mtime_ns=fresh.mtime_ns,
             inode=fresh.inode,
@@ -637,7 +637,7 @@ class Indexer:
         self, scanned, summary: IndexingSummary, record: NamedMediaLibraryRow, now: str
     ) -> None:
         try:
-            photo_hash, fresh, hashed_bytes = self._stable_hash(scanned.path)
+            media_hash, fresh, hashed_bytes = self._stable_hash(scanned.path)
         except (HashError, OSError) as exc:
             summary.errors += 1
             logger.warning("No se pudo hashear %s: %s", scanned.rel_path, exc)
@@ -646,7 +646,7 @@ class Indexer:
         summary.hashed_bytes += hashed_bytes
         summary.hashed_files += 1
         self.catalog.insert_photo(
-            photo_hash,
+            media_hash,
             scanned.path.suffix.lower(),
             None,
             now,
@@ -654,7 +654,7 @@ class Indexer:
         self.catalog.insert_file(
             media_library_id=record.id,
             rel_path=scanned.rel_path,
-            photo_hash=photo_hash,
+            media_hash=media_hash,
             size=fresh.size,
             mtime_ns=fresh.mtime_ns,
             inode=fresh.inode,
@@ -668,10 +668,10 @@ class Indexer:
         """Hashea comprobando que la firma no cambió durante la lectura."""
         for _ in range(2):
             before = _stat_signature(path)
-            photo_hash = self.hasher.hash_file(path)
+            media_hash = self.hasher.hash_file(path)
             after = _stat_signature(path)
             if before == after:
-                return photo_hash, after, before.size
+                return media_hash, after, before.size
         raise HashError("El fichero cambió durante la lectura")
 
     @staticmethod
@@ -993,41 +993,41 @@ class Indexer:
         apple = summary.apple_import
         now = _iso(self._now())
         linked: dict[str, str] = {}
-        for rel_path, photo_hash in self.catalog.present_rel_paths(record.id):
+        for rel_path, media_hash in self.catalog.present_rel_paths(record.id):
             uuid = apple_uuid_from_rel_path(rel_path)
             if uuid is None:
                 continue
-            self.catalog.set_apple_uuid(photo_hash, uuid, now)
-            linked[uuid] = photo_hash
+            self.catalog.set_apple_uuid(media_hash, uuid, now)
+            linked[uuid] = media_hash
 
         for uuid, asset in snapshot.assets.items():
-            photo_hash = linked.get(uuid)
-            if photo_hash is None:
+            media_hash = linked.get(uuid)
+            if media_hash is None:
                 # Assets que Apple quiere marcar pero el catálogo no
                 # tiene (vídeos, originales en la nube, no indexados).
                 if asset.favorite or asset.persons:
                     apple.unresolved += 1
                 continue
-            self._apply_apple_asset_state(photo_hash, asset, summary)
+            self._apply_apple_asset_state(media_hash, asset, summary)
 
-        for uuid, photo_hash in linked.items():
+        for uuid, media_hash in linked.items():
             if uuid in snapshot.assets:
                 continue
             # El asset ya no está en Apple (borrado del catálogo de
             # Photos): su estado importado se revoca.
-            self._revoke_imported_state(photo_hash)
+            self._revoke_imported_state(media_hash)
 
     def _apply_apple_asset_state(
-        self, photo_hash: str, asset, summary: IndexingSummary
+        self, media_hash: str, asset, summary: IndexingSummary
     ) -> None:
         """Upsert idempotente del estado de un asset resuelto (§ 10-§ 12)."""
         apple = summary.apple_import
         now = _iso(self._now())
         if asset.favorite:
-            if self.catalog.upsert_imported_favorite(photo_hash, now):
+            if self.catalog.upsert_imported_favorite(media_hash, now):
                 apple.favorites_imported += 1
         else:
-            self.catalog.revoke_imported_favorite(photo_hash)
+            self.catalog.revoke_imported_favorite(media_hash)
 
         desired: dict[tuple[str, float, float, float, float], Tag] = {}
         for person in asset.persons:
@@ -1041,7 +1041,7 @@ class Indexer:
             )
             desired[key] = tag
             if self.catalog.insert_imported_person_assignment(
-                photo_hash,
+                media_hash,
                 tag,
                 region=(person.region_x, person.region_y,
                         person.region_w, person.region_h),
@@ -1049,7 +1049,7 @@ class Indexer:
             ):
                 apple.persons_imported += 1
 
-        for row in self.catalog.imported_person_assignments(photo_hash):
+        for row in self.catalog.imported_person_assignments(media_hash):
             key = (
                 row.name_normalized,
                 row.region_x if row.region_x is not None else -1.0,
@@ -1060,10 +1060,10 @@ class Indexer:
             if key not in desired:
                 self.catalog.delete_imported_assignment(row.id)
 
-    def _revoke_imported_state(self, photo_hash: str) -> None:
+    def _revoke_imported_state(self, media_hash: str) -> None:
         """Revoca el estado importado de una foto cuyo asset ya no está."""
-        self.catalog.revoke_imported_favorite(photo_hash)
-        for row in self.catalog.imported_person_assignments(photo_hash):
+        self.catalog.revoke_imported_favorite(media_hash)
+        for row in self.catalog.imported_person_assignments(media_hash):
             self.catalog.delete_imported_assignment(row.id)
 
     # ------------------------------------------------------------------

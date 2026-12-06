@@ -49,13 +49,13 @@ class Tag:
 class TagAssignment:
     """Asignación foto–etiqueta tal como viaja a la UI.
 
-    ``region`` llega de ``photo_tags`` (ADR 0006, Decisión 7, revisión de
+    ``region`` llega de ``media_tags`` (ADR 0006, Decisión 7, revisión de
     2026-11-24): ``None`` para la foto completa, cuatro reales para el
     rectángulo. Se añade al final del ``dataclass`` para no romper los
     constructores positionales existentes.
     """
 
-    photo_hash: str
+    media_hash: str
     tag_id: int
     tag_name: str
     kind: str
@@ -185,17 +185,17 @@ def assignments_by_hash(
     consulta y el ``id`` desempata el orden de las caras de una misma persona.
     """
     rows = connection.execute(
-        "SELECT pt.id, pt.photo_hash, pt.tag_id, t.name, t.kind, pt.source, "
+        "SELECT pt.id, pt.media_hash, pt.tag_id, t.name, t.kind, pt.source, "
         "pt.status, pt.region_x, pt.region_y, pt.region_w, pt.region_h "
-        "FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id "
-        "ORDER BY pt.photo_hash, t.name, pt.id"
+        "FROM media_tags pt JOIN tags t ON t.id = pt.tag_id "
+        "ORDER BY pt.media_hash, t.name, pt.id"
     ).fetchall()
     grouped: dict[str, list[TagAssignment]] = {}
     for row in rows:
-        photo_hash = str(row["photo_hash"])
-        grouped.setdefault(photo_hash, []).append(
+        media_hash = str(row["media_hash"])
+        grouped.setdefault(media_hash, []).append(
             TagAssignment(
-                photo_hash=photo_hash,
+                media_hash=media_hash,
                 tag_id=int(row["tag_id"]),
                 tag_name=str(row["name"]),
                 kind=str(row["kind"]),
@@ -204,7 +204,7 @@ def assignments_by_hash(
                 region=_region_from_row(row),
             )
         )
-    return {photo_hash: tuple(items) for photo_hash, items in grouped.items()}
+    return {media_hash: tuple(items) for media_hash, items in grouped.items()}
 
 
 def _region_from_row(row: sqlite3.Row) -> Region | None:
@@ -233,7 +233,7 @@ def _tag_from_row(row: sqlite3.Row) -> Tag:
 # Escritura (conexión RW dedicada y acotada del visor, ADR 0006 Decisión 10)
 # ----------------------------------------------------------------------
 def connect_read_write(path: Path) -> sqlite3.Connection:
-    """Abre la conexión RW dedicada del visor, acotada a ``tags``/``photo_tags``.
+    """Abre la conexión RW dedicada del visor, acotada a ``tags``/``media_tags``.
 
     No toma ``index.lock``: WAL y ``busy_timeout`` (5 s) serializan con los
     lotes del indexador. Nunca crea el fichero: el visor exige un catálogo
@@ -258,7 +258,7 @@ def connect_read_write(path: Path) -> sqlite3.Connection:
 
 def assign_tag(
     connection: sqlite3.Connection,
-    photo_hash: str,
+    media_hash: str,
     tag: Tag,
     *,
     now: str,
@@ -271,21 +271,21 @@ def assign_tag(
     ``rejected`` no se revive: reactivarla es borrarla, decisión explícita
     del usuario.
     """
-    _assert_not_rejected(connection, photo_hash, tag.id)
+    _assert_not_rejected(connection, media_hash, tag.id)
     try:
         cursor = connection.execute(
-            "UPDATE OR IGNORE photo_tags SET status = 'confirmed', "
-            "updated_at = ? WHERE photo_hash = ? AND tag_id = ? "
+            "UPDATE OR IGNORE media_tags SET status = 'confirmed', "
+            "updated_at = ? WHERE media_hash = ? AND tag_id = ? "
             "AND region_x IS NULL AND region_y IS NULL "
             "AND region_w IS NULL AND region_h IS NULL",
-            (now, photo_hash, tag.id),
+            (now, media_hash, tag.id),
         )
         if cursor.rowcount == 0:
             connection.execute(
-                "INSERT OR IGNORE INTO photo_tags "
-                "(photo_hash, tag_id, source, status, created_at, updated_at) "
+                "INSERT OR IGNORE INTO media_tags "
+                "(media_hash, tag_id, source, status, created_at, updated_at) "
                 "VALUES (?, ?, 'manual', 'confirmed', ?, ?)",
-                (photo_hash, tag.id, now, now),
+                (media_hash, tag.id, now, now),
             )
         connection.commit()
     except sqlite3.Error as exc:
@@ -295,16 +295,16 @@ def assign_tag(
 
 def unassign_tag(
     connection: sqlite3.Connection,
-    photo_hash: str,
+    media_hash: str,
     tag: Tag,
 ) -> bool:
     """Quita la asignación completa (región NULL); devuelve si existía."""
     try:
         cursor = connection.execute(
-            "DELETE FROM photo_tags WHERE photo_hash = ? AND tag_id = ? "
+            "DELETE FROM media_tags WHERE media_hash = ? AND tag_id = ? "
             "AND region_x IS NULL AND region_y IS NULL "
             "AND region_w IS NULL AND region_h IS NULL",
-            (photo_hash, tag.id),
+            (media_hash, tag.id),
         )
         connection.commit()
     except sqlite3.Error as exc:
@@ -315,7 +315,7 @@ def unassign_tag(
 
 def toggle_favorite(
     connection: sqlite3.Connection,
-    photo_hash: str,
+    media_hash: str,
     *,
     now: str,
 ) -> bool:
@@ -334,44 +334,44 @@ def toggle_favorite(
     fav = favorite_tag(connection)
     try:
         row = connection.execute(
-            "SELECT source, status FROM photo_tags WHERE photo_hash = ? AND tag_id = ? "
+            "SELECT source, status FROM media_tags WHERE media_hash = ? AND tag_id = ? "
             "AND region_x IS NULL AND region_y IS NULL "
             "AND region_w IS NULL AND region_h IS NULL",
-            (photo_hash, fav.id),
+            (media_hash, fav.id),
         ).fetchone()
         cursor = connection.execute(
-            "DELETE FROM photo_tags WHERE photo_hash = ? AND tag_id = ? "
+            "DELETE FROM media_tags WHERE media_hash = ? AND tag_id = ? "
             "AND region_x IS NULL AND region_y IS NULL "
             "AND region_w IS NULL AND region_h IS NULL",
-            (photo_hash, fav.id),
+            (media_hash, fav.id),
         )
         favored = False
         if cursor.rowcount == 0:
             connection.execute(
-                "INSERT OR IGNORE INTO photo_tags "
-                "(photo_hash, tag_id, source, status, created_at, updated_at) "
+                "INSERT OR IGNORE INTO media_tags "
+                "(media_hash, tag_id, source, status, created_at, updated_at) "
                 "VALUES (?, ?, 'manual', 'confirmed', ?, ?)",
-                (photo_hash, fav.id, now, now),
+                (media_hash, fav.id, now, now),
             )
             favored = True
         elif row is not None and str(row["status"]) == "rejected":
             # Borrar la fila rechazada la reactiva (ADR 0006): nace la
             # asignación manual del dueño.
             connection.execute(
-                "INSERT OR IGNORE INTO photo_tags "
-                "(photo_hash, tag_id, source, status, created_at, updated_at) "
+                "INSERT OR IGNORE INTO media_tags "
+                "(media_hash, tag_id, source, status, created_at, updated_at) "
                 "VALUES (?, ?, 'manual', 'confirmed', ?, ?)",
-                (photo_hash, fav.id, now, now),
+                (media_hash, fav.id, now, now),
             )
             favored = True
         elif row is not None and str(row["source"]) == "import":
             # Quitar un favorito importado deja la decisión del dueño
             # como fila rechazada, para que la importación no la reviva.
             connection.execute(
-                "INSERT INTO photo_tags "
-                "(photo_hash, tag_id, source, status, created_at, updated_at) "
+                "INSERT INTO media_tags "
+                "(media_hash, tag_id, source, status, created_at, updated_at) "
                 "VALUES (?, ?, 'manual', 'rejected', ?, ?)",
-                (photo_hash, fav.id, now, now),
+                (media_hash, fav.id, now, now),
             )
         connection.commit()
     except sqlite3.Error as exc:
@@ -381,14 +381,14 @@ def toggle_favorite(
 
 
 def _assert_not_rejected(
-    connection: sqlite3.Connection, photo_hash: str, tag_id: int
+    connection: sqlite3.Connection, media_hash: str, tag_id: int
 ) -> None:
     """Bloquea asignar sobre una fila ``rejected`` de foto completa."""
     row = connection.execute(
-        "SELECT status FROM photo_tags WHERE photo_hash = ? AND tag_id = ? "
+        "SELECT status FROM media_tags WHERE media_hash = ? AND tag_id = ? "
         "AND region_x IS NULL AND region_y IS NULL "
         "AND region_w IS NULL AND region_h IS NULL",
-        (photo_hash, tag_id),
+        (media_hash, tag_id),
     ).fetchone()
     if row is not None and str(row["status"]) == "rejected":
         raise TagError(

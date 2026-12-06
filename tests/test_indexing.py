@@ -34,15 +34,15 @@ def test_same_bytes_in_two_paths_is_one_photo_with_two_locations(tmp_path):
 
     assert summary.status == "ok"
     assert summary.added == 2
-    assert summary.photos_total == 1
+    assert summary.media_total == 1
     assert summary.media_libraries_total == 2
-    assert summary.duplicate_photos == 1
+    assert summary.duplicate_media == 1
     assert len(hasher.calls) == 2
     assert sum(len(batch) for batch in extractor.calls) == 1
 
     media_libraries = read_media_libraries(root)
     assert set(media_libraries) == {"a/una.jpg", "b/dos.jpeg"}
-    assert len({row["photo_hash"] for row in media_libraries.values()}) == 1
+    assert len({row["media_hash"] for row in media_libraries.values()}) == 1
 
 
 def test_different_bytes_are_different_photos(tmp_path):
@@ -52,9 +52,9 @@ def test_different_bytes_are_different_photos(tmp_path):
 
     summary = run_index(root)
 
-    assert summary.photos_total == 2
+    assert summary.media_total == 2
     assert summary.media_libraries_total == 2
-    assert summary.duplicate_photos == 0
+    assert summary.duplicate_media == 0
     assert len(read_photos(root)) == 2
 
 
@@ -87,7 +87,7 @@ def test_new_file_is_hashed_and_metadata_extracted(tmp_path):
     summary = run_index(root, hasher=hasher, extractor=extractor)
 
     assert summary.added == 1
-    assert summary.photos_total == 2
+    assert summary.media_total == 2
     assert len(hasher.calls) == 1
     assert sum(len(batch) for batch in extractor.calls) == 1
 
@@ -103,12 +103,12 @@ def test_copy_of_known_hash_adds_location_without_metadata(tmp_path):
     summary = run_index(root, hasher=hasher, extractor=extractor)
 
     assert summary.added == 1
-    assert summary.photos_total == 1
+    assert summary.media_total == 1
     assert summary.media_libraries_total == 2
-    assert summary.duplicate_photos == 1
+    assert summary.duplicate_media == 1
     assert len(hasher.calls) == 1
     assert extractor.calls == []
-    assert read_media_libraries(root)["copia/copia.jpg"]["photo_hash"] == hash_bytes(
+    assert read_media_libraries(root)["copia/copia.jpg"]["media_hash"] == hash_bytes(
         original.read_bytes()
     )
 
@@ -128,7 +128,7 @@ def test_touch_rehashes_but_does_not_reextract_metadata(tmp_path):
     assert summary.modified == 0
     assert len(hasher.calls) == 1
     assert extractor.calls == []
-    assert read_media_libraries(root)["foto.jpg"]["photo_hash"] == hash_bytes(b"estable")
+    assert read_media_libraries(root)["foto.jpg"]["media_hash"] == hash_bytes(b"estable")
 
 
 def test_modified_content_gets_new_hash_and_location_is_reassigned(tmp_path):
@@ -141,10 +141,10 @@ def test_modified_content_gets_new_hash_and_location_is_reassigned(tmp_path):
     summary = run_index(root)
 
     assert summary.modified == 1
-    assert summary.photos_total == 2
+    assert summary.media_total == 2
     assert summary.media_libraries_total == 1
     media_libraries = read_media_libraries(root)
-    assert media_libraries["foto.jpg"]["photo_hash"] == hash_bytes(b"version-2")
+    assert media_libraries["foto.jpg"]["media_hash"] == hash_bytes(b"version-2")
     assert old_hash in read_photos(root)
 
 
@@ -157,7 +157,7 @@ def test_deleted_file_is_marked_missing_and_photo_kept(tmp_path):
     summary = run_index(root)
 
     assert summary.missing == 1
-    assert summary.photos_total == 1
+    assert summary.media_total == 1
     assert summary.media_libraries_total == 1
     row = read_media_libraries(root)["foto.jpg"]
     assert row["status"] == "missing"
@@ -191,7 +191,7 @@ def test_prune_removes_old_missing_locations_and_orphan_photos(tmp_path):
     summary = run_index(root, options=IndexingOptions(prune=True, prune_after_days=0))
 
     assert summary.pruned_media_libraries == 1
-    assert summary.pruned_photos == 1
+    assert summary.pruned_media == 1
     assert read_media_libraries(root) == {}
     assert read_photos(root) == {}
 
@@ -321,7 +321,7 @@ def test_unavailable_location_is_tolerated_without_touching_rows(tmp_path):
         assert summary.media_libraries_scanned == ()
         assert summary.media_libraries_unavailable == ("default",)
         assert summary.added == 0
-        assert catalog.counts().photos == 0
+        assert catalog.counts().media == 0
         assert catalog.counts().media_libraries_total == 0
     finally:
         catalog.close()
@@ -362,10 +362,10 @@ def test_move_library_preserves_relative_paths_and_photos(tmp_path):
     summary = run_index(moved)
 
     after = read_media_libraries(moved)
-    assert summary.photos_total == 1
+    assert summary.media_total == 1
     assert summary.media_libraries_total == 1
     assert set(after) == set(before) == {"2024/foto.jpg"}
-    assert after["2024/foto.jpg"]["photo_hash"] == before["2024/foto.jpg"]["photo_hash"]
+    assert after["2024/foto.jpg"]["media_hash"] == before["2024/foto.jpg"]["media_hash"]
 
 
 def test_deleting_catalog_rebuilds_it_from_disk(tmp_path):
@@ -383,10 +383,10 @@ def test_deleting_catalog_rebuilds_it_from_disk(tmp_path):
     summary = run_index(root)
     after = read_media_libraries(root)
 
-    assert summary.photos_total == 2
+    assert summary.media_total == 2
     assert summary.media_libraries_total == 2
-    assert {key: row["photo_hash"] for key, row in after.items()} == {
-        key: row["photo_hash"] for key, row in before.items()
+    assert {key: row["media_hash"] for key, row in after.items()} == {
+        key: row["media_hash"] for key, row in before.items()
     }
 
 
@@ -475,7 +475,7 @@ def test_metadata_is_extracted_once_per_hash(tmp_path):
     extractor = FakeExtractor()
     summary = run_index(root, extractor=extractor)
 
-    assert summary.photos_total == 2
+    assert summary.media_total == 2
     assert sum(len(batch) for batch in extractor.calls) == 2
 
 
@@ -488,11 +488,11 @@ def test_rename_within_library_marks_old_missing_and_new_present(tmp_path):
     hasher = CountingHasher()
     summary = run_index(root, hasher=hasher)
 
-    assert summary.photos_total == 1
+    assert summary.media_total == 1
     assert summary.media_libraries_total == 2
     assert summary.missing == 1
     media_libraries = read_media_libraries(root)
     assert media_libraries["vieja.jpg"]["status"] == "missing"
     assert media_libraries["nueva.jpg"]["status"] == "present"
-    assert media_libraries["vieja.jpg"]["photo_hash"] == media_libraries["nueva.jpg"]["photo_hash"]
+    assert media_libraries["vieja.jpg"]["media_hash"] == media_libraries["nueva.jpg"]["media_hash"]
     assert len(hasher.calls) == 1

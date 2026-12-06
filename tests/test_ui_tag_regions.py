@@ -1,7 +1,7 @@
 """Rectángulos de etiquetas en el visor con `t` (ADR 0006, revisión 2026-11-24).
 
-Cubre el viaje completo de la región: `photo_tags` → `TagAssignment` →
-`PhotoTag` → regla pura de geometría → lienzo, y el interruptor de sesión de
+Cubre el viaje completo de la región: `media_tags` → `TagAssignment` →
+`MediaTag` → regla pura de geometría → lienzo, y el interruptor de sesión de
 la tecla `t` en los cuatro contextos del visor. Ninguna prueba escribe en el
 catálogo: la superposición es solo UI.
 """
@@ -28,7 +28,7 @@ from foto.ui import canvas as canvas_module
 from foto.ui.app import load_photos
 from foto.ui.canvas import PhotoCanvas
 from foto.ui.chips import favorite_chip_size
-from foto.ui.models import Photo, PhotoTag
+from foto.ui.models import MediaTag, Photo
 from foto.ui.presentation import (
     photo_search_text,
     tag_chips,
@@ -60,8 +60,8 @@ def _tag(
     region: tuple[float, float, float, float] | None = REGION,
     *,
     kind: str = "person",
-) -> PhotoTag:
-    return PhotoTag(name=name, kind=kind, status=status, source="import", region=region)
+) -> MediaTag:
+    return MediaTag(name=name, kind=kind, status=status, source="import", region=region)
 
 
 def _assert_rect(actual, expected) -> None:
@@ -108,7 +108,7 @@ def test_region_survives_the_catalog_to_ui_conversion_without_changing_chips():
     base = make_photo("a.jpg", "2024-05-01 08:00")
     stored = (0.1, 0.2, 0.3, 0.4)
     assignment = TagAssignment(
-        photo_hash=str(HASH_A),
+        media_hash=str(HASH_A),
         tag_id=7,
         tag_name="Ana",
         kind="person",
@@ -132,7 +132,7 @@ def test_imported_regions_flip_y_only_in_the_ui_boundary():
     base = make_photo("a.jpg", "2024-05-01 08:00")
     fields = {key: value for key, value in vars(base).items() if key != "tags"}
     imported = TagAssignment(
-        photo_hash=str(HASH_A),
+        media_hash=str(HASH_A),
         tag_id=7,
         tag_name="Ana",
         kind="person",
@@ -164,13 +164,13 @@ def test_assignments_by_hash_loads_regions_in_a_stable_order():
         tag_id = catalog._conn.execute("SELECT id FROM tags WHERE name = 'Ana'").fetchone()[0]
         for x in (0.5, 0.1):
             catalog._conn.execute(
-                "INSERT INTO photo_tags (photo_hash, tag_id, source, status, "
+                "INSERT INTO media_tags (media_hash, tag_id, source, status, "
                 "region_x, region_y, region_w, region_h, created_at, updated_at) "
                 "VALUES (?, ?, 'import', 'confirmed', ?, 0.2, 0.3, 0.4, ?, ?)",
                 (HASH_A, tag_id, x, NOW, NOW),
             )
         catalog._conn.execute(
-            "INSERT INTO photo_tags (photo_hash, tag_id, source, status, "
+            "INSERT INTO media_tags (media_hash, tag_id, source, status, "
             "created_at, updated_at) VALUES (?, ?, 'manual', 'confirmed', ?, ?)",
             (HASH_A, tag_id, NOW, NOW),
         )
@@ -532,7 +532,7 @@ def _region_library(tmp_path, *, source="import", stored_region=REGION):
         catalog.insert_file(
             media_library_id=media_library_id,
             rel_path="2024/a.jpg",
-            photo_hash=HASH_A,
+            media_hash=HASH_A,
             size=4,
             mtime_ns=1,
             inode=1,
@@ -549,7 +549,7 @@ def _region_library(tmp_path, *, source="import", stored_region=REGION):
             "SELECT id FROM tags WHERE name = 'Ana'"
         ).fetchone()[0]
         catalog._conn.execute(
-            "INSERT INTO photo_tags (photo_hash, tag_id, source, status, "
+            "INSERT INTO media_tags (media_hash, tag_id, source, status, "
             "region_x, region_y, region_w, region_h, created_at, updated_at) "
             "VALUES (?, ?, ?, 'confirmed', ?, ?, ?, ?, ?, ?)",
             (HASH_A, tag_id, source, *stored_region, NOW, NOW),
@@ -577,7 +577,7 @@ def test_t_paints_a_real_catalog_region_without_writing_to_it(qapp, tmp_path):
     connection = sqlite3.connect(path)
     try:
         rows = connection.execute(
-            "SELECT region_x, region_y, region_w, region_h FROM photo_tags"
+            "SELECT region_x, region_y, region_w, region_h FROM media_tags"
         ).fetchall()
     finally:
         connection.close()
@@ -605,7 +605,7 @@ def test_t_flips_an_imported_real_catalog_region_without_writing_to_it(qapp, tmp
     connection = sqlite3.connect(path)
     try:
         rows = connection.execute(
-            "SELECT region_x, region_y, region_w, region_h FROM photo_tags"
+            "SELECT region_x, region_y, region_w, region_h FROM media_tags"
         ).fetchall()
     finally:
         connection.close()

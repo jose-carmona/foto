@@ -223,7 +223,7 @@ foto/
   - `0005-fases-y-geocodificacion.md` — pipeline de fases del indexador y
     geocodificación inversa con Nominatim, con caché por celda y reanudación.
   - `0006-etiquetas.md` — etiquetas y favoritos en el catálogo: esquema
-    `tags`/`photo_tags`, escritura RW del visor sin `index.lock`.
+    `tags`/`media_tags`, escritura RW del visor sin `index.lock`.
   - `0007-exportar-importar-metadatos.md` — exportación e importación JSON de
     tags y lugares: dos ficheros, merge aditivo idempotente y migración v5.
   - `0008-resolucion-de-ubicaciones.md` — las tres cadenas de resolución de
@@ -260,9 +260,11 @@ uv run foto --metadata ~/Fotos.foto
 
 La UI acepta `--config PATH` y `--metadata PATH` (mismas cadenas que los CLIs,
 [ADR 0008](docs/adr/0008-resolucion-de-ubicaciones.md)); lanzar sin argumentos
-sigue funcionando desde el Finder o el lanzador. La biblioteca se declara solo
-en `config.toml` ([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)):
-`--library` ya no existe. Los overrides de línea de comandos no se persisten:
+sigue funcionando desde el Finder o el lanzador. La biblioteca se declara en
+`config.toml` ([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md));
+`FOTO_MEDIA_LIBRARY` declara una biblioteca adicional que se añade a las
+declaradas y `FOTO_LIBRARY` se lee con aviso como valor heredado; `--library`
+ya no existe. Los overrides de línea de comandos no se persisten:
 el diálogo de primera ejecución (sin config o con ficheros v1 y v3 sin
 declaración) persiste una única entrada `default` en v3; la UI nunca escribe
 `[metadata].path` ni entradas `[[media_library]]` adicionales (se editan a
@@ -273,12 +275,13 @@ falsas para revisar la interfaz sin tocar discos.
 
 ## Bibliotecas: declaración, catálogo y metainformación
 
-La biblioteca se declara **solo en `config.toml`**
+La biblioteca se declara en `config.toml`
 ([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)): `[[media_library]]`
 en `version = 3` (los formatos antiguos `[library].path` en v1 y
-`[[library.locations]]` en v2 se convierten al leer, con un aviso único);
-`--library` y `FOTO_LIBRARY` ya no existen (definir esta variable
-es un error explícito). Para el resto de cadenas se mantiene el patrón:
+`[[library.locations]]` en v2 se convierten al leer, con un aviso único).
+`FOTO_MEDIA_LIBRARY` declara una biblioteca adicional (se añade a las de
+config) y `FOTO_LIBRARY` se lee con aviso como valor heredado; `--library`
+ya no existe. Para el resto de cadenas se mantiene el patrón:
 **override CLI → variable de entorno → `config.toml` → valor por defecto**
 ([ADR 0008](docs/adr/0008-resolucion-de-ubicaciones.md)). Los cuatro
 binarios (`foto`, `foto-index`, `foto-export`, `foto-import`) comparten los
@@ -287,7 +290,7 @@ mismos resolutores en `storage/resolver.py`.
 | Ubicación | Cadena | Valor por defecto |
 | --- | --- | --- |
 | Configuración | `--config` → `FOTO_CONFIG` | `platformdirs.user_config_dir("foto")/config.toml` |
-| Biblioteca | `[[media_library]]` de `config.toml` (única fuente, ADR 0010; sin CLI ni entorno) | diálogo de primera ejecución (solo UI) |
+| Biblioteca | `[[media_library]]` de `config.toml` + `FOTO_MEDIA_LIBRARY` (declara una biblioteca adicional; `FOTO_LIBRARY` heredada se lee con aviso, ADR 0010/0008; sin CLI) | diálogo de primera ejecución (solo UI) |
 | Metainformación | `--metadata` → `FOTO_METADATA` → `[metadata].path` | `<única biblioteca declarada>/.foto`; con varias, obligatorio concretarla |
 
 - El override de metadatos redirige el **directorio completo**:
@@ -516,12 +519,13 @@ sin marcar error en ninguna foto; la siguiente pasada continúa por las
 `[geocoding] enabled = false` en `config.toml`, que además acepta `endpoint`,
 `language`, `user_agent`, `request_interval_seconds` y `timeout_seconds`.
 
-La biblioteca se declara solo en `config.toml`
+La biblioteca se declara en `config.toml`
 ([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)): `[[media_library]]`
 en `version = 3` (los formatos antiguos `[library].path` y
-`[[library.locations]]` se convierten al leer). `--library` ya no existe
-y la variable de entorno histórica de biblioteca definida es un error
-explícito. El fichero de configuración,
+`[[library.locations]]` se convierten al leer). `FOTO_MEDIA_LIBRARY` declara
+una biblioteca adicional (se añade a las de config) y `FOTO_LIBRARY` se lee
+con aviso como valor heredado; `--library` ya no existe. El fichero de
+configuración,
 con `--config` → `FOTO_CONFIG` → `platformdirs`.
 
 Con varias bibliotecas declaradas, `foto-index` sincroniza la declaración

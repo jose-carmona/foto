@@ -26,7 +26,7 @@ from foto.storage.tags import FAVORITE_TAG, connect_read_write, toggle_favorite
 from foto.ui import app as app_module
 from foto.ui import window as window_module
 from foto.ui.grid import HEADER_ROLE, PHOTO_ROLE
-from foto.ui.models import PhotoTag
+from foto.ui.models import MediaTag
 from foto.ui.presentation import sorted_photos
 from foto.ui.window import PhotoWindow
 from tests.conftest import write_image
@@ -121,17 +121,17 @@ def _seed(
             usb_id = catalog.insert_named_media_library(
                 name="usb", path=root / "usb", tier="archive", now=NOW
             )
-        for indice, photo_hash in enumerate(hashes):
+        for indice, media_hash in enumerate(hashes):
             en_usb = usb_desde is not None and indice >= usb_desde
             media_library_id = usb_id if en_usb else fast_id
             rel = f"2024/usb{indice:02d}.jpg" if en_usb else f"2024/foto{indice:02d}.jpg"
             if not en_usb:
                 write_image(fast / rel, f"contenido-{indice}".encode())
-            catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
+            catalog.insert_photo(media_hash, ".jpg", "JPEG", NOW)
             catalog.insert_file(
                 media_library_id=media_library_id,
                 rel_path=rel,
-                photo_hash=photo_hash,
+                media_hash=media_hash,
                 size=5,
                 mtime_ns=1,
                 inode=indice + 1,
@@ -208,12 +208,12 @@ def catalogo_memoria(tmp_path):
     yield from _catalogo_memoria(tmp_path)
 
 
-def _insertar(catalog, media_library_id, photo_hash, rel_path):
-    catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
+def _insertar(catalog, media_library_id, media_hash, rel_path):
+    catalog.insert_photo(media_hash, ".jpg", "JPEG", NOW)
     catalog.insert_file(
         media_library_id=media_library_id,
         rel_path=rel_path,
-        photo_hash=photo_hash,
+        media_hash=media_hash,
         size=5,
         mtime_ns=1,
         inode=1,
@@ -229,8 +229,8 @@ def test_count_present_photos_matches_loaded_photos(catalogo_memoria):
     assert catalog.count_present_photos() == len(load_from_catalog(catalog)) == 0
 
     hashes = _hashes(3)
-    for indice, photo_hash in enumerate(hashes):
-        _insertar(catalog, media_library_id, photo_hash, f"{indice}.jpg")
+    for indice, media_hash in enumerate(hashes):
+        _insertar(catalog, media_library_id, media_hash, f"{indice}.jpg")
     catalog.commit()
     assert catalog.count_present_photos() == 3
 
@@ -248,9 +248,9 @@ def test_count_present_photos_counts_photos_not_appearances(catalogo_memoria):
     """Con dos bibliotecas y hash repetido cuenta la foto una sola vez."""
     catalog, _fast, _archive = catalogo_memoria
     ids = [row["id"] for row in catalog._conn.execute("SELECT id FROM media_libraries")]
-    photo_hash = _hashes(1)[0]
-    _insertar(catalog, ids[0], photo_hash, "copia-rapida.jpg")
-    _insertar(catalog, ids[1], photo_hash, "copia-archivo.jpg")
+    media_hash = _hashes(1)[0]
+    _insertar(catalog, ids[0], media_hash, "copia-rapida.jpg")
+    _insertar(catalog, ids[1], media_hash, "copia-archivo.jpg")
     catalog.commit()
 
     assert catalog.count_present_photos() == 1
@@ -436,7 +436,7 @@ def test_filter_removed_mid_phase_two_ends_canonical(
 # PhotoWindow (S4): append_photos sin repoblar ni perder estado
 # ----------------------------------------------------------------------
 def _favoritas(cantidad: int) -> list:
-    tag = PhotoTag(name="fav", kind="system", status="confirmed", source="manual")
+    tag = MediaTag(name="fav", kind="system", status="confirmed", source="manual")
     return [
         make_photo(f"fav{indice}.jpg", "2024-05-01 08:00", tags=(tag,))
         for indice in range(cantidad)

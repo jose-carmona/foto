@@ -17,23 +17,24 @@ from pathlib import Path
 
 from foto.core.errors import (
     CatalogError,
-    LibraryError,
+    MediaLibraryError,
     TransferError,
 )
 from foto.storage.catalog import CATALOG_FILE_NAME, Catalog
 from foto.storage.config import ConfigError, load_config
 from foto.storage.resolver import resolve_media_libraries, resolve_metadata_dir
 from foto.transfer import exporter
-from foto.transfer.exporter import export_library
+from foto.transfer.exporter import export_media_library
 
 logger = logging.getLogger("foto.transfer")
 
 EPILOG = """\
 bibliotecas (ADR 0010): cada raíz declarada es una biblioteca y se
-  declara solo en config.toml, con [[media_library]] en version = 3 (los
+  declara en config.toml, con [[media_library]] en version = 3 (los
   formatos antiguos [library].path, version = 1, y [[library.locations]],
-  version = 2, se convierten al leer). No existe --library: si la variable
-  de entorno histórica de biblioteca está definida, error explícito.
+  version = 2, se convierten al leer). FOTO_MEDIA_LIBRARY declara una
+  biblioteca adicional (se añade a las de config); FOTO_LIBRARY se lee
+  con aviso. No existe --library.
 precedencia de la metainformación (.foto, ADR 0008):
   1. --metadata PATH
   2. FOTO_METADATA
@@ -147,7 +148,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         config = load_config(args.config)
-        media_libraries = resolve_media_libraries(config_path=args.config)
+        resolution = resolve_media_libraries(config_path=args.config)
+        media_libraries = list(resolution.libraries)
     except ConfigError as exc:
         logger.error("Configuración inválida: %s", exc)
         return 2
@@ -156,6 +158,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     # código de salida.
     if config.legacy_warning is not None:
         print(config.legacy_warning, file=sys.stderr)
+    # Aviso único de la variable de entorno heredada (ADR 0008): stderr,
+    # una línea, sin cambiar el código de salida.
+    if resolution.warning is not None:
+        print(resolution.warning, file=sys.stderr)
 
     if not media_libraries:
         logger.error(
@@ -172,7 +178,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         metadata_dir = resolve_metadata_dir(
             media_libraries, args.metadata, config_path=args.config
         ).metadata_dir
-    except (ConfigError, LibraryError) as exc:
+    except (ConfigError, MediaLibraryError) as exc:
         logger.error("Metainformación inválida: %s", exc)
         return 2
     assert metadata_dir is not None
@@ -202,7 +208,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     catalog: Catalog | None = None
     try:
         catalog = Catalog.open_read_only(catalog_path)
-        summary = export_library(
+        summary = export_media_library(
             catalog.connection,
             out_dir,
             export_tags=export_tags,
@@ -217,7 +223,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except KeyboardInterrupt:
         logger.error("Exportación interrumpida")
         return 130
-    except (CatalogError, LibraryError, TransferError) as exc:
+    except (CatalogError, MediaLibraryError, TransferError) as exc:
         logger.error("%s", exc)
         return 2
     except Exception as exc:

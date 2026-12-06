@@ -16,10 +16,10 @@ from pathlib import Path
 
 import pytest
 
-from foto.core.errors import LibraryError
+from foto.core.errors import MediaLibraryError
 from foto.core.hashing import hash_bytes
 from foto.core.indexing import Indexer, IndexingOptions
-from foto.core.scanner import LibraryScanner, apple_photos_scan_policy
+from foto.core.scanner import MediaLibraryScanner, apple_photos_scan_policy
 from foto.indexer.cli import main
 from foto.storage.catalog import Catalog
 from foto.storage.config import MediaLibrary
@@ -37,8 +37,8 @@ ORIGINAL_PNG = "originals/A/ABCDEF01-2345-4678-9ABC-DEF012345678.png"
 VARIANT_JPEG = "originals/1/1A2B3C4D-5E6F-4A8B-9C0D-1E2F3A4B5C6D_1.jpeg"
 
 
-def _apple_scanner_factory(root: Path) -> LibraryScanner:
-    return LibraryScanner(root, policy=apple_photos_scan_policy())
+def _apple_scanner_factory(root: Path) -> MediaLibraryScanner:
+    return MediaLibraryScanner(root, policy=apple_photos_scan_policy())
 
 
 def _run_index(
@@ -46,7 +46,7 @@ def _run_index(
     *,
     options: IndexingOptions | None = None,
     hasher=None,
-    scanner: Callable[[Path], LibraryScanner] | None = None,
+    scanner: Callable[[Path], MediaLibraryScanner] | None = None,
 ):
     """Indexa con metainformación externa al paquete, como manda el ADR 0009."""
     metadata = root.parent / "metainfo"
@@ -106,9 +106,9 @@ def test_indexer_indexes_only_originals_with_the_per_location_policy(tmp_path):
     summary = _run_index(root, hasher=hasher)
 
     assert summary.status == "ok"
-    assert summary.photos_total == 2
+    assert summary.media_total == 2
     assert summary.media_libraries_total == 2
-    assert summary.duplicate_photos == 0
+    assert summary.duplicate_media == 0
     assert len(hasher.calls) == 2
     assert _location_rel_paths(root.parent / "metainfo") == {
         ORIGINAL_JPEG,
@@ -121,9 +121,9 @@ def test_indexer_uses_the_injected_scanner_factory(tmp_path):
     root = _build_synthetic_package(tmp_path)
     calls: list[Path] = []
 
-    def factory(path: Path) -> LibraryScanner:
+    def factory(path: Path) -> MediaLibraryScanner:
         calls.append(Path(path))
-        return LibraryScanner(path, policy=apple_photos_scan_policy())
+        return MediaLibraryScanner(path, policy=apple_photos_scan_policy())
 
     first = _run_index(root, scanner=factory)
     second = _run_index(root, scanner=factory)
@@ -175,7 +175,7 @@ def test_missing_originals_root_aborts_the_run_with_a_library_error(tmp_path):
     root = tmp_path / "Anomala.photoslibrary"
     root.mkdir()
 
-    with pytest.raises(LibraryError, match="originals"):
+    with pytest.raises(MediaLibraryError, match="originals"):
         _run_index(root, scanner=_apple_scanner_factory)
 
 
@@ -226,6 +226,7 @@ def test_cli_rejects_the_retired_library_flag(tmp_path, capsys):
 def test_cli_indexes_the_synthetic_apple_library_without_duplicates(
     tmp_path, capsys, monkeypatch
 ):
+    monkeypatch.delenv("FOTO_MEDIA_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_METADATA", raising=False)
     metadata = tmp_path / "metainfo"
@@ -238,9 +239,9 @@ def test_cli_indexes_the_synthetic_apple_library_without_duplicates(
     scan = summary["phases"]["scan"]
     assert scan["scanned"] == 2
     assert scan["added"] == 2
-    assert summary["totals"]["photos"] == 2
+    assert summary["totals"]["media"] == 2
     assert summary["totals"]["media_libraries"] == 2
-    assert summary["totals"]["duplicate_photos"] == 0
+    assert summary["totals"]["duplicate_media"] == 0
     assert (metadata / "catalog.sqlite").is_file()
     # Ni resources/ ni database/ ni la variante editada entran al catálogo;
     # y no aparece ningún .foto/ dentro del paquete.
@@ -249,6 +250,7 @@ def test_cli_indexes_the_synthetic_apple_library_without_duplicates(
 
 
 def test_cli_logs_the_applied_apple_policy(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("FOTO_MEDIA_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_METADATA", raising=False)
 
@@ -261,6 +263,7 @@ def test_cli_logs_the_applied_apple_policy(tmp_path, capsys, monkeypatch):
 def test_cli_without_external_metadata_fails_for_an_apple_package(
     tmp_path, capsys, monkeypatch
 ):
+    monkeypatch.delenv("FOTO_MEDIA_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_METADATA", raising=False)
 
@@ -272,6 +275,7 @@ def test_cli_without_external_metadata_fails_for_an_apple_package(
 
 
 def test_cli_metadata_inside_the_package_fails(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("FOTO_MEDIA_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_METADATA", raising=False)
 
@@ -289,6 +293,7 @@ def test_cli_metadata_inside_the_package_fails(tmp_path, capsys, monkeypatch):
 def test_cli_anomalous_apple_package_without_originals_fails(
     tmp_path, capsys, monkeypatch
 ):
+    monkeypatch.delenv("FOTO_MEDIA_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_METADATA", raising=False)
     package = tmp_path / "Rota.photoslibrary"

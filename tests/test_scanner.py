@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from foto.core.errors import LibraryError
+from foto.core.errors import MediaLibraryError
 from foto.core.scanner import (
     APPLE_VARIANT_PATTERN,
-    LibraryScanner,
+    MediaLibraryScanner,
     ScanIssue,
     ScanPolicy,
     apple_photos_scan_policy,
@@ -21,7 +21,7 @@ from tests.conftest import write_image
 
 def _scan(root: Path, policy: ScanPolicy | None = None):
     """Recorre una raíz y separa ficheros de incidencias."""
-    scanner = LibraryScanner(root, policy=policy)
+    scanner = MediaLibraryScanner(root, policy=policy)
     files: list[str] = []
     issues: list[ScanIssue] = []
     for event in scanner.scan():
@@ -142,7 +142,7 @@ def test_policy_missing_include_root_is_an_explicit_error(tmp_path):
     root = tmp_path / "Fotos.photoslibrary"
     root.mkdir()
 
-    with pytest.raises(LibraryError, match="originals"):
+    with pytest.raises(MediaLibraryError, match="originals"):
         _scan(root, policy=apple_photos_scan_policy())
 
 

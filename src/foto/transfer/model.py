@@ -1,12 +1,15 @@
 """Modelo de los ficheros JSON de transferencia y validación pura (ADR 0007).
 
-Los dataclasses representan los dos formatos congelados de la versión 1
-(``foto/tags`` y ``foto/places``). Las funciones de aquí son puras: convierten
+Los dataclasses representan los dos formatos de los ficheros
+(``foto/tags`` y ``foto/places``). La versión vigente es la **2** (las
+entradas usan la clave ``media`` y ``counts.media``); el lector acepta la
+**1** con aviso (clave ``photo`` y ``counts.photos``), y una versión más
+nueva que la soportada aborta. Las funciones de aquí son puras: convierten
 el modelo a ``dict`` serializable, el ``dict`` a texto JSON determinista y
 validan los valores contra las reglas del formato (hash bien formado,
 ``kind``/``source``/``status`` del dominio, ``region`` en rango y versión de
 formato conocida al leer). Ninguna toca disco ni SQL: eso es trabajo de
-``exporter`` (y del futuro ``importer``).
+``exporter`` e ``importer``.
 """
 
 from __future__ import annotations
@@ -17,13 +20,16 @@ from dataclasses import dataclass
 
 from foto.core.errors import TransferError
 
-#: Valores de la cabecera ``format`` de cada fichero (v1, congelados).
+#: Valores de la cabecera ``format`` de cada fichero (congelados).
 TAGS_FORMAT = "foto/tags"
 PLACES_FORMAT = "foto/places"
 
-#: Versión del formato de los ficheros. Congelada: cambiarla exige migrar
-#: el lector (ADR 0007, Decisión 3).
-FORMAT_VERSION = 1
+#: Versión vigente del formato de los ficheros (v2, ADR 0007 fase del
+#: 2026-12-06). El lector acepta también la 1 con aviso; cambiarla exige
+#: migrar el lector (ADR 0007, Decisión 3).
+FORMAT_VERSION = 2
+#: Versiones que el lector acepta: la vigente y la anterior.
+SUPPORTED_FORMAT_VERSIONS = (1, 2)
 
 _HASH_PATTERN = re.compile(r"^sha256:[0-9a-f]{64}$")
 
@@ -72,11 +78,16 @@ class AssignmentEntry:
 
 @dataclass(frozen=True)
 class TagsFile:
-    """Contenido íntegro de un ``tags.json`` (sin la cabecera serializada)."""
+    """Contenido íntegro de un ``tags.json`` (sin la cabecera serializada).
+
+    ``format_version`` es la versión leída del fichero (la vigente al
+    escribir): el CLI la usa para el aviso único de formato antiguo.
+    """
 
     generated_at: str
     tags: tuple[TagEntry, ...]
     assignments: tuple[AssignmentEntry, ...]
+    format_version: int = FORMAT_VERSION
 
 
 @dataclass(frozen=True)
@@ -105,6 +116,7 @@ class PlacesFile:
 
     generated_at: str
     places: tuple[PlaceEntry, ...]
+    format_version: int = FORMAT_VERSION
 
 
 # ----------------------------------------------------------------------
@@ -116,7 +128,7 @@ def region_to_value(region: Region | None) -> list[float] | None:
 
 
 def tags_file_to_dict(data: TagsFile) -> dict[str, object]:
-    """``TagsFile`` al dict exacto del formato ``foto/tags`` v1."""
+    """``TagsFile`` al dict exacto del formato ``foto/tags`` v2."""
     return {
         "format": TAGS_FORMAT,
         "version": FORMAT_VERSION,
@@ -134,7 +146,7 @@ def tags_file_to_dict(data: TagsFile) -> dict[str, object]:
         ],
         "assignments": [
             {
-                "photo": assignment.photo,
+                "media": assignment.photo,
                 "tag": assignment.tag,
                 "source": assignment.source,
                 "status": assignment.status,
@@ -149,15 +161,15 @@ def tags_file_to_dict(data: TagsFile) -> dict[str, object]:
 
 
 def places_file_to_dict(data: PlacesFile) -> dict[str, object]:
-    """``PlacesFile`` al dict exacto del formato ``foto/places`` v1."""
+    """``PlacesFile`` al dict exacto del formato ``foto/places`` v2."""
     return {
         "format": PLACES_FORMAT,
         "version": FORMAT_VERSION,
         "generated_at": data.generated_at,
-        "counts": {"photos": len(data.places)},
+        "counts": {"media": len(data.places)},
         "places": [
             {
-                "photo": place.photo,
+                "media": place.photo,
                 "country": place.country,
                 "country_code": place.country_code,
                 "state": place.state,
@@ -185,7 +197,7 @@ def serialize_json(payload: dict[str, object]) -> str:
 # ----------------------------------------------------------------------
 # Validación pura (compartida con el futuro import)
 # ----------------------------------------------------------------------
-def validate_photo_hash(value: object) -> str | None:
+def validate_media_hash(value: object) -> str | None:
     """Devuelve un mensaje si el valor no es un hash ``sha256:<64 hex>``."""
     if not isinstance(value, str) or _HASH_PATTERN.match(value) is None:
         return f"hash de foto mal formado: {value!r} (se espera 'sha256:<64 hex>')"
@@ -255,7 +267,7 @@ def validate_tags_file(data: TagsFile) -> list[str]:
     for assignment in data.assignments:
         prefix = f"asignación de {assignment.tag!r} a {assignment.photo!r}"
         for message in (
-            validate_photo_hash(assignment.photo),
+            validate_media_hash(assignment.photo),
             validate_assignment_source(assignment.source),
             validate_assignment_status(assignment.status),
             validate_confidence(assignment.confidence),
@@ -270,7 +282,7 @@ def validate_places_file(data: PlacesFile) -> list[str]:
     """Valida un ``PlacesFile`` completo contra el formato; devuelve problemas."""
     problems: list[str] = []
     for place in data.places:
-        message = validate_photo_hash(place.photo)
+        message = validate_media_hash(place.photo)
         if message is not None:
             problems.append(message)
     return problems
@@ -281,7 +293,7 @@ def require_valid_tags_file(data: TagsFile) -> None:
     problems = validate_tags_file(data)
     if problems:
         raise TransferError(
-            "El fichero de etiquetas viola el formato v1: " + "; ".join(problems)
+            "El fichero de etiquetas viola el formato: " + "; ".join(problems)
         )
 
 
@@ -290,18 +302,20 @@ def require_valid_places_file(data: PlacesFile) -> None:
     problems = validate_places_file(data)
     if problems:
         raise TransferError(
-            "El fichero de lugares viola el formato v1: " + "; ".join(problems)
+            "El fichero de lugares viola el formato: " + "; ".join(problems)
         )
 
 
 # ----------------------------------------------------------------------
 # Lectura: dict del fichero -> modelo, con validación completa
 # ----------------------------------------------------------------------
-def _check_file_header(payload: object, expected_format: str) -> str:
-    """Valida la cabecera (formato y versión conocidos) y devuelve ``generated_at``.
+def _check_file_header(payload: object, expected_format: str) -> tuple[str, int]:
+    """Valida la cabecera (formato y versión conocidos) y devuelve ``(generated_at, versión)``.
 
-    Un fichero de formato o versión más nuevo que el binario aborta con un
-    mensaje claro, con el mismo criterio que el catálogo (ADR 0007, Decisión 5).
+    Acepta la versión vigente y la anterior (v1, ADR 0007 fase del
+    2026-12-06); un fichero de versión más nueva que el binario aborta con
+    un mensaje claro, con el mismo criterio que el catálogo (ADR 0007,
+    Decisión 5).
     """
     if not isinstance(payload, dict):
         raise TransferError("El fichero no es un objeto JSON")
@@ -318,12 +332,12 @@ def _check_file_header(payload: object, expected_format: str) -> str:
             f"El fichero usa {expected_format} versión {version}, más nueva que "
             f"la soportada ({FORMAT_VERSION}). Actualiza foto antes de importar."
         )
-    if version != FORMAT_VERSION:
+    if version not in SUPPORTED_FORMAT_VERSIONS:
         raise TransferError(f"Versión de formato desconocida: {version}")
     generated_at = payload.get("generated_at")
     if not isinstance(generated_at, str) or not generated_at:
         raise TransferError("El fichero no declara un 'generated_at' de texto")
-    return generated_at
+    return generated_at, version
 
 
 def _required_text(payload: dict[str, object], key: str) -> str:
@@ -363,10 +377,13 @@ def tags_file_from_dict(payload: object) -> TagsFile:
     Valida el fichero completo antes de devolverlo (formato y versión
     conocidos, hashes bien formados, ``kind``/``source``/``status``/``region``
     en rango y referencias ``tag`` presentes en la sección ``tags`` del
-    propio fichero): un fichero inválido aborta sin escribir nada.
+    propio fichero): un fichero inválido aborta sin escribir nada. La v1 usa
+    la clave ``photo`` en las entradas y la v2 la clave ``media`` (el modelo
+    es el mismo; la versión viaja en ``format_version``).
     """
-    generated_at = _check_file_header(payload, TAGS_FORMAT)
+    generated_at, version = _check_file_header(payload, TAGS_FORMAT)
     assert isinstance(payload, dict)  # garantizado por _check_file_header
+    hash_key = "media" if version == 2 else "photo"
     raw_tags = payload.get("tags")
     if not isinstance(raw_tags, list):
         raise TransferError("La sección 'tags' no es una lista")
@@ -403,7 +420,7 @@ def tags_file_from_dict(payload: object) -> TagsFile:
             raise TransferError(message)
         assignments.append(
             AssignmentEntry(
-                photo=_required_text(raw, "photo"),
+                photo=_required_text(raw, hash_key),
                 tag=_required_text(raw, "tag"),
                 source=source,
                 status=status,
@@ -415,13 +432,16 @@ def tags_file_from_dict(payload: object) -> TagsFile:
         )
 
     data = TagsFile(
-        generated_at=generated_at, tags=tuple(tags), assignments=tuple(assignments)
+        generated_at=generated_at,
+        tags=tuple(tags),
+        assignments=tuple(assignments),
+        format_version=version,
     )
     require_valid_tags_file(data)
     problems = validate_tags_references(data)
     if problems:
         raise TransferError(
-            "El fichero de etiquetas viola el formato v1: " + "; ".join(problems)
+            "El fichero de etiquetas viola el formato: " + "; ".join(problems)
         )
     return data
 
@@ -437,9 +457,14 @@ def validate_tags_references(data: TagsFile) -> list[str]:
 
 
 def places_file_from_dict(payload: object) -> PlacesFile:
-    """Construye y valida un ``PlacesFile`` desde el dict del fichero."""
-    generated_at = _check_file_header(payload, PLACES_FORMAT)
+    """Construye y valida un ``PlacesFile`` desde el dict del fichero.
+
+    La v1 usa la clave ``photo`` en las entradas y la v2 la clave ``media``
+    (la versión viaja en ``format_version``).
+    """
+    generated_at, version = _check_file_header(payload, PLACES_FORMAT)
     assert isinstance(payload, dict)  # garantizado por _check_file_header
+    hash_key = "media" if version == 2 else "photo"
     raw_places = payload.get("places")
     if not isinstance(raw_places, list):
         raise TransferError("La sección 'places' no es una lista")
@@ -448,8 +473,8 @@ def places_file_from_dict(payload: object) -> PlacesFile:
     for raw in raw_places:
         if not isinstance(raw, dict):
             raise TransferError("Una entrada de 'places' no es un objeto")
-        photo = _required_text(raw, "photo")
-        message = validate_photo_hash(photo)
+        photo = _required_text(raw, hash_key)
+        message = validate_media_hash(photo)
         if message is not None:
             problems.append(message)
             continue
@@ -469,10 +494,12 @@ def places_file_from_dict(payload: object) -> PlacesFile:
                 resolved_at=_optional_text(raw, "resolved_at"),
             )
         )
-    data = PlacesFile(generated_at=generated_at, places=tuple(places))
+    data = PlacesFile(
+        generated_at=generated_at, places=tuple(places), format_version=version
+    )
     require_valid_places_file(data)
     if problems:
         raise TransferError(
-            "El fichero de lugares viola el formato v1: " + "; ".join(problems)
+            "El fichero de lugares viola el formato: " + "; ".join(problems)
         )
     return data

@@ -50,7 +50,7 @@ class ApplePerson:
 
     La región es el rectángulo derivado del centro y el lado que Apple
     guarda en ``ZDETECTEDFACE`` (ADR 0009, § 11), ya recortado a [0,1]
-    para el ``CHECK`` de ``photo_tags``.
+    para el ``CHECK`` de ``media_tags``.
     """
 
     name: str

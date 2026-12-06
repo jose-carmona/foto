@@ -65,22 +65,22 @@ def test_cache_filename_sanitises_unexpected_hashes() -> None:
 
 
 def test_cache_filename_changes_with_version() -> None:
-    photo_hash = "sha256:" + "b" * 64
+    media_hash = "sha256:" + "b" * 64
 
-    assert cache_filename(photo_hash, 400, 247) != cache_filename(
-        photo_hash, 400, 247, version=2
+    assert cache_filename(media_hash, 400, 247) != cache_filename(
+        media_hash, 400, 247, version=2
     )
 
 
 def test_cache_filename_rejects_invalid_values() -> None:
-    photo_hash = "sha256:" + "a" * 64
+    media_hash = "sha256:" + "a" * 64
 
     with pytest.raises(ValueError):
-        cache_filename(photo_hash, 0, 247)
+        cache_filename(media_hash, 0, 247)
     with pytest.raises(ValueError):
-        cache_filename(photo_hash, 400, 0)
+        cache_filename(media_hash, 400, 0)
     with pytest.raises(ValueError):
-        cache_filename(photo_hash, 400, 247, version=0)
+        cache_filename(media_hash, 400, 247, version=0)
 
 
 def test_eviction_candidates_under_limit_keeps_everything() -> None:

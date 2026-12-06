@@ -100,17 +100,17 @@ class ThumbnailCache:
     def directory(self) -> Path:
         return self._directory
 
-    def path_for(self, photo_hash: str) -> Path:
+    def path_for(self, media_hash: str) -> Path:
         return self._directory / cache_filename(
-            photo_hash,
+            media_hash,
             self._target.width(),
             self._target.height(),
             version=self._version,
         )
 
-    def read(self, photo_hash: str) -> QImage | None:
+    def read(self, media_hash: str) -> QImage | None:
         """Devuelve la miniatura cacheada o ``None`` si no es válida."""
-        path = self.path_for(photo_hash)
+        path = self.path_for(media_hash)
         try:
             if path.stat().st_size <= 0:
                 return None
@@ -121,9 +121,9 @@ class ThumbnailCache:
             return None
         return image
 
-    def write(self, photo_hash: str, image: QImage) -> None:
+    def write(self, media_hash: str, image: QImage) -> None:
         """Guarda la miniatura de forma atómica; un fallo no es fatal."""
-        path = self.path_for(photo_hash)
+        path = self.path_for(media_hash)
         temporary: Path | None = None
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -150,17 +150,17 @@ def load_thumbnail(
     path: Path,
     target: QSize,
     *,
-    photo_hash: str | None = None,
+    media_hash: str | None = None,
     cache: ThumbnailCache | None = None,
 ) -> QImage:
     """Devuelve la miniatura desde la caché o la genera y la guarda."""
-    if cache is not None and photo_hash:
-        cached = cache.read(photo_hash)
+    if cache is not None and media_hash:
+        cached = cache.read(media_hash)
         if cached is not None:
             return cached
     image = read_thumbnail(path, target)
-    if cache is not None and photo_hash:
-        cache.write(photo_hash, image)
+    if cache is not None and media_hash:
+        cache.write(media_hash, image)
     return image
 
 
@@ -179,7 +179,7 @@ class ThumbnailTask(QRunnable):
         path: Path,
         target: QSize,
         *,
-        photo_hash: str | None = None,
+        media_hash: str | None = None,
         cache: ThumbnailCache | None = None,
     ) -> None:
         super().__init__()
@@ -187,7 +187,7 @@ class ThumbnailTask(QRunnable):
         self.key = key
         self.path = path
         self.target = QSize(target)
-        self.photo_hash = photo_hash
+        self.media_hash = media_hash
         self.cache = cache
         self.signals = ThumbnailSignals()
 
@@ -196,7 +196,7 @@ class ThumbnailTask(QRunnable):
             image = load_thumbnail(
                 self.path,
                 self.target,
-                photo_hash=self.photo_hash,
+                media_hash=self.media_hash,
                 cache=self.cache,
             )
         except Exception as exc:  # noqa: BLE001  # pragma: no cover - plugins de imagen
@@ -267,12 +267,12 @@ class ThumbnailService(QObject):
         """Sustituye la cola pendiente por las miniaturas visibles actuales."""
         self._pending.clear()
         self._order.clear()
-        for key, path, photo_hash in items:
+        for key, path, media_hash in items:
             if key in self._failed or key in self._running:
                 continue
             if key in self._pending:
                 continue
-            self._pending[key] = (path, photo_hash)
+            self._pending[key] = (path, media_hash)
             self._order.append(key)
         self._dispatch()
 
@@ -302,14 +302,14 @@ class ThumbnailService(QObject):
                 continue
             if key in self._running:
                 continue
-            path, photo_hash = entry
+            path, media_hash = entry
             self._running.add(key)
             task = ThumbnailTask(
                 self._generation,
                 key,
                 path,
                 self._target,
-                photo_hash=photo_hash,
+                media_hash=media_hash,
                 cache=self._cache,
             )
             task.signals.loaded.connect(self._on_loaded)

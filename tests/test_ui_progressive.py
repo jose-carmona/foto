@@ -29,7 +29,7 @@ from foto.ui import window as window_module
 from foto.ui.activity import ActivityTracker
 from foto.ui.canvas import ImageLoadTask
 from foto.ui.grid import GROUP_ROLE, HEADER_ROLE, PHOTO_ROLE, THUMB_H, THUMB_W
-from foto.ui.models import MediaLibraryStatus, Photo, PhotoTag
+from foto.ui.models import MediaLibraryStatus, MediaTag, Photo
 from foto.ui.presentation import photo_group, prepare_photos
 from foto.ui.thumbnails import ThumbnailService, ThumbnailTask
 from foto.ui.window import PhotoWindow
@@ -289,7 +289,7 @@ def test_sort_mid_populate_keeps_live_filter(qapp, progresivo):
 
 def test_sql_filter_mid_populate_keeps_live_filter(qapp, progresivo):
     """El filtro SQL a medio populate compone con la consulta viva (A3)."""
-    fav = PhotoTag(name="fav", kind="system", status="confirmed", source="manual")
+    fav = MediaTag(name="fav", kind="system", status="confirmed", source="manual")
     photos = [
         make_photo("a.jpg", "2024-05-01 08:00", tags=(fav,)),
         make_photo("b.jpg", "2024-05-02 08:00", tags=(fav,)),
@@ -356,7 +356,7 @@ def test_finish_populate_reapplies_filter_when_it_changed_between_batches(
 ):
     """B.4: si el filtro cambia entre lotes, la pasada final sí se ejecuta."""
     if accion == "tag":
-        fav = PhotoTag(name="fav", kind="system", status="confirmed", source="manual")
+        fav = MediaTag(name="fav", kind="system", status="confirmed", source="manual")
         fotos = [
             make_photo(
                 f"{letra}.jpg",
@@ -835,7 +835,7 @@ def test_worker_emits_prepared_data_in_order(qapp, tmp_path, monkeypatch):
 # ----------------------------------------------------------------------
 # T2.2/T2.3 — MainWindow: ventana inmediata, carga por señal
 # ----------------------------------------------------------------------
-def _seed_catalog(root: Path, photo_hash: str, *extra_hashes: str) -> Path:
+def _seed_catalog(root: Path, media_hash: str, *extra_hashes: str) -> Path:
     (root / ".foto").mkdir(parents=True, exist_ok=True)
     declared = (MediaLibrary("default", root, "fast"),)
     catalog = Catalog.open(root / ".foto" / CATALOG_FILE_NAME, declared_media_libraries=declared)
@@ -843,13 +843,13 @@ def _seed_catalog(root: Path, photo_hash: str, *extra_hashes: str) -> Path:
         media_library_id = catalog.insert_named_media_library(
             name="default", path=root, tier="fast", now=NOW
         )
-        for indice, a_hash in enumerate((photo_hash, *extra_hashes)):
+        for indice, a_hash in enumerate((media_hash, *extra_hashes)):
             rel_path = "2024/una.jpg" if indice == 0 else f"2024/extra{indice}.jpg"
             catalog.insert_photo(a_hash, ".jpg", "JPEG", NOW)
             catalog.insert_file(
                 media_library_id=media_library_id,
                 rel_path=rel_path,
-                photo_hash=a_hash,
+                media_hash=a_hash,
                 size=5,
                 mtime_ns=1,
                 inode=1,
@@ -1191,7 +1191,7 @@ def test_quit_shuts_the_thumbnail_service_down_about_to_quit(
 
     en_curso = threading.Event()
 
-    def lenta(path, target, *, photo_hash=None, cache=None):
+    def lenta(path, target, *, media_hash=None, cache=None):
         en_curso.set()
         time.sleep(0.1)  # la tarea sigue en vuelo cuando llegue el ``quit``
         return QImage(QSize(4, 4), QImage.Format.Format_RGB32)
@@ -1204,7 +1204,7 @@ def test_quit_shuts_the_thumbnail_service_down_about_to_quit(
     )
     photo = next(iter(window.photos.values()))
     servicio = window._thumbnail_service
-    servicio.load_visible([(photo.key, ruta, photo.photo_hash)])
+    servicio.load_visible([(photo.key, ruta, photo.media_hash)])
     assert en_curso.wait(5)
 
     QTimer.singleShot(0, qapp.quit)
@@ -1318,7 +1318,7 @@ def test_set_library_applies_the_initial_sql_filter(qapp):
     del filtro vivo a medio populate (A3), solo que entra antes del primer
     lote. El conjunto de claves viene del resultado de la consulta SQL.
     """
-    fav = PhotoTag(name="fav", kind="system", status="confirmed", source="manual")
+    fav = MediaTag(name="fav", kind="system", status="confirmed", source="manual")
     favorita = make_photo("fav.jpg", "2024-05-01 08:00", tags=(fav,))
     window = _ventana(qapp, [])
     try:

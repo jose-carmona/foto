@@ -208,7 +208,7 @@ def apply_tags_file(catalog: Catalog, data: TagsFile, *, now: str) -> ImportCoun
                     f"{assignment.tag!r}"
                 )
             present = connection.execute(
-                "SELECT 1 FROM photos WHERE hash = ?", (assignment.photo,)
+                "SELECT 1 FROM media WHERE hash = ?", (assignment.photo,)
             ).fetchone()
             if present is None:
                 missing_hashes.add(assignment.photo)
@@ -221,7 +221,7 @@ def apply_tags_file(catalog: Catalog, data: TagsFile, *, now: str) -> ImportCoun
                 else (None, None, None, None)
             )
             cursor = connection.execute(
-                "INSERT OR IGNORE INTO photo_tags (photo_hash, tag_id, source, "
+                "INSERT OR IGNORE INTO media_tags (media_hash, tag_id, source, "
                 "status, confidence, region_x, region_y, region_w, region_h, "
                 "created_at, updated_at) VALUES (?, ?, 'import', ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
@@ -277,7 +277,7 @@ def apply_places_file(
     try:
         for place in data.places:
             row = connection.execute(
-                "SELECT place_status FROM photos WHERE hash = ?", (place.photo,)
+                "SELECT place_status FROM media WHERE hash = ?", (place.photo,)
             ).fetchone()
             if row is None:
                 missing_hashes.add(place.photo)

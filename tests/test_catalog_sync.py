@@ -66,7 +66,7 @@ def test_path_or_tier_change_is_reported_and_updated(tmp_path):
     media_library_id = catalog.get_named_media_library("ssd").id
     catalog.insert_photo(HASH_A, ".jpg", None, NOW_TEXT)
     catalog.insert_file(
-        media_library_id=media_library_id, rel_path="a.jpg", photo_hash=HASH_A,
+        media_library_id=media_library_id, rel_path="a.jpg", media_hash=HASH_A,
         size=5, mtime_ns=1, inode=1, device=1, now=NOW_TEXT,
     )
     catalog.commit()
@@ -90,7 +90,7 @@ def test_removal_deactivates_location_and_marks_its_rows_deleted(tmp_path):
     media_library_id = catalog.get_named_media_library("ssd").id
     catalog.insert_photo(HASH_A, ".jpg", None, NOW_TEXT)
     catalog.insert_file(
-        media_library_id=media_library_id, rel_path="a.jpg", photo_hash=HASH_A,
+        media_library_id=media_library_id, rel_path="a.jpg", media_hash=HASH_A,
         size=5, mtime_ns=1, inode=1, device=1, now=NOW_TEXT,
     )
     catalog.commit()
@@ -120,7 +120,7 @@ def test_reactivation_returns_to_active_without_restoring_rows(tmp_path):
     media_library_id = catalog.get_named_media_library("ssd").id
     catalog.insert_photo(HASH_A, ".jpg", None, NOW_TEXT)
     catalog.insert_file(
-        media_library_id=media_library_id, rel_path="a.jpg", photo_hash=HASH_A,
+        media_library_id=media_library_id, rel_path="a.jpg", media_hash=HASH_A,
         size=5, mtime_ns=1, inode=1, device=1, now=NOW_TEXT,
     )
     catalog.commit()

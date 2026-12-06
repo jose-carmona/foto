@@ -40,10 +40,10 @@ def _photo(suffix: str) -> str:
 
 
 def _seed_photo(catalog: Catalog, suffix: str) -> str:
-    photo_hash = _photo(suffix)
-    catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
+    media_hash = _photo(suffix)
+    catalog.insert_photo(media_hash, ".jpg", "JPEG", NOW)
     catalog.commit()
-    return photo_hash
+    return media_hash
 
 
 # ----------------------------------------------------------------------
@@ -108,14 +108,14 @@ def test_migration_from_v3_creates_tags_and_fav(tmp_path):
                 "SELECT name FROM sqlite_master WHERE type = 'table'"
             )
         }
-        assert {"tags", "photo_tags"} <= tables
+        assert {"tags", "media_tags"} <= tables
         favs = catalog._conn.execute(
             "SELECT name, kind FROM tags WHERE kind = 'system'"
         ).fetchall()
         assert len(favs) == 1
         assert favs[0]["name"] == "fav"
         # Los datos previos siguen ahí.
-        assert catalog.counts().photos == 1
+        assert catalog.counts().media == 1
     finally:
         catalog.close()
 
@@ -130,7 +130,7 @@ def test_migration_from_v3_is_idempotent(tmp_path):
     try:
         fav = favorite_tag(first._conn)
         first._conn.execute(
-            "INSERT INTO photo_tags (photo_hash, tag_id, created_at, updated_at) "
+            "INSERT INTO media_tags (media_hash, tag_id, created_at, updated_at) "
             "VALUES (?, ?, ?, ?)",
             (_photo("3"), fav.id, NOW, NOW),
         )
@@ -143,7 +143,7 @@ def test_migration_from_v3_is_idempotent(tmp_path):
         assert second.user_version() == SCHEMA_VERSION
         assert second._conn.execute("SELECT COUNT(*) FROM tags").fetchone()[0] == 1
         assert second._conn.execute(
-            "SELECT COUNT(*) FROM photo_tags"
+            "SELECT COUNT(*) FROM media_tags"
         ).fetchone()[0] == 1
     finally:
         second.close()
@@ -208,7 +208,7 @@ def _open(tmp_path):
 
 def _seed_region_row(
     catalog: Catalog,
-    photo_hash: str,
+    media_hash: str,
     tag_id: int,
     *,
     region: tuple[float, float, float, float],
@@ -218,10 +218,10 @@ def _seed_region_row(
 ) -> None:
     x, y, w, h = region
     catalog._conn.execute(
-        "INSERT INTO photo_tags (photo_hash, tag_id, source, status, "
+        "INSERT INTO media_tags (media_hash, tag_id, source, status, "
         "region_x, region_y, region_w, region_h, created_at, updated_at) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (photo_hash, tag_id, source, status, x, y, w, h, created_at, created_at),
+        (media_hash, tag_id, source, status, x, y, w, h, created_at, created_at),
     )
     catalog.commit()
 
@@ -240,19 +240,19 @@ def test_new_catalog_has_fav_as_the_only_system_tag(tmp_path):
 def test_favorite_toggle_creates_and_removes_a_manual_confirmed_row(tmp_path):
     _root, catalog = _open(tmp_path)
     try:
-        photo_hash = _seed_photo(catalog, "a")
-        assert toggle_favorite(catalog._conn, photo_hash, now=NOW) is True
+        media_hash = _seed_photo(catalog, "a")
+        assert toggle_favorite(catalog._conn, media_hash, now=NOW) is True
         rows = catalog._conn.execute(
-            "SELECT source, status, region_x FROM photo_tags"
+            "SELECT source, status, region_x FROM media_tags"
         ).fetchall()
         assert len(rows) == 1
         assert rows[0]["source"] == "manual"
         assert rows[0]["status"] == "confirmed"
         assert rows[0]["region_x"] is None
 
-        assert toggle_favorite(catalog._conn, photo_hash, now=NOW_2) is False
+        assert toggle_favorite(catalog._conn, media_hash, now=NOW_2) is False
         assert catalog._conn.execute(
-            "SELECT COUNT(*) FROM photo_tags"
+            "SELECT COUNT(*) FROM media_tags"
         ).fetchone()[0] == 0
         # La etiqueta ``fav`` sobrevive al conmutado.
         assert favorite_tag(catalog._conn).name == "fav"
@@ -271,29 +271,29 @@ def test_unfavorite_an_imported_favorite_leaves_a_rejected_row(tmp_path):
     """
     _root, catalog = _open(tmp_path)
     try:
-        photo_hash = _seed_photo(catalog, "a")
-        assert catalog.upsert_imported_favorite(photo_hash, NOW) is True
+        media_hash = _seed_photo(catalog, "a")
+        assert catalog.upsert_imported_favorite(media_hash, NOW) is True
 
-        assert toggle_favorite(catalog._conn, photo_hash, now=NOW_2) is False
+        assert toggle_favorite(catalog._conn, media_hash, now=NOW_2) is False
         rows = catalog._conn.execute(
-            "SELECT source, status FROM photo_tags"
+            "SELECT source, status FROM media_tags"
         ).fetchall()
         assert [(str(r["source"]), str(r["status"])) for r in rows] == [
             ("manual", "rejected")
         ]
         # La importación no revive la fila rechazada.
-        assert catalog.upsert_imported_favorite(photo_hash, NOW_2) is False
+        assert catalog.upsert_imported_favorite(media_hash, NOW_2) is False
         rows = catalog._conn.execute(
-            "SELECT source, status FROM photo_tags"
+            "SELECT source, status FROM media_tags"
         ).fetchall()
         assert [(str(r["source"]), str(r["status"])) for r in rows] == [
             ("manual", "rejected")
         ]
 
         # El dueño se arrepiente: la fila rejected se borra y nace manual.
-        assert toggle_favorite(catalog._conn, photo_hash, now=NOW_2) is True
+        assert toggle_favorite(catalog._conn, media_hash, now=NOW_2) is True
         rows = catalog._conn.execute(
-            "SELECT source, status FROM photo_tags"
+            "SELECT source, status FROM media_tags"
         ).fetchall()
         assert [(str(r["source"]), str(r["status"])) for r in rows] == [
             ("manual", "confirmed")
@@ -306,18 +306,18 @@ def test_full_photo_assignment_is_unique_even_with_null_region(tmp_path):
     """Trampa real del COALESCE: la región NULL también es única."""
     _root, catalog = _open(tmp_path)
     try:
-        photo_hash = _seed_photo(catalog, "a")
+        media_hash = _seed_photo(catalog, "a")
         fav = favorite_tag(catalog._conn)
-        assign_tag(catalog._conn, photo_hash, fav, now=NOW)
-        assign_tag(catalog._conn, photo_hash, fav, now=NOW_2)
+        assign_tag(catalog._conn, media_hash, fav, now=NOW)
+        assign_tag(catalog._conn, media_hash, fav, now=NOW_2)
         assert catalog._conn.execute(
-            "SELECT COUNT(*) FROM photo_tags"
+            "SELECT COUNT(*) FROM media_tags"
         ).fetchone()[0] == 1
         with pytest.raises(sqlite3.IntegrityError):
             catalog._conn.execute(
-                "INSERT INTO photo_tags (photo_hash, tag_id, created_at, "
+                "INSERT INTO media_tags (media_hash, tag_id, created_at, "
                 "updated_at) VALUES (?, ?, ?, ?)",
-                (photo_hash, fav.id, NOW, NOW),
+                (media_hash, fav.id, NOW, NOW),
             )
     finally:
         catalog.close()
@@ -327,14 +327,14 @@ def test_same_person_with_distinct_regions_coexists(tmp_path):
     """Dos caras de la misma persona en la misma foto: tres filas."""
     _root, catalog = _open(tmp_path)
     try:
-        photo_hash = _seed_photo(catalog, "a")
+        media_hash = _seed_photo(catalog, "a")
         person = _seed_tag(catalog, "Ana", kind="person")
-        _seed_region_row(catalog, photo_hash, person.id, region=(0.1, 0.1, 0.2, 0.2))
-        _seed_region_row(catalog, photo_hash, person.id, region=(0.5, 0.5, 0.3, 0.3))
+        _seed_region_row(catalog, media_hash, person.id, region=(0.1, 0.1, 0.2, 0.2))
+        _seed_region_row(catalog, media_hash, person.id, region=(0.5, 0.5, 0.3, 0.3))
         # Grupo y retrato conviven: la persona también a foto completa.
-        assign_tag(catalog._conn, photo_hash, person, now=NOW)
+        assign_tag(catalog._conn, media_hash, person, now=NOW)
         rows = catalog._conn.execute(
-            "SELECT region_x, region_y, region_w, region_h FROM photo_tags "
+            "SELECT region_x, region_y, region_w, region_h FROM media_tags "
             "ORDER BY region_x IS NULL, region_x"
         ).fetchall()
         assert len(rows) == 3
@@ -348,19 +348,19 @@ def test_same_person_with_distinct_regions_coexists(tmp_path):
 def test_assign_confirms_a_suggestion_without_stomping_source_or_created_at():
     catalog = Catalog.open_in_memory()
     try:
-        photo_hash = _seed_photo(catalog, "a")
+        media_hash = _seed_photo(catalog, "a")
         person = _seed_tag(catalog, "Ana", kind="person")
         # Sugerencia futura del ML sobre la foto completa, sembrada por SQL.
         catalog._conn.execute(
-            "INSERT INTO photo_tags (photo_hash, tag_id, source, status, "
+            "INSERT INTO media_tags (media_hash, tag_id, source, status, "
             "confidence, created_at, updated_at) "
             "VALUES (?, ?, 'ml', 'suggested', 0.9, ?, ?)",
-            (photo_hash, person.id, NOW, NOW),
+            (media_hash, person.id, NOW, NOW),
         )
         catalog.commit()
 
-        assign_tag(catalog._conn, photo_hash, person, now=NOW_2)
-        row = catalog._conn.execute("SELECT * FROM photo_tags").fetchone()
+        assign_tag(catalog._conn, media_hash, person, now=NOW_2)
+        row = catalog._conn.execute("SELECT * FROM media_tags").fetchone()
         assert row["status"] == "confirmed"
         assert row["source"] == "ml"
         assert row["confidence"] == 0.9
@@ -373,18 +373,18 @@ def test_assign_confirms_a_suggestion_without_stomping_source_or_created_at():
 def test_assign_on_a_rejected_row_is_refused():
     catalog = Catalog.open_in_memory()
     try:
-        photo_hash = _seed_photo(catalog, "a")
+        media_hash = _seed_photo(catalog, "a")
         person = _seed_tag(catalog, "Ana", kind="person")
         # Una fila 'rejected' de foto completa bloquea la reasignación:
         # reactivarla es borrarla, decisión explícita del usuario.
         catalog._conn.execute(
-            "INSERT INTO photo_tags (photo_hash, tag_id, source, status, "
+            "INSERT INTO media_tags (media_hash, tag_id, source, status, "
             "created_at, updated_at) VALUES (?, ?, 'ml', 'rejected', ?, ?)",
-            (photo_hash, person.id, NOW, NOW),
+            (media_hash, person.id, NOW, NOW),
         )
         catalog.commit()
         with pytest.raises(TagError, match="rechazada"):
-            assign_tag(catalog._conn, photo_hash, person, now=NOW_2)
+            assign_tag(catalog._conn, media_hash, person, now=NOW_2)
     finally:
         catalog.close()
 
@@ -392,14 +392,14 @@ def test_assign_on_a_rejected_row_is_refused():
 def test_unassign_removes_only_the_full_photo_row():
     catalog = Catalog.open_in_memory()
     try:
-        photo_hash = _seed_photo(catalog, "a")
+        media_hash = _seed_photo(catalog, "a")
         person = _seed_tag(catalog, "Ana", kind="person")
-        _seed_region_row(catalog, photo_hash, person.id, region=(0.0, 0.0, 0.4, 0.4))
-        assign_tag(catalog._conn, photo_hash, person, now=NOW)
+        _seed_region_row(catalog, media_hash, person.id, region=(0.0, 0.0, 0.4, 0.4))
+        assign_tag(catalog._conn, media_hash, person, now=NOW)
 
-        assert unassign_tag(catalog._conn, photo_hash, person) is True
-        assert unassign_tag(catalog._conn, photo_hash, person) is False
-        rows = catalog._conn.execute("SELECT * FROM photo_tags").fetchall()
+        assert unassign_tag(catalog._conn, media_hash, person) is True
+        assert unassign_tag(catalog._conn, media_hash, person) is False
+        rows = catalog._conn.execute("SELECT * FROM media_tags").fetchall()
         assert len(rows) == 1
         assert rows[0]["region_x"] == 0.0
     finally:
@@ -409,10 +409,10 @@ def test_unassign_removes_only_the_full_photo_row():
 def test_assign_requires_an_existing_tag():
     catalog = Catalog.open_in_memory()
     try:
-        photo_hash = _seed_photo(catalog, "a")
+        media_hash = _seed_photo(catalog, "a")
         ghost = Tag(id=999, name="fantasma", kind="free", created_at=NOW, updated_at=NOW)
         with pytest.raises(CatalogError, match="asignación"):
-            assign_tag(catalog._conn, photo_hash, ghost, now=NOW)
+            assign_tag(catalog._conn, media_hash, ghost, now=NOW)
     finally:
         catalog.close()
 
@@ -420,18 +420,18 @@ def test_assign_requires_an_existing_tag():
 def test_reading_functions_load_assignments_by_hash():
     catalog = Catalog.open_in_memory()
     try:
-        photo_hash = _seed_photo(catalog, "a")
+        media_hash = _seed_photo(catalog, "a")
         other = _photo("b")
         _seed_photo(catalog, "b")
         person = _seed_tag(catalog, "Ana", kind="person")
         place = _seed_tag(catalog, "Lisboa", kind="place")
-        _seed_region_row(catalog, photo_hash, person.id, region=(0.0, 0.0, 0.4, 0.4))
-        assign_tag(catalog._conn, photo_hash, place, now=NOW)
+        _seed_region_row(catalog, media_hash, person.id, region=(0.0, 0.0, 0.4, 0.4))
+        assign_tag(catalog._conn, media_hash, place, now=NOW)
 
         assignments = assignments_by_hash(catalog._conn)
-        assert set(assignments) == {photo_hash}  # el hash sin filas no aparece
+        assert set(assignments) == {media_hash}  # el hash sin filas no aparece
         pair = {(item.tag_name, item.kind, item.status, item.source)
-                for item in assignments[photo_hash]}
+                for item in assignments[media_hash]}
         assert pair == {
             ("Ana", "person", "confirmed", "manual"),
             ("Lisboa", "place", "confirmed", "manual"),
@@ -464,11 +464,11 @@ def test_prune_cascades_photo_tags_and_keeps_orphan_tags(tmp_path):
     root = tmp_path / "biblioteca"
     path = write_image(root / "una.jpg", b"version-1")
     run_index(root)
-    photo_hash = hash_bytes(path.read_bytes())
+    media_hash = hash_bytes(path.read_bytes())
 
     catalog = Catalog.open(root / ".foto" / "catalog.sqlite")
     try:
-        toggle_favorite(catalog._conn, photo_hash, now=NOW)
+        toggle_favorite(catalog._conn, media_hash, now=NOW)
     finally:
         catalog.close()
     path.unlink()
@@ -476,11 +476,11 @@ def test_prune_cascades_photo_tags_and_keeps_orphan_tags(tmp_path):
 
     catalog = Catalog.open(root / ".foto" / "catalog.sqlite")
     try:
-        assert catalog.counts().photos == 0
+        assert catalog.counts().media == 0
         # El CASCADE se lleva la asignación; la etiqueta huérfana se
         # conserva: es taxonomía del usuario, no basura.
         assert catalog._conn.execute(
-            "SELECT COUNT(*) FROM photo_tags"
+            "SELECT COUNT(*) FROM media_tags"
         ).fetchone()[0] == 0
         assert favorite_tag(catalog._conn).name == "fav"
     finally:
@@ -515,7 +515,7 @@ def test_content_change_never_moves_assignments_between_hashes(tmp_path):
     run_index(root, options=IndexingOptions(prune=True, prune_after_days=0))
     catalog = Catalog.open(root / ".foto" / "catalog.sqlite")
     try:
-        assert catalog.counts().photos == 1
+        assert catalog.counts().media == 1
         assert assignments_by_hash(catalog._conn) == {}
     finally:
         catalog.close()

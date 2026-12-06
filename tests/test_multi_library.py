@@ -93,9 +93,9 @@ def test_same_content_in_two_locations_is_one_photo_with_two_rows(tmp_path):
     catalog = Catalog.open_in_memory()
     try:
         summary = _index(catalog, _declared(tmp_path))
-        assert summary.photos_total == 1
+        assert summary.media_total == 1
         assert summary.media_libraries_total == 2
-        assert summary.duplicate_photos == 1
+        assert summary.duplicate_media == 1
     finally:
         catalog.close()
 
@@ -240,7 +240,7 @@ def test_prune_cleans_deleted_location_rows_after_the_window(tmp_path):
             ),
         )
         assert summary.pruned_media_libraries >= 1
-        assert summary.pruned_photos == 1
+        assert summary.pruned_media == 1
         assert (usb / "vieja.jpg").is_file()  # el fichero sigue intacto
     finally:
         catalog.close()
@@ -485,6 +485,6 @@ def test_smoke_two_roots_lifecycle_from_baja_to_reactivation(tmp_path):
             for row in catalog._conn.execute("SELECT rel_path, status FROM files")
         }
         assert rows == {"dos.jpg": "present", "una.jpg": "present"}
-        assert catalog.counts().photos == 2
+        assert catalog.counts().media == 2
     finally:
         catalog.close()
