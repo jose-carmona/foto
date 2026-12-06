@@ -1,9 +1,10 @@
 """Helpers de la metainformación de la biblioteca.
 
 Con el ADR 0010 el descriptor ``library.toml`` deja de existir —no se crea,
-no se lee, no se valida— y la tabla ``locations`` del catálogo (esquema v6)
-es la única referencia de ubicaciones; la coherencia del sistema pasa a ser
-«config ↔ catálogo», responsabilidad de ``storage/sync.py``. Aquí quedan los
+no se lee, no se valida— y la tabla ``media_libraries`` del catálogo
+(esquema v8) es la única referencia de bibliotecas; la coherencia del
+sistema pasa a ser «config ↔ catálogo», responsabilidad de
+``storage/sync.py``. Aquí quedan los
 helpers de colocación que sobreviven: la derivación del directorio de
 metadatos por defecto y la caché de miniaturas (ADR 0008).
 

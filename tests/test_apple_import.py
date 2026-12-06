@@ -25,7 +25,7 @@ from foto.storage.apple_photos import (
     apple_uuid_from_rel_path,
 )
 from foto.storage.catalog import Catalog
-from foto.storage.config import Location, load_config, save_config
+from foto.storage.config import MediaLibrary, load_config, save_config
 from foto.storage.tags import toggle_favorite
 from tests.conftest import write_image, write_photos_sqlite
 
@@ -81,8 +81,8 @@ def _run_index(
     """Indexa con metainformación externa, como manda el ADR 0009."""
     metadata = root.parent / "metainfo"
     metadata.mkdir(parents=True, exist_ok=True)
-    declared = (Location("default", root, "fast"),)
-    catalog = Catalog.open(metadata / "catalog.sqlite", declared_locations=declared)
+    declared = (MediaLibrary("default", root, "fast"),)
+    catalog = Catalog.open(metadata / "catalog.sqlite", declared_media_libraries=declared)
     try:
         return Indexer(
             catalog,
@@ -290,7 +290,7 @@ def test_phase_without_apple_locations_is_skipped(tmp_path):
 
     apple = summary.apple_import
     assert apple.status == "skipped"
-    assert "Ninguna ubicación" in apple.reason
+    assert "Ninguna biblioteca" in apple.reason
 
 
 def test_phase_respects_skip_and_dry_run(tmp_path):
@@ -332,7 +332,7 @@ def test_phase_interruption_is_recorded(tmp_path):
         def read_snapshot(self):
             raise KeyboardInterrupt
 
-    declared = (Location("default", root, "fast"),)
+    declared = (MediaLibrary("default", root, "fast"),)
     catalog = _open_catalog(root)
     try:
         with pytest.raises(KeyboardInterrupt):

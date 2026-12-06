@@ -22,7 +22,7 @@ from foto.core.indexing import Indexer, IndexingOptions
 from foto.core.scanner import LibraryScanner, apple_photos_scan_policy
 from foto.indexer.cli import main
 from foto.storage.catalog import Catalog
-from foto.storage.config import Location
+from foto.storage.config import MediaLibrary
 from tests.conftest import write_image
 
 FIXTURE_PACKAGE = (
@@ -51,8 +51,8 @@ def _run_index(
     """Indexa con metainformación externa al paquete, como manda el ADR 0009."""
     metadata = root.parent / "metainfo"
     metadata.mkdir(parents=True, exist_ok=True)
-    declared = (Location("default", root, "fast"),)
-    catalog = Catalog.open(metadata / "catalog.sqlite", declared_locations=declared)
+    declared = (MediaLibrary("default", root, "fast"),)
+    catalog = Catalog.open(metadata / "catalog.sqlite", declared_media_libraries=declared)
     try:
         return Indexer(
             catalog,
@@ -107,7 +107,7 @@ def test_indexer_indexes_only_originals_with_the_per_location_policy(tmp_path):
 
     assert summary.status == "ok"
     assert summary.photos_total == 2
-    assert summary.locations_total == 2
+    assert summary.media_libraries_total == 2
     assert summary.duplicate_photos == 0
     assert len(hasher.calls) == 2
     assert _location_rel_paths(root.parent / "metainfo") == {
@@ -158,16 +158,16 @@ def test_incremental_flow_works_over_originals(tmp_path):
     summary = _run_index(root, scanner=_apple_scanner_factory)
     assert summary.missing == 1
     assert summary.status == "ok"
-    locations = Catalog.open(root.parent / "metainfo" / "catalog.sqlite")
+    media_libraries = Catalog.open(root.parent / "metainfo" / "catalog.sqlite")
     try:
         rows = {
             str(row["rel_path"]): str(row["status"])
-            for row in locations._conn.execute(
+            for row in media_libraries._conn.execute(
                 "SELECT rel_path, status FROM files"
             )
         }
     finally:
-        locations.close()
+        media_libraries.close()
     assert rows[ORIGINAL_JPEG] == "missing"
 
 
@@ -239,7 +239,7 @@ def test_cli_indexes_the_synthetic_apple_library_without_duplicates(
     assert scan["scanned"] == 2
     assert scan["added"] == 2
     assert summary["totals"]["photos"] == 2
-    assert summary["totals"]["locations"] == 2
+    assert summary["totals"]["media_libraries"] == 2
     assert summary["totals"]["duplicate_photos"] == 0
     assert (metadata / "catalog.sqlite").is_file()
     # Ni resources/ ni database/ ni la variante editada entran al catálogo;

@@ -455,10 +455,10 @@ def test_other_overlays_guard_t_and_ctrl_t_is_annulled(qapp):
             _key(Qt.Key_Escape)
         )  # Esc sigue cerrando el prompt
 
-        window._toggle_locations()
+        window._toggle_libraries()
         window.keyPressEvent(_key(Qt.Key_T))
         assert window._tag_overlay_visible is False
-        window._toggle_locations()
+        window._toggle_libraries()
 
         window.keyPressEvent(
             _key(Qt.Key_T, Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier)
@@ -525,12 +525,12 @@ def _region_library(tmp_path, *, source="import", stored_region=REGION):
     (root / ".foto").mkdir()
     catalog = Catalog.open(root / ".foto" / "catalog.sqlite")
     try:
-        location_id = catalog.insert_named_location(
+        media_library_id = catalog.insert_named_media_library(
             name="default", path=root, tier="fast", now=NOW
         )
         catalog.insert_photo(HASH_A, ".jpg", "JPEG", NOW)
         catalog.insert_file(
-            location_id=location_id,
+            media_library_id=media_library_id,
             rel_path="2024/a.jpg",
             photo_hash=HASH_A,
             size=4,

@@ -11,7 +11,7 @@ import pytest
 
 from foto.core.errors import LibraryError
 from foto.storage.catalog import Catalog
-from foto.storage.config import ConfigError, Location
+from foto.storage.config import ConfigError, MediaLibrary
 from foto.ui.app import (
     _build_ui_parser,
     _resolve_before_dialog,
@@ -121,8 +121,8 @@ def test_first_run_dialogue_persists_the_default_entry_in_v3(
     from foto.storage.config import load_config
 
     loaded = load_config(config_path)
-    assert loaded.locations == (
-        Location(name="default", path=biblioteca.resolve(), tier="fast"),
+    assert loaded.media_libraries == (
+        MediaLibrary(name="default", path=biblioteca.resolve(), tier="fast"),
     )
     assert loaded.version == 3
     assert loaded.legacy_warning is None
@@ -187,7 +187,7 @@ def test_ui_help_documents_the_declaration_and_chains(capsys):
     assert raised.value.code == 0
     output = capsys.readouterr().out
     assert "[[media_library]]" in output
-    assert "FOTO_LIBRARY" in output
+    assert "variable de entorno" in output
     assert "--metadata" in output
     assert "FOTO_METADATA" in output
     assert "[metadata].path" in output
@@ -204,10 +204,10 @@ def test_ui_resolves_the_locations_like_the_clis(tmp_path, monkeypatch):
     )
     args = _parse("--config", str(config))
 
-    config_loaded, locations = _resolve_before_dialog(args)
+    config_loaded, media_libraries = _resolve_before_dialog(args)
 
-    assert locations == (
-        Location(name="default", path=from_config.resolve(), tier="fast"),
+    assert media_libraries == (
+        MediaLibrary(name="default", path=from_config.resolve(), tier="fast"),
     )
     assert config_loaded.config_path == config.resolve()
 
@@ -220,9 +220,9 @@ def test_ui_resolves_a_v3_declaration(tmp_path, monkeypatch):
     )
     args = _parse("--config", str(config))
 
-    _, locations = _resolve_before_dialog(args)
+    _, media_libraries = _resolve_before_dialog(args)
 
-    assert locations == (Location(name="usb", path=usb.resolve(), tier="archive"),)
+    assert media_libraries == (MediaLibrary(name="usb", path=usb.resolve(), tier="archive"),)
 
 
 def test_ui_foto_library_environment_is_an_explicit_error(tmp_path, monkeypatch):
@@ -246,7 +246,7 @@ def test_ui_metadata_follows_the_same_chain_as_the_clis(tmp_path, monkeypatch):
     args = _parse("--config", str(config))
 
     metadata_dir = _resolve_metadata_dir(
-        (Location(name="default", path=root, tier="fast"),), args
+        (MediaLibrary(name="default", path=root, tier="fast"),), args
     )
 
     assert metadata_dir == from_config.resolve()
@@ -261,7 +261,7 @@ def test_ui_metadata_option_beats_the_environment(tmp_path, monkeypatch):
     args = _parse("--metadata", str(from_option))
 
     metadata_dir = _resolve_metadata_dir(
-        (Location(name="default", path=root, tier="fast"),), args
+        (MediaLibrary(name="default", path=root, tier="fast"),), args
     )
 
     assert metadata_dir == from_option.resolve()
@@ -276,7 +276,7 @@ def test_ui_metadata_default_is_derived_from_the_location(tmp_path, monkeypatch)
     args = _parse("--config", str(tmp_path / "config.toml"))
 
     metadata_dir = _resolve_metadata_dir(
-        (Location(name="default", path=root, tier="fast"),), args
+        (MediaLibrary(name="default", path=root, tier="fast"),), args
     )
 
     assert metadata_dir == root / ".foto"
@@ -291,7 +291,7 @@ def test_ui_metadata_invalid_path_raises_explicitly(tmp_path):
 
     try:
         _resolve_metadata_dir(
-            (Location(name="default", path=root, tier="fast"),), args
+            (MediaLibrary(name="default", path=root, tier="fast"),), args
         )
     except LibraryError as exc:
         assert "no es un directorio" in str(exc)
@@ -306,17 +306,17 @@ def test_ui_load_photos_reads_the_external_metadata_dir(tmp_path, monkeypatch):
     external = tmp_path / "metainfo-externa"
 
     external.mkdir()
-    declared = (Location("default", root, "fast"),)
+    declared = (MediaLibrary("default", root, "fast"),)
     catalog = Catalog.open(
-        external / "catalog.sqlite", declared_locations=declared
+        external / "catalog.sqlite", declared_media_libraries=declared
     )
     try:
-        location_id = catalog.insert_named_location(
+        media_library_id = catalog.insert_named_media_library(
             name="default", path=root, tier="fast", now="2026-11-13T00:00:00"
         )
         catalog.insert_photo("sha256:" + "a" * 64, ".jpg", "JPEG", "2026-11-13T00:00:00")
         catalog.insert_file(
-            location_id=location_id,
+            media_library_id=media_library_id,
             rel_path="2026/una.jpg",
             photo_hash="sha256:" + "a" * 64,
             size=6,

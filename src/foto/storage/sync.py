@@ -2,8 +2,8 @@
 
 ``foto-index`` es el único componente que lee la declaración de
 ``[[media_library]]`` (config v3, ADR 0001) para indexar; aquí compara esa
-declaración con la tabla ``locations`` del catálogo y aplica el diff. La
-identidad de una ubicación es su ``name`` (estable; ``path`` y ``tier``
+declaración con la tabla ``media_libraries`` del catálogo y aplica el diff.
+La identidad de una biblioteca es su ``name`` (estable; ``path`` y ``tier``
 pueden cambiar):
 
 - **Alta** — nombre declarado que no está en el catálogo: se registra
@@ -16,7 +16,7 @@ pueden cambiar):
   borra nada: ni filas ni ficheros (regla 1 del AGENT.md); la limpieza de
   filas es de ``--prune``.
 - **Reactivación** — nombre declarado que está ``deleted``: vuelve a
-  ``active``. No restaura filas: las restaura el escaneo de esa ubicación.
+  ``active``. No restaura filas: las restaura el escaneo de esa biblioteca.
 - **Renombrar** es baja + alta del mismo diff, sin caso especial.
 
 Propiedades: idempotente (dos ejecuciones con la misma config no cambian
@@ -34,19 +34,19 @@ from datetime import datetime
 from pathlib import Path
 
 from foto.storage.catalog import Catalog
-from foto.storage.config import Location
+from foto.storage.config import MediaLibrary
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["SyncReport", "sync_locations"]
+__all__ = ["SyncReport", "sync_media_libraries"]
 
 
 @dataclass(frozen=True)
 class SyncReport:
-    """Diff aplicado entre la config y la tabla ``locations``.
+    """Diff aplicado entre la config y la tabla ``media_libraries``.
 
     ``path_changed`` recoge los avisos de cambio de ``path`` o ``tier`` de
-    una ubicación activa (el bloque ``--json`` del ADR los agrupa).
+    una biblioteca activa (el bloque ``--json`` del ADR los agrupa).
     """
 
     added: tuple[str, ...] = field(default=())
@@ -60,7 +60,7 @@ class SyncReport:
         return bool(self.added or self.removed or self.reactivated or self.path_changed)
 
     def to_dict(self) -> dict[str, list[str]]:
-        """Representación serializable para el bloque ``locations``."""
+        """Representación serializable para el bloque ``media_libraries``."""
         return {
             "added": list(self.added),
             "removed": list(self.removed),
@@ -69,20 +69,20 @@ class SyncReport:
         }
 
 
-def sync_locations(
+def sync_media_libraries(
     catalog: Catalog,
-    declared: Sequence[Location],
+    declared: Sequence[MediaLibrary],
     now: datetime,
 ) -> SyncReport:
     """Aplica el diff config ↔ catálogo. Idempotente y determinista.
 
     Las altas y los cambios se procesan en el orden de la config; las
     bajas, en orden alfabético. Todo el diff se confirma en una única
-    transacción al final. Una ubicación ausente (volumen desmontado)
+    transacción al final. Una biblioteca ausente (volumen desmontado)
     **nunca** se da de baja aquí: la baja solo la provoca la config.
     """
-    existing = {row.name: row for row in catalog.list_named_locations()}
-    declared_by_name = {location.name: location for location in declared}
+    existing = {row.name: row for row in catalog.list_named_media_libraries()}
+    declared_by_name = {library.name: library for library in declared}
 
     added: list[str] = []
     removed: list[str] = []
@@ -90,53 +90,53 @@ def sync_locations(
     path_changed: list[str] = []
     timestamp = now.replace(microsecond=0).isoformat()
 
-    for name, location in declared_by_name.items():
+    for name, library in declared_by_name.items():
         row = existing.get(name)
         if row is None:
-            catalog.insert_named_location(
+            catalog.insert_named_media_library(
                 name=name,
-                path=location.path,
-                tier=location.tier,
+                path=library.path,
+                tier=library.tier,
                 now=timestamp,
             )
             added.append(name)
             logger.info(
-                "Ubicación «%s» registrada (%s, %s)", name, location.tier, location.path
+                "Biblioteca «%s» registrada (%s, %s)", name, library.tier, library.path
             )
             continue
 
-        path_or_tier_changed = (
-            Path(row.path) != location.path or row.tier != location.tier
-        )
+        path_or_tier_changed = Path(row.path) != library.path or row.tier != library.tier
         if row.state == "deleted":
-            catalog.reactivate_named_location(location_id=row.id)
+            catalog.reactivate_named_media_library(media_library_id=row.id)
             reactivated.append(name)
             logger.info(
-                "Ubicación «%s» reactivada: sus filas las restaura el escaneo",
+                "Biblioteca «%s» reactivada: sus filas las restaura el escaneo",
                 name,
             )
         if path_or_tier_changed:
-            catalog.update_named_location(
-                location_id=row.id, path=location.path, tier=location.tier
+            catalog.update_named_media_library(
+                media_library_id=row.id, path=library.path, tier=library.tier
             )
             path_changed.append(name)
             logger.warning(
-                "La ubicación «%s» cambió (%s → %s, %s → %s): el escaneo "
+                "La biblioteca «%s» cambió (%s → %s, %s → %s): el escaneo "
                 "reconciliará la ruta nueva",
                 name,
                 row.path,
-                location.path,
+                library.path,
                 row.tier,
-                location.tier,
+                library.tier,
             )
 
     for name in sorted(existing):
         row = existing[name]
         if row.state == "active" and name not in declared_by_name:
-            marked = catalog.deactivate_named_location(location_id=row.id, now=timestamp)
+            marked = catalog.deactivate_named_media_library(
+                media_library_id=row.id, now=timestamp
+            )
             removed.append(name)
             logger.warning(
-                "La ubicación «%s» ya no está declarada en la config: dada de "
+                "La biblioteca «%s» ya no está declarada en la config: dada de "
                 "baja con %d filas marcadas deleted (nada se borra; la "
                 "limpieza es de --prune)",
                 name,

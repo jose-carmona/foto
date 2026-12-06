@@ -58,13 +58,13 @@ class PhotoTag:
 
 
 @dataclass(frozen=True)
-class LocationStatus:
-    """Estado de una ubicación de la biblioteca para la presentación (ADR 0010).
+class MediaLibraryStatus:
+    """Estado de una biblioteca para la presentación (ADR 0010).
 
-    Los datos lógicos (nombre, ``tier``, ruta, estado, nº de fotos) salen de
-    la tabla ``locations`` del catálogo —la única referencia de ubicaciones—;
-    ``available`` es el estado físico evaluado con la función pura de
-    ``storage/availability`` al cargar la ventana, no en cada acceso.
+    Los datos lógicos (nombre, ``tier``, ruta, estado, nº de medios) salen de
+    la tabla ``media_libraries`` del catálogo —la única referencia de
+    bibliotecas—; ``available`` es el estado físico evaluado con la función
+    pura de ``storage/availability`` al cargar la ventana, no en cada acceso.
     """
 
     name: str
@@ -112,12 +112,12 @@ class Photo:
     tags: tuple[PhotoTag, ...] = ()
     path: Path | None = None
     canonical_rel_path: str | None = None
-    #: Nombre de la ubicación cuya aparición sirve la foto (ADR 0010).
-    canonical_location: str | None = None
+    #: Nombre de la biblioteca cuya aparición sirve la foto (ADR 0010).
+    canonical_library: str | None = None
     #: ``False`` cuando el fichero que sirve la foto no está a mano (USB
     #: desmontado): *placeholder* fantasma con los datos del catálogo.
     available: bool = True
-    other_locations: tuple[str, ...] = ()
+    other_libraries: tuple[str, ...] = ()
     photo_hash: str | None = None
 
     @property

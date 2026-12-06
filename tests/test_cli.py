@@ -25,7 +25,7 @@ def test_help_documents_the_declaration_and_exit_codes(capsys):
     assert raised.value.code == 0
     output = capsys.readouterr().out
     assert "[[media_library]]" in output
-    assert "FOTO_LIBRARY" in output
+    assert "variable de entorno" in output
     assert "códigos de salida" in output
     assert "--prune-after" in output
 
@@ -92,7 +92,7 @@ def test_cli_emits_the_legacy_warning_once(tmp_path, capsys):
 def test_cli_multi_location_indexes_available_and_reports_unavailable(
     tmp_path, capsys
 ):
-    """Dos ubicaciones: se indexa la disponible y la ausente se avisa (T3.3)."""
+    """Dos bibliotecas: se indexa la disponible y la ausente se avisa (T3.3)."""
     ssd = tmp_path / "ssd"
     usb = tmp_path / "usb"
     write_image(ssd / "una.jpg", b"ssd")
@@ -111,9 +111,9 @@ def test_cli_multi_location_indexes_available_and_reports_unavailable(
 
     assert code == 0
     assert summary["status"] == "ok"
-    assert summary["locations"]["added"] == ["ssd", "usb"]
-    assert summary["locations"]["scanned"] == ["ssd"]
-    assert summary["locations"]["unavailable"] == ["usb"]
+    assert summary["media_libraries"]["added"] == ["ssd", "usb"]
+    assert summary["media_libraries"]["scanned"] == ["ssd"]
+    assert summary["media_libraries"]["unavailable"] == ["usb"]
     assert summary["totals"]["photos"] == 1
 
 
@@ -153,14 +153,14 @@ def test_cli_sync_reports_a_removal_and_never_deletes_files(tmp_path, capsys):
     summary = json.loads(capsys.readouterr().out)
 
     assert code == 0
-    assert summary["locations"]["removed"] == ["usb"]
-    assert summary["locations"]["unavailable"] == []
+    assert summary["media_libraries"]["removed"] == ["usb"]
+    assert summary["media_libraries"]["unavailable"] == []
     catalog = Catalog.open(tmp_path / "meta" / "catalog.sqlite")
     try:
         states = {
             str(row["name"]): str(row["state"])
             for row in catalog._conn.execute(
-                "SELECT name, state FROM locations"
+                "SELECT name, state FROM media_libraries"
             )
         }
         assert states == {"ssd": "active", "usb": "deleted"}
@@ -192,14 +192,14 @@ def test_cli_dry_run_reports_the_sync_diff_without_writing_it(tmp_path, capsys):
 
     assert code == 0
     assert summary["dry_run"] is True
-    assert summary["locations"]["removed"] == ["usb"]
+    assert summary["media_libraries"]["removed"] == ["usb"]
 
     catalog = Catalog.open(tmp_path / "meta" / "catalog.sqlite")
     try:
         states = {
             str(row["name"]): str(row["state"])
             for row in catalog._conn.execute(
-                "SELECT name, state FROM locations"
+                "SELECT name, state FROM media_libraries"
             )
         }
         assert states == {"ssd": "active", "usb": "active"}
@@ -715,4 +715,4 @@ def test_cli_help_documents_the_location_chains(capsys):
     assert "--metadata" in output
     assert "FOTO_METADATA" in output
     assert "[metadata].path" in output
-    assert "ubicación declarada>/.foto" in output
+    assert "biblioteca declarada>/.foto" in output

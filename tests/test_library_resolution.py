@@ -1,6 +1,6 @@
 """Tests del resolvedor de ubicaciones compartido (ADR 0010, T2.2).
 
-La config es la única fuente de ubicaciones: ``resolve_locations()`` la lee
+La config es la única fuente de bibliotecas: ``resolve_media_libraries()`` la lee
 (v1 = única ``default``; v2 = lista) y ``FOTO_LIBRARY`` definida es un error
 explícito. Los tests ya no inyectan la biblioteca por entorno: usan configs de
 fixture que los binarios reciben con ``--config``.
@@ -12,17 +12,17 @@ from pathlib import Path
 
 import pytest
 
-from foto.storage.config import ConfigError, Location
+from foto.storage.config import ConfigError, MediaLibrary
 from foto.storage.resolver import (
-    DEFAULT_LOCATION_NAME,
-    DEFAULT_LOCATION_TIER,
-    resolve_locations,
+    DEFAULT_MEDIA_LIBRARY_NAME,
+    DEFAULT_MEDIA_LIBRARY_TIER,
+    resolve_media_libraries,
 )
 from tests.conftest import write_v3_config
 
 
-def _single(name: str, path: Path, tier: str = "fast") -> tuple[Location, ...]:
-    return (Location(name=name, path=path, tier=tier),)
+def _single(name: str, path: Path, tier: str = "fast") -> tuple[MediaLibrary, ...]:
+    return (MediaLibrary(name=name, path=path, tier=tier),)
 
 
 def test_v1_config_declares_a_single_default_location(tmp_path, monkeypatch):
@@ -34,10 +34,10 @@ def test_v1_config_declares_a_single_default_location(tmp_path, monkeypatch):
         encoding="utf-8",
     )
 
-    locations = resolve_locations(config_path=config)
+    media_libraries = resolve_media_libraries(config_path=config)
 
-    assert locations == _single(
-        DEFAULT_LOCATION_NAME, from_config.resolve(), DEFAULT_LOCATION_TIER
+    assert media_libraries == _single(
+        DEFAULT_MEDIA_LIBRARY_NAME, from_config.resolve(), DEFAULT_MEDIA_LIBRARY_TIER
     )
 
 
@@ -62,20 +62,20 @@ def test_v2_config_declares_the_list_in_order(tmp_path, monkeypatch):
         encoding="utf-8",
     )
 
-    locations = resolve_locations(config_path=config)
+    media_libraries = resolve_media_libraries(config_path=config)
 
-    assert locations == (
-        Location(name="ssd", path=ssd.resolve(), tier="fast"),
-        Location(name="usb", path=usb.resolve(), tier="archive"),
+    assert media_libraries == (
+        MediaLibrary(name="ssd", path=ssd.resolve(), tier="fast"),
+        MediaLibrary(name="usb", path=usb.resolve(), tier="archive"),
     )
 
 
 def test_missing_config_declares_nothing(tmp_path, monkeypatch):
     monkeypatch.delenv("FOTO_LIBRARY", raising=False)
 
-    locations = resolve_locations(config_path=tmp_path / "ausente.toml")
+    media_libraries = resolve_media_libraries(config_path=tmp_path / "ausente.toml")
 
-    assert locations == ()
+    assert media_libraries == ()
 
 
 def test_v3_config_declares_the_entries_in_order(tmp_path, monkeypatch):
@@ -90,11 +90,11 @@ def test_v3_config_declares_the_entries_in_order(tmp_path, monkeypatch):
         ],
     )
 
-    locations = resolve_locations(config_path=config)
+    media_libraries = resolve_media_libraries(config_path=config)
 
-    assert locations == (
-        Location(name="ssd", path=ssd.resolve(), tier="fast"),
-        Location(name="usb", path=usb.resolve(), tier="archive"),
+    assert media_libraries == (
+        MediaLibrary(name="ssd", path=ssd.resolve(), tier="fast"),
+        MediaLibrary(name="usb", path=usb.resolve(), tier="archive"),
     )
 
 
@@ -103,9 +103,9 @@ def test_v2_without_locations_or_path_is_valid_and_empty(tmp_path, monkeypatch):
     config = tmp_path / "config.toml"
     config.write_text("version = 2\n", encoding="utf-8")
 
-    locations = resolve_locations(config_path=config)
+    media_libraries = resolve_media_libraries(config_path=config)
 
-    assert locations == ()
+    assert media_libraries == ()
 
 
 def test_relative_v1_path_resolves_against_the_config_dir(tmp_path, monkeypatch):
@@ -118,10 +118,10 @@ def test_relative_v1_path_resolves_against_the_config_dir(tmp_path, monkeypatch)
         encoding="utf-8",
     )
 
-    locations = resolve_locations(config_path=fichero)
+    media_libraries = resolve_media_libraries(config_path=fichero)
 
-    assert locations == _single(
-        DEFAULT_LOCATION_NAME, tmp_path / "configs" / "biblioteca-relativa"
+    assert media_libraries == _single(
+        DEFAULT_MEDIA_LIBRARY_NAME, tmp_path / "configs" / "biblioteca-relativa"
     )
 
 
@@ -129,12 +129,12 @@ def test_foto_library_environment_is_an_explicit_error(tmp_path, monkeypatch):
     monkeypatch.setenv("FOTO_LIBRARY", str(tmp_path / "entorno"))
 
     with pytest.raises(ConfigError, match="FOTO_LIBRARY"):
-        resolve_locations(config_path=tmp_path / "config.toml")
+        resolve_media_libraries(config_path=tmp_path / "config.toml")
 
 
 def test_foto_library_in_injected_mapping_is_an_explicit_error(tmp_path):
     with pytest.raises(ConfigError, match="FOTO_LIBRARY"):
-        resolve_locations(
+        resolve_media_libraries(
             environment={"FOTO_LIBRARY": str(tmp_path / "entorno")},
             config_path=tmp_path / "no-leído.toml",
         )
@@ -146,4 +146,4 @@ def test_invalid_config_propagates_config_error(tmp_path, monkeypatch):
     config.write_text("version = 99\n", encoding="utf-8")
 
     with pytest.raises(ConfigError, match="más nueva"):
-        resolve_locations(config_path=config)
+        resolve_media_libraries(config_path=config)

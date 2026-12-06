@@ -20,7 +20,7 @@ from foto.storage.catalog import (
     SCHEMA_VERSION,
     Catalog,
 )
-from foto.storage.config import Location
+from foto.storage.config import MediaLibrary
 from tests.conftest import FakeExtractor, FakeGeocoder, read_photos, run_index, write_image
 from tests.test_geocoding import make_place
 
@@ -755,7 +755,7 @@ def test_unknown_phase_name_is_rejected_at_construction(tmp_path):
         with pytest.raises(IndexingError, match="Se desconoce"):
             Indexer(
                 catalog,
-                (Location("default", root, "fast"),),
+                (MediaLibrary("default", root, "fast"),),
                 options=IndexingOptions(skip=frozenset(["poda"])),
             )
     finally:
@@ -770,12 +770,12 @@ def test_fatal_scan_error_records_geocode_as_skipped(tmp_path, monkeypatch):
     def broken_scan(self, summary, record):
         raise CatalogError("El disco desapareció")
 
-    monkeypatch.setattr(Indexer, "_scan_location", broken_scan)
+    monkeypatch.setattr(Indexer, "_scan_media_library", broken_scan)
     try:
         with pytest.raises(CatalogError):
             Indexer(
                 catalog,
-                (Location("default", root, "fast"),),
+                (MediaLibrary("default", root, "fast"),),
                 options=IndexingOptions(),
             ).run()
         rows = catalog._conn.execute(

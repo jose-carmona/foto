@@ -19,15 +19,15 @@ import pytest
 from foto.core.indexing import Indexer, IndexingOptions
 from foto.storage.catalog import Catalog
 from foto.storage.config import (
-    DEFAULT_LOCATION_NAME,
-    DEFAULT_LOCATION_TIER,
+    DEFAULT_MEDIA_LIBRARY_NAME,
+    DEFAULT_MEDIA_LIBRARY_TIER,
     ConfigError,
-    Location,
+    MediaLibrary,
 )
-from foto.storage.resolver import resolve_locations
+from foto.storage.resolver import resolve_media_libraries
 from foto.ui.app import load_photos
 
-from .conftest import default_location, write_image
+from .conftest import default_media_library, write_image
 
 # ----------------------------------------------------------------------
 # Resolución v1: la config es la única fuente (ADR 0010, T2.2)
@@ -41,13 +41,13 @@ def test_v1_config_declares_the_default_location(tmp_path, monkeypatch):
     config.write_text(f'version = 1\n[library]\npath = "{from_config}"\n')
     monkeypatch.delenv("FOTO_LIBRARY", raising=False)
 
-    locations = resolve_locations(config_path=config)
+    media_libraries = resolve_media_libraries(config_path=config)
 
-    assert locations == (
-        Location(
-            name=DEFAULT_LOCATION_NAME,
+    assert media_libraries == (
+        MediaLibrary(
+            name=DEFAULT_MEDIA_LIBRARY_NAME,
             path=from_config.resolve(),
-            tier=DEFAULT_LOCATION_TIER,
+            tier=DEFAULT_MEDIA_LIBRARY_TIER,
         ),
     )
     # Aviso único de formato antiguo (ADR 0001): el lector lo rellena al
@@ -65,8 +65,8 @@ def test_v1_config_declares_the_default_location(tmp_path, monkeypatch):
 def test_resolution_without_declaration_returns_empty(tmp_path, monkeypatch):
     """Sin ninguna fuente, el resolvedor no declara ubicaciones (diálogo aparte)."""
     monkeypatch.delenv("FOTO_LIBRARY", raising=False)
-    locations = resolve_locations(config_path=tmp_path / "ausente.toml")
-    assert locations == ()
+    media_libraries = resolve_media_libraries(config_path=tmp_path / "ausente.toml")
+    assert media_libraries == ()
 
 
 def test_foto_library_environment_is_rejected(tmp_path, monkeypatch):
@@ -76,7 +76,7 @@ def test_foto_library_environment_is_rejected(tmp_path, monkeypatch):
     config.write_text(f'version = 1\n[library]\npath = "{tmp_path / "cfg"}"\n')
 
     with pytest.raises(ConfigError, match="FOTO_LIBRARY"):
-        resolve_locations(config_path=config)
+        resolve_media_libraries(config_path=config)
 
 
 # ----------------------------------------------------------------------
@@ -93,20 +93,20 @@ def test_indexer_creates_the_catalog_directly(tmp_path):
 
     catalog = Catalog.open(
         root / ".foto" / "catalog.sqlite",
-        declared_locations=(default_location(root),),
+        declared_media_libraries=(default_media_library(root),),
     )
     try:
         summary = Indexer(
             catalog,
-            (default_location(root),),
+            (default_media_library(root),),
             options=IndexingOptions(skip=frozenset({"geocode"})),
         ).run()
         assert summary.status == "ok"
         assert (root / ".foto" / "catalog.sqlite").is_file()
         # El descriptor ya no existe; si hubiera uno huérfano, se ignora.
         assert not (root / ".foto" / "library.toml").exists()
-        named = catalog.list_named_locations()
-        assert [row.name for row in named] == [DEFAULT_LOCATION_NAME]
+        named = catalog.list_named_media_libraries()
+        assert [row.name for row in named] == [DEFAULT_MEDIA_LIBRARY_NAME]
     finally:
         catalog.close()
 
@@ -117,10 +117,10 @@ def test_second_run_is_idempotent_for_the_declaration(tmp_path):
     root.mkdir()
     write_image(root / "una.jpg", b"bootstrap")
     (root / ".foto").mkdir()
-    declared = (default_location(root),)
+    declared = (default_media_library(root),)
 
     catalog = Catalog.open(
-        root / ".foto" / "catalog.sqlite", declared_locations=declared
+        root / ".foto" / "catalog.sqlite", declared_media_libraries=declared
     )
     try:
         Indexer(catalog, declared, options=IndexingOptions(
@@ -128,17 +128,17 @@ def test_second_run_is_idempotent_for_the_declaration(tmp_path):
         )).run()
         before = [
             (row.name, row.path, row.tier, row.state)
-            for row in catalog.list_named_locations()
+            for row in catalog.list_named_media_libraries()
         ]
         summary = Indexer(
             catalog, declared, options=IndexingOptions(skip=frozenset({"geocode"}))
         ).run()
         after = [
             (row.name, row.path, row.tier, row.state)
-            for row in catalog.list_named_locations()
+            for row in catalog.list_named_media_libraries()
         ]
         assert before == after
-        assert summary.locations_sync.changed is False
+        assert summary.media_libraries_sync.changed is False
     finally:
         catalog.close()
 
@@ -159,11 +159,11 @@ def indexed_library(tmp_path):
 
     catalog = Catalog.open(
         root / ".foto" / "catalog.sqlite",
-        declared_locations=(default_location(root),),
+        declared_media_libraries=(default_media_library(root),),
     )
     indexer = Indexer(
         catalog,
-        (default_location(root),),
+        (default_media_library(root),),
         options=IndexingOptions(skip=frozenset({"geocode"})),
     )
     summary = indexer.run()
@@ -178,7 +178,7 @@ def test_single_root_scan_records_relative_locations(indexed_library):
         assert summary.added == 2
         counts = catalog.counts()
         assert counts.photos == 2
-        assert counts.locations == 2
+        assert counts.media_libraries_total == 2
 
         present = catalog.list_present_files()
         rel_paths = sorted(row["rel_path"] for row in present)
@@ -199,7 +199,7 @@ def test_single_root_rescan_marks_missing_without_touching_others(
 
     indexer = Indexer(
         catalog,
-        (default_location(root),),
+        (default_media_library(root),),
         options=IndexingOptions(skip=frozenset({"geocode"})),
     )
     summary = indexer.run()
@@ -208,7 +208,7 @@ def test_single_root_rescan_marks_missing_without_touching_others(
         assert summary.added == 0
         counts = catalog.counts()
         assert counts.photos == 2  # la foto no se borra: queda sin ubicación
-        assert counts.locations == 2
+        assert counts.media_libraries_total == 2
     finally:
         catalog.close()
 
@@ -222,7 +222,7 @@ def test_single_root_prune_removes_old_missing_rows_and_orphans(
 
     indexer = Indexer(
         catalog,
-        (default_location(root),),
+        (default_media_library(root),),
         options=IndexingOptions(
             skip=frozenset({"geocode"}), prune=True, prune_after_days=0
         ),
@@ -230,7 +230,7 @@ def test_single_root_prune_removes_old_missing_rows_and_orphans(
     indexer.run()
     try:
         counts = catalog.counts()
-        assert counts.locations == 1
+        assert counts.media_libraries_total == 1
         assert counts.photos == 1
     finally:
         catalog.close()
@@ -242,7 +242,7 @@ def test_prune_never_touches_present_rows(indexed_library):
 
     indexer = Indexer(
         catalog,
-        (default_location(root),),
+        (default_media_library(root),),
         options=IndexingOptions(
             skip=frozenset({"geocode"}), prune=True, prune_after_days=0
         ),
@@ -250,7 +250,7 @@ def test_prune_never_touches_present_rows(indexed_library):
     indexer.run()
     try:
         counts = catalog.counts()
-        assert counts.locations == 2
+        assert counts.media_libraries_total == 2
         assert counts.photos == 2
     finally:
         catalog.close()
@@ -264,7 +264,7 @@ def test_prune_never_touches_present_rows(indexed_library):
 def test_ui_loads_from_catalog_with_absolute_paths_from_single_root(
     indexed_library,
 ):
-    """``load_photos`` deriva las rutas absolutas del catálogo (join locations)."""
+    """``load_photos`` deriva las rutas absolutas del catálogo (join media_libraries)."""
     root, catalog, _ = indexed_library
     catalog.close()
 
@@ -292,9 +292,9 @@ def test_run_summary_counts_survive_json_round_trip(indexed_library):
     _, _, summary = indexed_library
     payload = summary.to_dict()
     assert payload["totals"]["photos"] == 2
-    assert payload["totals"]["locations"] == 2
+    assert payload["totals"]["media_libraries"] == 2
     assert payload["phases"]["scan"]["added"] == 2
     assert payload["phases"]["scan"]["status"] == "ok"
-    assert payload["locations"]["scanned"] == [DEFAULT_LOCATION_NAME]
+    assert payload["media_libraries"]["scanned"] == [DEFAULT_MEDIA_LIBRARY_NAME]
     now = datetime.now(UTC).isoformat()
     assert summary.mode == "incremental" and now  # modo por defecto intacto

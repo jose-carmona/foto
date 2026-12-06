@@ -16,19 +16,19 @@ NOW = "2026-10-30T12:00:00+00:00"
 def _open_catalog(tmp_path, *, declared=()):
     root = tmp_path / "biblioteca"
     (root / ".foto").mkdir(parents=True)
-    return root, Catalog.open(root / ".foto" / "catalog.sqlite", declared_locations=declared)
+    return root, Catalog.open(root / ".foto" / "catalog.sqlite", declared_media_libraries=declared)
 
 
 def _seed_named_location(catalog, root, *, name="default", tier="fast") -> int:
     """Crea una ubicación con nombre y devuelve su ``id``."""
-    return catalog.insert_named_location(
+    return catalog.insert_named_media_library(
         name=name, path=root, tier=tier, now=NOW
     )
 
 
-def _insert_file(catalog, location_id, rel_path, photo_hash, **overrides):
+def _insert_file(catalog, media_library_id, rel_path, photo_hash, **overrides):
     catalog.insert_file(
-        location_id=location_id,
+        media_library_id=media_library_id,
         rel_path=rel_path,
         photo_hash=photo_hash,
         size=overrides.get("size", 5),
@@ -50,7 +50,7 @@ def test_schema_version_and_wal(tmp_path):
                 "SELECT name FROM sqlite_master WHERE type = 'table'"
             )
         }
-        assert {"photos", "locations", "scan_runs"} <= tables
+        assert {"photos", "media_libraries", "scan_runs"} <= tables
     finally:
         catalog.close()
 

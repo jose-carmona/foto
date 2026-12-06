@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 
 from foto.core.geocoding import Place
 from foto.storage.tags import FAVORITE_TAG, Region, Tag, normalize_tag_name
-from foto.ui.models import LocationStatus, Photo, PhotoTag
+from foto.ui.models import MediaLibraryStatus, Photo, PhotoTag
 
 # ---------------------------------------------------------------------------
 # Etiquetas (ADR 0006)
@@ -150,51 +150,51 @@ def tag_rect_pixels(
 
 
 # ---------------------------------------------------------------------------
-# Ubicaciones: banner de estado y panel (ADR 0010, Decisión 6 y 7)
+# Bibliotecas: banner de estado y panel (ADR 0010, Decisión 6 y 7)
 # ---------------------------------------------------------------------------
 def _format_count(value: int) -> str:
     """Recuento al estilo del ADR («1 234»): separador de millares con espacio."""
     return f"{value:,}".replace(",", " ")
 
 
-def unavailable_locations(
-    locations: Sequence[LocationStatus],
-) -> tuple[LocationStatus, ...]:
-    """Las ubicaciones activas cuyo raíz no está a mano en este momento."""
+def unavailable_libraries(
+    media_libraries: Sequence[MediaLibraryStatus],
+) -> tuple[MediaLibraryStatus, ...]:
+    """Las bibliotecas activas cuya raíz no está a mano en este momento."""
     return tuple(
-        location
-        for location in locations
-        if location.state == "active" and not location.available
+        library
+        for library in media_libraries
+        if library.state == "active" and not library.available
     )
 
 
-def location_state_label(location: LocationStatus) -> str:
-    """Estado de una ubicación en texto (el estado nunca es solo color)."""
-    if location.state == "deleted":
+def library_state_label(library: MediaLibraryStatus) -> str:
+    """Estado de una biblioteca en texto (el estado nunca es solo color)."""
+    if library.state == "deleted":
         return "dada de baja"
-    if not location.available:
+    if not library.available:
         return "no disponible"
-    if location.last_scanned_at is None:
+    if library.last_scanned_at is None:
         return "pendiente de escaneo"
     return "disponible"
 
 
-def location_rows(
-    locations: Sequence[LocationStatus],
+def library_rows(
+    media_libraries: Sequence[MediaLibraryStatus],
 ) -> tuple[tuple[str, str, str, str, int], ...]:
-    """Filas del panel de ubicaciones: (nombre, tier, ruta, estado, fotos).
+    """Filas del panel de bibliotecas: (nombre, tier, ruta, estado, medios).
 
     Las activas primero y las dadas de baja al final; dentro de cada grupo,
     el orden en que las entregó el catálogo (alfabético por nombre).
     """
-    ordered = [row for row in locations if row.state != "deleted"]
-    ordered += [row for row in locations if row.state == "deleted"]
+    ordered = [row for row in media_libraries if row.state != "deleted"]
+    ordered += [row for row in media_libraries if row.state == "deleted"]
     return tuple(
         (
             row.name,
             row.tier,
             str(row.path),
-            location_state_label(row),
+            library_state_label(row),
             row.photo_count,
         )
         for row in ordered
@@ -202,13 +202,13 @@ def location_rows(
 
 
 def _ghost_counts(photos: Sequence[Photo] | None) -> dict[str, int]:
-    """Medios fantasma por ubicación canónica (cada una sabe quién la sirve)."""
+    """Medios fantasma por biblioteca canónica (cada una sabe quién la sirve)."""
     ghosts: dict[str, int] = {}
     if photos is not None:
         for photo in photos:
-            if not photo.available and photo.canonical_location:
-                ghosts[photo.canonical_location] = (
-                    ghosts.get(photo.canonical_location, 0) + 1
+            if not photo.available and photo.canonical_library:
+                ghosts[photo.canonical_library] = (
+                    ghosts.get(photo.canonical_library, 0) + 1
                 )
     return ghosts
 
@@ -219,28 +219,28 @@ def _degraded_count_label(count: int) -> str:
     return f"{_format_count(count)} {noun} {participle}"
 
 
-def location_banner_text(
-    locations: Sequence[LocationStatus],
+def library_banner_text(
+    media_libraries: Sequence[MediaLibraryStatus],
     photos: Sequence[Photo] | None = None,
 ) -> str | None:
-    """Texto del banner de ubicaciones no disponibles (ADR 0010, Decisión 6).
+    """Texto del banner de bibliotecas no disponibles (ADR 0010, Decisión 6).
 
-    Una línea por ubicación activa no disponible, con el formato del ADR:
-    «Ubicación «usb» no disponible: /Volumes/FotoVault. 1 234 fotos no
-    visibles». El recuento de fotos degradadas sale de las fotos cargadas
-    (cada una sabe qué ubicación la sirve); sin fotos no hay recuento.
+    Una línea por biblioteca activa no disponible, con el formato del ADR:
+    «Biblioteca «usb» no disponible: /Volumes/FotoVault. 1 234 medios no
+    visibles». El recuento de medios degradados sale de las fotos cargadas
+    (cada una sabe qué biblioteca la sirve); sin fotos no hay recuento.
     Con todo disponible no se recorre la biblioteca: el recuento solo se
-    calcula cuando hay ubicaciones caídas. ``None`` cuando todo está a
+    calcula cuando hay bibliotecas caídas. ``None`` cuando todo está a
     mano: sin banner.
     """
-    missing = unavailable_locations(locations)
+    missing = unavailable_libraries(media_libraries)
     if not missing:
         return None
     ghosts = _ghost_counts(photos)
     lines: list[str] = []
-    for location in missing:
-        line = f"Ubicación «{location.name}» no disponible: {location.path}"
-        count = ghosts.get(location.name, 0)
+    for library in missing:
+        line = f"Biblioteca «{library.name}» no disponible: {library.path}"
+        count = ghosts.get(library.name, 0)
         if count:
             line = f"{line}. {_degraded_count_label(count)}"
         lines.append(line)
@@ -249,37 +249,37 @@ def location_banner_text(
     return "\n".join(lines)
 
 
-def location_banner_parts(
-    locations: Sequence[LocationStatus],
+def library_banner_parts(
+    media_libraries: Sequence[MediaLibraryStatus],
     photos: Sequence[Photo] | None = None,
 ) -> tuple[str, str] | None:
     """Textos del banner: (titular, detalle).
 
     El titular nombra el problema en una línea corta y el detalle (ruta,
-    recuento de fotos degradadas) queda como texto secundario. ``None``
+    recuento de medios degradados) queda como texto secundario. ``None``
     cuando todo está a mano: sin banner.
     """
-    missing = unavailable_locations(locations)
+    missing = unavailable_libraries(media_libraries)
     if not missing:
         return None
     ghosts = _ghost_counts(photos)
     if len(missing) == 1:
-        location = missing[0]
+        library = missing[0]
         details: list[str] = []
-        if location.path:
-            details.append(str(location.path))
-        count = ghosts.get(location.name, 0)
+        if library.path:
+            details.append(str(library.path))
+        count = ghosts.get(library.name, 0)
         if count:
             details.append(_degraded_count_label(count))
         return (
-            f"Ubicación «{location.name}» no disponible",
+            f"Biblioteca «{library.name}» no disponible",
             " · ".join(details),
         )
-    names = ", ".join(location.name for location in missing)
-    total = sum(ghosts.get(location.name, 0) for location in missing)
+    names = ", ".join(library.name for library in missing)
+    total = sum(ghosts.get(library.name, 0) for library in missing)
     detail = _degraded_count_label(total) if total else ""
     return (
-        f"{len(missing)} ubicaciones no disponibles: {names}",
+        f"{len(missing)} bibliotecas no disponibles: {names}",
         detail,
     )
 
@@ -351,7 +351,7 @@ def photo_place_details(photo: Photo) -> tuple[tuple[str, str], ...]:
 def photo_search_text(photo: Photo) -> str:
     """Documento de búsqueda normalizado, una entrada por foto (V03).
 
-    Examina nombre, ruta relativa (carpeta y ubicación canónica), réplicas,
+    Examina nombre, ruta relativa (carpeta y biblioteca canónica), réplicas,
     cámara, objetivo, tipo, fecha, el lugar resuelto (municipio, ciudad,
     región y país), los nombres de las etiquetas visibles (confirmed +
     suggested, jamás rejected) y el resto de campos indexados que el
@@ -375,7 +375,7 @@ def photo_search_text(photo: Photo) -> str:
         photo.place_country or "",
         photo.location,
         photo.canonical_rel_path or "",
-        " ".join(photo.other_locations),
+        " ".join(photo.other_libraries),
         photo.photo_hash or "",
         " ".join(
             tag.name for tag in photo.tags if tag.status in TAG_VISIBLE_STATUSES

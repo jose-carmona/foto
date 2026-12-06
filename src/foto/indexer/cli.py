@@ -25,30 +25,37 @@ from foto.storage.catalog import CATALOG_FILE_NAME, Catalog
 from foto.storage.config import ConfigError, load_config
 from foto.storage.exiftool import ExifToolExtractor
 from foto.storage.lock import LOCK_FILE_NAME, IndexerLock
-from foto.storage.resolver import ORIGIN_DEFAULT, resolve_locations, resolve_metadata_dir
+from foto.storage.resolver import (
+    ORIGIN_DEFAULT,
+    resolve_media_libraries,
+    resolve_metadata_dir,
+)
 
 logger = logging.getLogger("foto.indexer")
 
 EPILOG = """\
-ubicaciones de la biblioteca (ADR 0010): se declaran solo en config.toml
-  [[media_library]] en version = 3 (los formatos antiguos [library].path,
-  version = 1, y [[library.locations]], version = 2, se convierten al leer).
-  No existe --library: si FOTO_LIBRARY está definida, error explícito.
-  Al arrancar, foto-index sincroniza la declaración con el catálogo:
-  registra las ubicaciones nuevas y marca deleted las quitadas de la
-  config (no borra nada: la limpieza de filas es de --prune). Una
-  ubicación ausente (USB desmontado) avisa y se degrada: salida 0, sus
-  fotos no se tocan y jamás se da de baja por estar desconectada.
+bibliotecas de la biblioteca personal (ADR 0010): se declaran solo en
+  config.toml, con [[media_library]] en version = 3 (los formatos antiguos
+  [library].path, version = 1, y [[library.locations]], version = 2, se
+  convierten al leer). Cada raíz declarada es una biblioteca. No existe
+  --library: si la variable de entorno histórica de biblioteca está
+  definida, error explícito. Al arrancar, foto-index sincroniza la
+  declaración con el catálogo: registra las bibliotecas nuevas y marca
+  deleted las quitadas de la config (no borra nada: la limpieza de filas
+  es de --prune). Una biblioteca ausente (USB desmontado) avisa y se
+  degrada: salida 0, sus fotos no se tocan y jamás se da de baja por estar
+  desconectada.
 precedencia de la metainformación (.foto, ADR 0008):
   1. --metadata PATH
   2. FOTO_METADATA
   3. [metadata].path de config.toml
-  4. <única ubicación declarada>/.foto (por defecto; con varias ubicaciones
-     hay que concretarla: --metadata, FOTO_METADATA o [metadata].path)
+  4. <única biblioteca declarada>/.foto (por defecto; con varias
+     bibliotecas hay que concretarla: --metadata, FOTO_METADATA o
+     [metadata].path)
 Para el fichero de configuración: --config PATH, FOTO_CONFIG o platformdirs.
 
 biblioteca de Apple Photos (.photoslibrary, ADR 0009): la política
-  (solo originals/) se aplica por ubicación; la metainformación debe vivir
+  (solo originals/) se aplica por biblioteca; la metainformación debe vivir
   fuera del paquete (--metadata, FOTO_METADATA o [metadata].path). Sin
   «Acceso total al disco» (Full Disk Access) el paquete no se puede leer.
   La fase apple-import importa favoritos y personas desde Photos.sqlite;
@@ -61,7 +68,7 @@ fases del pipeline (todas por defecto); --skip FASE las excluye:
   apple-import  favoritos y personas de una biblioteca Apple (opt-in, ver arriba)
 
 códigos de salida:
-  0  éxito, con o sin cambios (una ubicación ausente no es error)
+  0  éxito, con o sin cambios (una biblioteca ausente no es error)
   1  error no fatal, recorrido parcial, errores de ficheros o fase detenida
   2  configuración inválida, metainformación no disponible o esquema incompatible
   3  otro indexador tiene el lock
@@ -101,13 +108,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "--metadata",
         metavar="PATH",
         type=Path,
-        help="directorio de metainformación; por defecto: <única ubicación "
+        help="directorio de metainformación; por defecto: <única biblioteca "
         "declarada>/.foto (nunca dentro de un paquete .photoslibrary)",
     )
     parser.add_argument("--config", metavar="PATH", type=Path, help="configuración global")
     parser.add_argument("--full", action="store_true", help="rehashea y reextrae todo")
     parser.add_argument(
-        "--prune", action="store_true", help="borra ubicaciones ausentes antiguas y fotos huérfanas"
+        "--prune", action="store_true", help="borra bibliotecas ausentes antiguas y fotos huérfanas"
     )
     parser.add_argument(
         "--prune-after",
@@ -149,9 +156,9 @@ def _configure_logging(args: argparse.Namespace) -> None:
     )
 
 
-def _resolve_locations(args: argparse.Namespace) -> list:
-    """Ubicaciones declaradas en la config (única fuente, ADR 0010)."""
-    return list(resolve_locations(config_path=args.config))
+def _resolve_media_libraries(args: argparse.Namespace) -> list:
+    """Bibliotecas declaradas en la config (única fuente, ADR 0010)."""
+    return list(resolve_media_libraries(config_path=args.config))
 
 
 def _check_apple_package(root: Path) -> None:
@@ -194,7 +201,7 @@ def _emit_summary(summary: IndexingSummary, args: argparse.Namespace) -> None:
     )
     print(
         "  "
-        f"fotos={summary.photos_total} ubicaciones={summary.locations_total} "
+        f"fotos={summary.photos_total} bibliotecas={summary.media_libraries_total} "
         f"duplicadas={summary.duplicate_photos} "
         f"metadatos_extraidos={summary.metadata_extracted} pendientes_metadatos="
         f"{summary.metadata_pending}"
@@ -204,22 +211,22 @@ def _emit_summary(summary: IndexingSummary, args: argparse.Namespace) -> None:
         f"ficheros_hasheados={summary.hashed_files} bytes_hasheados={summary.hashed_bytes} "
         f"errores={summary.errors} duración={summary.duration_seconds:.3f}s"
     )
-    if summary.pruned_locations or summary.pruned_photos:
+    if summary.pruned_media_libraries or summary.pruned_photos:
         print(
             "  "
-            f"limpiadas={summary.pruned_locations} ubicaciones y "
+            f"limpiadas={summary.pruned_media_libraries} bibliotecas y "
             f"{summary.pruned_photos} fotos"
         )
-    _emit_locations_block(summary)
+    _emit_media_libraries_block(summary)
     _emit_geocode_phase(summary)
     _emit_apple_import_phase(summary)
     if summary.partial_reason:
         print(f"  aviso: {summary.partial_reason}")
 
 
-def _emit_locations_block(summary: IndexingSummary) -> None:
+def _emit_media_libraries_block(summary: IndexingSummary) -> None:
     """Resumen de la sincronización config ↔ catálogo y de la disponibilidad."""
-    sync = summary.locations_sync
+    sync = summary.media_libraries_sync
     if sync.changed:
         parts = []
         if sync.added:
@@ -230,9 +237,9 @@ def _emit_locations_block(summary: IndexingSummary) -> None:
             parts.append(f"reactivadas={len(sync.reactivated)} ({', '.join(sync.reactivated)})")
         if sync.path_changed:
             parts.append(f"cambios={len(sync.path_changed)} ({', '.join(sync.path_changed)})")
-        print(f"  ubicaciones: {'; '.join(parts)}")
-    for name in summary.locations_unavailable:
-        print(f"  aviso: la ubicación «{name}» no está disponible; sus fotos no se tocan")
+        print(f"  bibliotecas: {'; '.join(parts)}")
+    for name in summary.media_libraries_unavailable:
+        print(f"  aviso: la biblioteca «{name}» no está disponible; sus fotos no se tocan")
 
 
 def _emit_geocode_phase(summary: IndexingSummary) -> None:
@@ -290,12 +297,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(config.legacy_warning, file=sys.stderr)
 
     try:
-        locations = _resolve_locations(args)
+        media_libraries = _resolve_media_libraries(args)
     except ConfigError as exc:
         logger.error("Configuración inválida: %s", exc)
         return 2
 
-    if not locations:
+    if not media_libraries:
         logger.error(
             "No hay bibliotecas declaradas: decláralas en "
             "'[[media_library]]' de config.toml (los formatos antiguos "
@@ -304,12 +311,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
 
     # ADR 0010 (Decisión 9): la validación de paquetes Apple pasa de global
-    # a por ubicación; solo para las disponibles (una desmontada no puede
+    # a por biblioteca; solo para las disponibles (una desmontada no puede
     # ser «anómala»: la tolera el indexado con un aviso).
-    for location in locations:
-        if location.path.is_dir() and is_apple_photos_library(location.path):
+    for library in media_libraries:
+        if library.path.is_dir() and is_apple_photos_library(library.path):
             try:
-                _check_apple_package(location.path)
+                _check_apple_package(library.path)
             except LibraryError as exc:
                 logger.error("%s", exc)
                 return 2
@@ -318,7 +325,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     # compartido, nunca leyendo FOTO_METADATA ni config.toml por su cuenta.
     try:
         resolution = resolve_metadata_dir(
-            locations, args.metadata, config_path=args.config
+            media_libraries, args.metadata, config_path=args.config
         )
     except (ConfigError, LibraryError) as exc:
         logger.error("Metainformación inválida: %s", exc)
@@ -327,8 +334,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     assert metadata_dir is not None
 
     # ADR 0010 (Decisión 6): la metainformación es la fuente de verdad única
-    # de todas las ubicaciones; si no está disponible, error duro. Con el
-    # default derivado de la única ubicación declarada, esa ubicación
+    # de todas las bibliotecas; si no está disponible, error duro. Con el
+    # default derivado de la única biblioteca declarada, esa biblioteca
     # ausente deja la sesión sin catálogo: error con la acción sugerida.
     if resolution.origin == ORIGIN_DEFAULT and not metadata_dir.parent.is_dir():
         logger.error(
@@ -372,10 +379,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             if args.dry_run:
                 catalog = Catalog.open_dry_run(
-                    catalog_path, declared_locations=tuple(locations)
+                    catalog_path, declared_media_libraries=tuple(media_libraries)
                 )
             else:
-                catalog = Catalog.open(catalog_path, declared_locations=tuple(locations))
+                catalog = Catalog.open(
+                    catalog_path, declared_media_libraries=tuple(media_libraries)
+                )
         except CatalogVersionError as exc:
             logger.error("%s", exc)
             return 2
@@ -384,7 +393,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
 
         if args.verbose:
-            logger.debug("Indexando las ubicaciones declaradas en %s", metadata_dir)
+            logger.debug("Indexando las bibliotecas declaradas en %s", metadata_dir)
 
         extractor = ExifToolExtractor.from_environment()
         if extractor is None:
@@ -426,7 +435,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         indexer = Indexer(
             catalog,
-            tuple(locations),
+            tuple(media_libraries),
             options=IndexingOptions(
                 full=args.full,
                 prune=args.prune,

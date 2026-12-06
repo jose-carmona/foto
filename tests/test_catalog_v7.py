@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from foto.core.errors import TagError
-from foto.storage.catalog import SCHEMA_VERSION, Catalog
+from foto.storage.catalog import SCHEMA_V6_FILES, SCHEMA_V6_LOCATIONS, SCHEMA_VERSION, Catalog
 from foto.storage.tags import find_tag_by_name, toggle_favorite
 
 NOW = "2026-11-22T10:00:00+00:00"
@@ -24,7 +24,9 @@ HASH_A = "sha256:" + "a" * 64
 HASH_B = "sha256:" + "b" * 64
 UUID = "1A2B3C4D-5E6F-4A8B-9C0D-1E2F3A4B5C6D"
 
-# Esquema v6 mínimo (ADR 0010): lo que exige la migración a v7.
+# Esquema v6 mínimo (ADR 0010, historia): lo que exige la migración a v7.
+# El DDL de la tabla de raíces y de ``files`` se importa del histórico de
+# ``storage/catalog.py`` (H7): los literales del esquema antiguo viven solo ahí.
 SCHEMA_V6_MINIMAL = """
 CREATE TABLE photos (
     hash                TEXT PRIMARY KEY,
@@ -34,33 +36,7 @@ CREATE TABLE photos (
     created_at          TEXT NOT NULL,
     updated_at          TEXT NOT NULL
 );
-
-CREATE TABLE locations (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    name            TEXT NOT NULL UNIQUE,
-    path            TEXT NOT NULL,
-    tier            TEXT NOT NULL CHECK (tier IN ('fast', 'archive')),
-    state           TEXT NOT NULL DEFAULT 'active',
-    created_at      TEXT NOT NULL,
-    deleted_at      TEXT,
-    last_scanned_at TEXT
-);
-
-CREATE TABLE files (
-    location_id     INTEGER NOT NULL REFERENCES locations(id),
-    rel_path        TEXT NOT NULL,
-    photo_hash      TEXT NOT NULL REFERENCES photos(hash) ON DELETE RESTRICT,
-    size            INTEGER NOT NULL,
-    mtime_ns        INTEGER NOT NULL,
-    inode           INTEGER,
-    device          INTEGER,
-    status          TEXT NOT NULL DEFAULT 'present',
-    first_seen_at   TEXT NOT NULL,
-    last_indexed_at TEXT NOT NULL,
-    missing_since   TEXT,
-    PRIMARY KEY (location_id, rel_path)
-);
-
+""" + SCHEMA_V6_LOCATIONS + SCHEMA_V6_FILES + """
 CREATE TABLE tags (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     name            TEXT NOT NULL,
@@ -365,10 +341,10 @@ def test_delete_imported_assignment_removes_the_row():
 def test_present_rel_paths_filters_by_location_and_status():
     catalog = Catalog.open_in_memory()
     try:
-        first = catalog.insert_named_location(
+        first = catalog.insert_named_media_library(
             name="default", path=Path("/fotos"), tier="fast", now=NOW
         )
-        second = catalog.insert_named_location(
+        second = catalog.insert_named_media_library(
             name="otra", path=Path("/otras"), tier="fast", now=NOW
         )
         catalog._conn.execute(
@@ -377,7 +353,7 @@ def test_present_rel_paths_filters_by_location_and_status():
             (HASH_A, NOW, NOW),
         )
         catalog.insert_file(
-            location_id=first,
+            media_library_id=first,
             rel_path="originals/1/1A.jpeg",
             photo_hash=HASH_A,
             size=1,
@@ -387,7 +363,7 @@ def test_present_rel_paths_filters_by_location_and_status():
             now=NOW,
         )
         catalog.insert_file(
-            location_id=second,
+            media_library_id=second,
             rel_path="originals/A/2A.jpeg",
             photo_hash=HASH_A,
             size=1,

@@ -14,7 +14,11 @@ from foto.core.hashing import hash_bytes
 from foto.core.indexing import Indexer, IndexingOptions, IndexingSummary
 from foto.core.metadata import ExtractionOutcome, PhotoMetadata
 from foto.storage.catalog import Catalog
-from foto.storage.config import DEFAULT_LOCATION_NAME, DEFAULT_LOCATION_TIER, Location
+from foto.storage.config import (
+    DEFAULT_MEDIA_LIBRARY_NAME,
+    DEFAULT_MEDIA_LIBRARY_TIER,
+    MediaLibrary,
+)
 from foto.storage.library import FOTO_DIR_NAME
 
 
@@ -165,14 +169,14 @@ def write_v1_config(path: Path, library: Path) -> Path:
     return path
 
 
-def write_v2_config(path: Path, locations: Sequence[tuple[str, Path, str]]) -> Path:
+def write_v2_config(path: Path, media_libraries: Sequence[tuple[str, Path, str]]) -> Path:
     """Escribe un ``config.toml`` v2 con ``[[library.locations]]``.
 
     Generador del formato antiguo (v2): solo para los tests que ejercitan
     la lectura heredada (ADR 0001).
     """
     lines = ["version = 2", ""]
-    for name, target, tier in locations:
+    for name, target, tier in media_libraries:
         lines.extend(
             [
                 "[[library.locations]]",
@@ -203,9 +207,11 @@ def write_v3_config(path: Path, entries: Sequence[tuple[str, Path, str]]) -> Pat
     return path
 
 
-def default_location(root: Path, *, name: str = DEFAULT_LOCATION_NAME) -> Location:
-    """La ubicación ``default`` de una biblioteca de raíz única (v1)."""
-    return Location(name=name, path=root, tier=DEFAULT_LOCATION_TIER)
+def default_media_library(
+    root: Path, *, name: str = DEFAULT_MEDIA_LIBRARY_NAME
+) -> MediaLibrary:
+    """La biblioteca ``default`` de una biblioteca de raíz única (v1)."""
+    return MediaLibrary(name=name, path=root, tier=DEFAULT_MEDIA_LIBRARY_TIER)
 
 
 class CountingHasher:
@@ -335,19 +341,19 @@ def run_index(
     extractor: FakeExtractor | None = None,
     geocoder: FakeGeocoder | None = None,
     catalog: Catalog | None = None,
-    location_name: str = DEFAULT_LOCATION_NAME,
+    media_library_name: str = DEFAULT_MEDIA_LIBRARY_NAME,
 ) -> IndexingSummary:
     """Ejecuta el indexador sobre una biblioteca temporal de raíz única.
 
-    La raíz se declara como una única ubicación ``default`` (v1, ADR 0010);
+    La raíz se declara como una única biblioteca ``default`` (v1, ADR 0010);
     la sincronización config ↔ catálogo corre dentro de ``Indexer.run``.
     """
     metadata_dir = root / FOTO_DIR_NAME
     metadata_dir.mkdir(parents=True, exist_ok=True)
-    declared = (default_location(root, name=location_name),)
+    declared = (default_media_library(root, name=media_library_name),)
     own_catalog = catalog is None
     active_catalog = catalog or Catalog.open(
-        metadata_dir / "catalog.sqlite", declared_locations=declared
+        metadata_dir / "catalog.sqlite", declared_media_libraries=declared
     )
     try:
         return Indexer(
@@ -363,12 +369,12 @@ def run_index(
             active_catalog.close()
 
 
-def read_locations(root: Path) -> dict[str, dict[str, object]]:
+def read_media_libraries(root: Path) -> dict[str, dict[str, object]]:
     """Lee las apariciones de fichero del catálogo para las aserciones."""
     catalog = Catalog.open(root / ".foto" / "catalog.sqlite")
     try:
         rows = catalog._conn.execute(
-            "SELECT location_id, rel_path, photo_hash, status, missing_since, "
+            "SELECT media_library_id, rel_path, photo_hash, status, missing_since, "
             "size, mtime_ns FROM files ORDER BY rel_path"
         ).fetchall()
         return {str(row["rel_path"]): dict(row) for row in rows}
@@ -376,12 +382,12 @@ def read_locations(root: Path) -> dict[str, dict[str, object]]:
         catalog.close()
 
 
-def read_named_locations(root: Path) -> dict[str, dict[str, object]]:
-    """Lee las ubicaciones con nombre del catálogo para las aserciones."""
+def read_named_media_libraries(root: Path) -> dict[str, dict[str, object]]:
+    """Lee las bibliotecas con nombre del catálogo para las aserciones."""
     catalog = Catalog.open(root / ".foto" / "catalog.sqlite")
     try:
         rows = catalog._conn.execute(
-            "SELECT * FROM locations ORDER BY name"
+            "SELECT * FROM media_libraries ORDER BY name"
         ).fetchall()
         return {str(row["name"]): dict(row) for row in rows}
     finally:

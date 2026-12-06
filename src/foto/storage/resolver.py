@@ -1,18 +1,18 @@
-"""Resolución de ubicaciones y metainformación compartida por los binarios.
+"""Resolución de bibliotecas y metainformación compartida por los binarios.
 
-Con el ADR 0010 la biblioteca se declara **solo en el fichero de
-configuración** —``[[media_library]]`` en v3 (ADR 0001); los formatos
-antiguos ``[library].path`` (v1) y ``[[library.locations]]`` (v2) se
-convierten al leer— y ``resolve_locations()`` es su única lectura.
-Desaparecen ``--library`` y ``FOTO_LIBRARY``: la presencia de esta variable
-es un error explícito, jamás se ignora en silencio.
+Con el ADR 0010 cada raíz declarada es una biblioteca, declarada **solo en
+el fichero de configuración** —``[[media_library]]`` en v3 (ADR 0001); los
+formatos antiguos ``[library].path`` (v1) y ``[[library.locations]]`` (v2)
+se convierten al leer— y ``resolve_media_libraries()`` es su única lectura.
+Desaparece ``--library`` y la variable de entorno histórica de biblioteca:
+definirla es un error explícito, jamás se ignora en silencio.
 
 La cadena de metainformación del ADR 0008 no cambia en niveles
 (``--metadata`` → ``FOTO_METADATA`` → ``[metadata].path``) y gana la regla
-del default: con una sola ubicación declarada, ``<ubicación>/.foto``; con
+del default: con una sola biblioteca declarada, ``<biblioteca>/.foto``; con
 varias y sin override, error explícito (ambigüedad prohibida). Reglas duras
-aplicadas por ubicación: la metainformación no puede caer dentro de una
-ubicación ``archive`` ni de un paquete de Apple Photos (ADR 0009).
+aplicadas por biblioteca: la metainformación no puede caer dentro de una
+biblioteca ``archive`` ni de un paquete de Apple Photos (ADR 0009).
 """
 
 from __future__ import annotations
@@ -25,10 +25,10 @@ from pathlib import Path
 from foto.core.errors import LibraryError
 from foto.core.scanner import is_apple_photos_library
 from foto.storage.config import (
-    DEFAULT_LOCATION_NAME,
-    DEFAULT_LOCATION_TIER,
+    DEFAULT_MEDIA_LIBRARY_NAME,
+    DEFAULT_MEDIA_LIBRARY_TIER,
     ConfigError,
-    Location,
+    MediaLibrary,
     load_config,
 )
 from foto.storage.library import FOTO_DIR_NAME
@@ -43,17 +43,17 @@ ORIGIN_CONFIG = "config"
 ORIGIN_DEFAULT = "default"
 
 __all__ = [
-    "DEFAULT_LOCATION_NAME",
-    "DEFAULT_LOCATION_TIER",
+    "DEFAULT_MEDIA_LIBRARY_NAME",
+    "DEFAULT_MEDIA_LIBRARY_TIER",
     "ENVIRONMENT_LIBRARY",
     "ENVIRONMENT_METADATA",
     "ORIGIN_CONFIG",
     "ORIGIN_DEFAULT",
     "ORIGIN_ENVIRONMENT",
     "ORIGIN_OPTION",
-    "Location",
+    "MediaLibrary",
     "MetadataResolution",
-    "resolve_locations",
+    "resolve_media_libraries",
     "resolve_metadata_dir",
 ]
 
@@ -81,17 +81,17 @@ def _validated_metadata_dir(path: Path, origin: str) -> Path:
     return path
 
 
-def resolve_locations(
+def resolve_media_libraries(
     config_path: Path | None = None,
     *,
     environment: Mapping[str, str] | None = None,
-) -> tuple[Location, ...]:
-    """Lee la declaración de ubicaciones desde la config (ADR 0010).
+) -> tuple[MediaLibrary, ...]:
+    """Lee la declaración de bibliotecas desde la config (ADR 0010).
 
     La configuración es la única fuente: no existe parámetro de biblioteca ni
-    entorno inyectable de rutas. ``FOTO_LIBRARY`` definida es un error
-    explícito que enseña la vía nueva (nunca se ignora en silencio). Sin
-    declaración devuelve una tupla vacía; los formatos antiguos
+    entorno inyectable de rutas. La variable de entorno histórica definida es
+    un error explícito que enseña la vía nueva (nunca se ignora en silencio).
+    Sin declaración devuelve una tupla vacía; los formatos antiguos
     (``[library].path`` en v1 y ``[[library.locations]]`` en v2) se convierten
     al leer (ADR 0001).
     """
@@ -102,11 +102,11 @@ def resolve_locations(
             "'[[media_library]]' de config.toml (los formatos antiguos "
             "'[library].path' y '[[library.locations]]' se convierten al leer)"
         )
-    return load_config(config_path).locations
+    return load_config(config_path).media_libraries
 
 
 def resolve_metadata_dir(
-    locations: Sequence[Location],
+    media_libraries: Sequence[MediaLibrary],
     metadata: Path | None = None,
     *,
     config_path: Path | None = None,
@@ -115,32 +115,35 @@ def resolve_metadata_dir(
     """Aplica la precedencia del ADR 0008 para la metainformación.
 
     ``--metadata`` → ``FOTO_METADATA`` → ``[metadata].path`` de ``config.toml``
-    → ``<única ubicación declarada>/.foto``. Con varias ubicaciones y sin
+    → ``<única biblioteca declarada>/.foto``. Con varias bibliotecas y sin
     override es ``ConfigError``: la ambigüedad está prohibida (ADR 0010).
     Vive en este módulo junto a la declaración: es el único sitio con la
     precedencia. El directorio por defecto es el único derivado de las
-    ubicaciones.
+    bibliotecas.
 
-    Reglas duras (por ubicación): el resultado —sea cual sea su origen— no
-    puede caer dentro de una ubicación ``tier = "archive"`` ni de un paquete
+    Reglas duras (por biblioteca): el resultado —sea cual sea su origen— no
+    puede caer dentro de una biblioteca ``tier = "archive"`` ni de un paquete
     de Apple Photos (ADR 0009); el fallo es ``LibraryError`` con la acción
     sugerida, sin fallback automático.
     """
-    frozen_locations = tuple(locations)
+    frozen_media_libraries = tuple(media_libraries)
     resolution = _resolve_metadata_origin(
-        frozen_locations, metadata, config_path=config_path, environment=environment
+        frozen_media_libraries,
+        metadata,
+        config_path=config_path,
+        environment=environment,
     )
-    return _enforce_location_rules(frozen_locations, resolution)
+    return _enforce_media_library_rules(frozen_media_libraries, resolution)
 
 
 def _resolve_metadata_origin(
-    locations: tuple[Location, ...],
+    media_libraries: tuple[MediaLibrary, ...],
     metadata: Path | None,
     *,
     config_path: Path | None,
     environment: Mapping[str, str] | None,
 ) -> MetadataResolution:
-    """La cadena de precedencia del ADR 0008, sin reglas de ubicaciones."""
+    """La cadena de precedencia del ADR 0008, sin reglas de bibliotecas."""
     if metadata is not None:
         resolved = _validated_metadata_dir(
             Path(metadata).expanduser().resolve(), ORIGIN_OPTION
@@ -162,50 +165,50 @@ def _resolve_metadata_origin(
         )
         return MetadataResolution(resolved, ORIGIN_CONFIG)
 
-    if len(locations) == 1:
+    if len(media_libraries) == 1:
         return MetadataResolution(
-            locations[0].path / FOTO_DIR_NAME, ORIGIN_DEFAULT
+            media_libraries[0].path / FOTO_DIR_NAME, ORIGIN_DEFAULT
         )
-    if not locations:
+    if not media_libraries:
         raise ConfigError(
             "No hay bibliotecas declaradas: decláralas en "
             "'[[media_library]]' de config.toml (los formatos antiguos "
             "'[library].path' y '[[library.locations]]' se convierten al leer)"
         )
     raise ConfigError(
-        "Con varias ubicaciones declaradas la metainformación debe "
+        "Con varias bibliotecas declaradas la metainformación debe "
         "concretarse: usa --metadata PATH, FOTO_METADATA o [metadata].path "
         "en config.toml"
     )
 
 
-def _enforce_location_rules(
-    locations: tuple[Location, ...], resolution: MetadataResolution
+def _enforce_media_library_rules(
+    media_libraries: tuple[MediaLibrary, ...], resolution: MetadataResolution
 ) -> MetadataResolution:
-    """Reglas duras por ubicación (ADR 0009 y ADR 0010).
+    """Reglas duras por biblioteca (ADR 0009 y ADR 0010).
 
     Compara el directorio resultante (expandido y resuelto, sea cual sea su
-    origen) contra cada ubicación declarada. No hay fallback automático: si
+    origen) contra cada biblioteca declarada. No hay fallback automático: si
     no hay ruta externa explícita, el error exige proporcionarla.
     """
     directory = resolution.metadata_dir
     if directory is None:
         return resolution
     resolved_dir = Path(directory).expanduser().resolve()
-    for location in locations:
-        root = location.path
+    for library in media_libraries:
+        root = library.path
         inside = resolved_dir == root or resolved_dir.is_relative_to(root)
         if not inside:
             continue
-        if location.tier == "archive":
+        if library.tier == "archive":
             raise LibraryError(
                 f"La metainformación (origen {resolution.origin}) no puede "
-                f"vivir en la ubicación de archivo '{location.name}' ({root}): "
+                f"vivir en la biblioteca de archivo '{library.name}' ({root}): "
                 "reubícala con --metadata PATH, FOTO_METADATA o [metadata].path"
             )
         if is_apple_photos_library(root):
             raise LibraryError(
-                f"La ubicación '{location.name}' es un paquete de Apple "
+                f"La biblioteca '{library.name}' es un paquete de Apple "
                 "Photos y la metainformación (origen "
                 f"{resolution.origin}) no puede vivir dentro de él: usa "
                 "--metadata PATH, FOTO_METADATA o [metadata].path apuntando "

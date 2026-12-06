@@ -30,8 +30,8 @@ from foto.ui.help import (
     help_sections,
     render_help,
 )
-from foto.ui.models import LocationStatus, Photo
-from foto.ui.presentation import location_rows
+from foto.ui.models import MediaLibraryStatus, Photo
+from foto.ui.presentation import library_rows
 from foto.ui.theme import (
     _apply_system_font,
     _contrast_ratio,
@@ -161,7 +161,7 @@ def test_help_sections_lists_the_titles_in_document_order():
         "Visor",
         "Panel de metadatos",
         "Comandos",
-        "Ubicaciones",
+        "Bibliotecas",
     ]
 
 
@@ -273,10 +273,10 @@ def test_show_section_scrolls_to_the_requested_section(qapp, help_overlay):
     bar = help_overlay.body.verticalScrollBar()
     bar.setValue(bar.minimum())
 
-    help_overlay.show_section("Ubicaciones")
+    help_overlay.show_section("Bibliotecas")
     qapp.processEvents()
 
-    assert help_overlay.current_section == "Ubicaciones"
+    assert help_overlay.current_section == "Bibliotecas"
     assert bar.value() > bar.minimum()
 
 
@@ -723,25 +723,25 @@ def test_help_overlay_shrinks_on_small_windows(qapp):
 
 
 def test_locations_overlay_keeps_its_760_maximum(qapp):
-    """T2.6: el panel de ubicaciones conserva su máximo de 760 px."""
+    """T2.6: el panel de bibliotecas conserva su máximo de 760 px."""
     window = _make_window(qapp)
     window.resize(1280, 800)
     qapp.processEvents()
 
-    window._toggle_locations()
+    window._toggle_libraries()
     qapp.processEvents()
 
-    assert window.locations_overlay.width() == min(
+    assert window.libraries_overlay.width() == min(
         760, window.content.geometry().width() - 64
     )
-    assert window.locations_overlay.width() == 760
+    assert window.libraries_overlay.width() == 760
 
 
 # ----------------------------------------------------------------------
 # Fase B (B.5b): overlays construidos bajo demanda
 # ----------------------------------------------------------------------
-def _location_status() -> LocationStatus:
-    return LocationStatus(
+def _location_status() -> MediaLibraryStatus:
+    return MediaLibraryStatus(
         name="usb",
         tier="archive",
         path=Path("/Volumes/FotoVault"),
@@ -755,24 +755,24 @@ def test_overlays_are_not_built_during_startup(qapp):
     """B.5b: ningún overlay se construye al arrancar; cada uno nace al abrirse."""
     window = _make_window(qapp)
     estado = _location_status()
-    window._locations = (estado,)
+    window._media_libraries = (estado,)
     try:
         assert window._help_overlay is None
-        assert window._locations_overlay is None
+        assert window._libraries_overlay is None
 
         window._dispatch("help")
         qapp.processEvents()
 
         assert window._help_overlay is not None
         assert window.help_overlay.isVisible()
-        assert window._locations_overlay is None
+        assert window._libraries_overlay is None
 
-        window._toggle_locations()
+        window._toggle_libraries()
         qapp.processEvents()
 
-        assert window._locations_overlay is not None
-        assert window.locations_overlay.isVisible()
-        assert window.locations_overlay._rows == location_rows((estado,))
+        assert window._libraries_overlay is not None
+        assert window.libraries_overlay.isVisible()
+        assert window.libraries_overlay._rows == library_rows((estado,))
         assert not window.help_overlay.isVisible()
     finally:
         window.close()
@@ -785,7 +785,7 @@ def test_retheme_before_opening_overlay_does_not_build_it(qapp):
         window.retheme()
         qapp.processEvents()
         assert window._help_overlay is None
-        assert window._locations_overlay is None
+        assert window._libraries_overlay is None
 
         window._toggle_help()
         qapp.processEvents()
@@ -808,16 +808,16 @@ def test_help_and_locations_close_behaviour_is_unchanged(qapp):
         assert window.help_overlay.hasFocus()
         assert window.content_blocker.isVisible()
 
-        window._toggle_locations()
+        window._toggle_libraries()
         qapp.processEvents()
-        assert window.locations_overlay.isVisible()
-        assert window.locations_overlay.hasFocus()
+        assert window.libraries_overlay.isVisible()
+        assert window.libraries_overlay.hasFocus()
         assert not window.help_overlay.isVisible()
         assert window.content_blocker.isVisible()
 
         window._dispatch("escape")
         qapp.processEvents()
-        assert not window.locations_overlay.isVisible()
+        assert not window.libraries_overlay.isVisible()
         assert not window.content_blocker.isVisible()
     finally:
         window.close()

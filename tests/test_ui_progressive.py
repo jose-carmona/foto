@@ -22,14 +22,14 @@ from foto.core.errors import CatalogError
 from foto.core.filter_query import parse_filter
 from foto.core.library import LibraryLoadCancelled
 from foto.storage.catalog import CATALOG_FILE_NAME, Catalog
-from foto.storage.config import AppConfig, Location
+from foto.storage.config import AppConfig, MediaLibrary
 from foto.storage.tags import connect_read_write
 from foto.ui import app as app_module
 from foto.ui import window as window_module
 from foto.ui.activity import ActivityTracker
 from foto.ui.canvas import ImageLoadTask
 from foto.ui.grid import GROUP_ROLE, HEADER_ROLE, PHOTO_ROLE, THUMB_H, THUMB_W
-from foto.ui.models import LocationStatus, Photo, PhotoTag
+from foto.ui.models import MediaLibraryStatus, Photo, PhotoTag
 from foto.ui.presentation import photo_group, prepare_photos
 from foto.ui.thumbnails import ThumbnailService, ThumbnailTask
 from foto.ui.window import PhotoWindow
@@ -99,13 +99,13 @@ def _bombear(qapp, condicion, intentos: int = 4000) -> bool:
 
 
 def _fase_inicial(
-    photos=None, tags=None, locations=None, *, total: int = 1, has_more: bool = False
+    photos=None, tags=None, media_libraries=None, *, total: int = 1, has_more: bool = False
 ):
     """``LibraryFirstPhase`` con datos puros para los tests del worker (A.3)."""
     return app_module.LibraryFirstPhase(
         photos=[FIVE_PHOTOS[0]] if photos is None else photos,
         tags=["etiqueta"] if tags is None else tags,
-        locations=("ubicación",) if locations is None else locations,
+        media_libraries=("ubicación",) if media_libraries is None else media_libraries,
         total=total,
         has_more=has_more,
         prepared=None,
@@ -799,7 +799,7 @@ def test_worker_emits_prepared_data_in_order(qapp, tmp_path, monkeypatch):
         first = app_module.LibraryFirstPhase(
             photos=FIVE_PHOTOS[:4],
             tags=[],
-            locations=(),
+            media_libraries=(),
             total=5,
             has_more=True,
             prepared=first_prepared,
@@ -816,7 +816,7 @@ def test_worker_emits_prepared_data_in_order(qapp, tmp_path, monkeypatch):
     first_seen: list = []
     complete_seen: list = []
     worker.loaded.connect(
-        lambda photos, tags, locations, total, has_more, prepared: first_seen.append(
+        lambda photos, tags, media_libraries, total, has_more, prepared: first_seen.append(
             (photos, prepared)
         )
     )
@@ -837,17 +837,17 @@ def test_worker_emits_prepared_data_in_order(qapp, tmp_path, monkeypatch):
 # ----------------------------------------------------------------------
 def _seed_catalog(root: Path, photo_hash: str, *extra_hashes: str) -> Path:
     (root / ".foto").mkdir(parents=True, exist_ok=True)
-    declared = (Location("default", root, "fast"),)
-    catalog = Catalog.open(root / ".foto" / CATALOG_FILE_NAME, declared_locations=declared)
+    declared = (MediaLibrary("default", root, "fast"),)
+    catalog = Catalog.open(root / ".foto" / CATALOG_FILE_NAME, declared_media_libraries=declared)
     try:
-        location_id = catalog.insert_named_location(
+        media_library_id = catalog.insert_named_media_library(
             name="default", path=root, tier="fast", now=NOW
         )
         for indice, a_hash in enumerate((photo_hash, *extra_hashes)):
             rel_path = "2024/una.jpg" if indice == 0 else f"2024/extra{indice}.jpg"
             catalog.insert_photo(a_hash, ".jpg", "JPEG", NOW)
             catalog.insert_file(
-                location_id=location_id,
+                media_library_id=media_library_id,
                 rel_path=rel_path,
                 photo_hash=a_hash,
                 size=5,
@@ -865,7 +865,7 @@ def _seed_catalog(root: Path, photo_hash: str, *extra_hashes: str) -> Path:
 def _config(root: Path) -> AppConfig:
     return AppConfig(
         config_path=root / "config.toml",
-        locations=(Location("default", root, "fast"),),
+        media_libraries=(MediaLibrary("default", root, "fast"),),
         version=3,
     )
 
@@ -951,7 +951,7 @@ def test_main_window_shows_a_loading_state_and_then_the_library(qapp, tmp_path):
         assert _bombear(qapp, cargada), "la carga no terminó"
         assert len(window.photos) == 1
         assert len(window.tag_catalog) == 1  # ``fav`` sembrada
-        assert len(window._locations) == 1
+        assert len(window._media_libraries) == 1
         assert window._library_loading is False
         assert window.empty_label.isHidden()
         assert window.status._pinned == ""
@@ -1256,7 +1256,7 @@ def test_image_task_discards_the_result_when_the_source_is_gone(qapp, tmp_path):
 
 
 # ----------------------------------------------------------------------
-# T2.3 — el banner de ubicaciones se recompongo con ``set_library``
+# T2.3 — el banner de bibliotecas se recompongo con ``set_library``
 # ----------------------------------------------------------------------
 def test_set_library_rebuilds_the_unavailable_locations_banner(qapp):
     """Ubicación no disponible en la señal: banner y panel al entrar los datos."""
@@ -1268,10 +1268,10 @@ def test_set_library_rebuilds_the_unavailable_locations_banner(qapp):
         fantasma = make_photo(
             "fantasma.jpg",
             "2024-05-01 08:00",
-            canonical_location="usb",
+            canonical_library="usb",
             available=False,
         )
-        status = LocationStatus(
+        status = MediaLibraryStatus(
             name="usb",
             tier="archive",
             path=Path("/Volumes/FotoVault"),
@@ -1279,13 +1279,13 @@ def test_set_library_rebuilds_the_unavailable_locations_banner(qapp):
             available=False,
             photo_count=1,
         )
-        window.set_library([fantasma], locations=(status,))
+        window.set_library([fantasma], media_libraries=(status,))
 
         assert "usb" in window._banner_text
         assert "fantasma" not in window._banner_text
         assert "1 medio no visible" in window._banner_text
         assert not window.banner.isHidden()
-        assert len(window._locations) == 1
+        assert len(window._media_libraries) == 1
     finally:
         window.close()
 
@@ -1294,7 +1294,7 @@ def test_set_library_clears_the_banner_when_everything_is_available(qapp):
     """Todo a mano: sin banner (el estado de carga no dejaba ninguno)."""
     window = _ventana(qapp, [])
     try:
-        status = LocationStatus(
+        status = MediaLibraryStatus(
             name="default",
             tier="fast",
             path=Path("/biblioteca"),
@@ -1302,7 +1302,7 @@ def test_set_library_clears_the_banner_when_everything_is_available(qapp):
             available=True,
             photo_count=1,
         )
-        window.set_library([FIVE_PHOTOS[0]], locations=(status,))
+        window.set_library([FIVE_PHOTOS[0]], media_libraries=(status,))
 
         assert window._banner_text is None
         assert window.banner.isHidden()

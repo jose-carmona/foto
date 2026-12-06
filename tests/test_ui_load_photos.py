@@ -12,24 +12,24 @@ import pytest
 
 from foto.core.geocoding import Place, PlaceRecord
 from foto.storage.catalog import Catalog
-from foto.storage.config import Location
+from foto.storage.config import MediaLibrary
 from foto.ui.app import load_photos
 from tests.conftest import write_image
 
 NOW = "2026-10-30T12:00:00+00:00"
 def _seed_catalog(root, photo_hash: str) -> None:
     (root / ".foto").mkdir(parents=True, exist_ok=True)
-    declared = (Location("default", root, "fast"),)
+    declared = (MediaLibrary("default", root, "fast"),)
     catalog = Catalog.open(
-        root / ".foto" / "catalog.sqlite", declared_locations=declared
+        root / ".foto" / "catalog.sqlite", declared_media_libraries=declared
     )
     try:
-        location_id = catalog.insert_named_location(
+        media_library_id = catalog.insert_named_media_library(
             name="default", path=root, tier="fast", now=NOW
         )
         catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
         catalog.insert_file(
-            location_id=location_id,
+            media_library_id=media_library_id,
             rel_path="2024/una.jpg",
             photo_hash=photo_hash,
             size=5,
@@ -50,12 +50,12 @@ def test_ui_loads_the_resolved_place_fields(tmp_path):
     photo_hash = "sha256:" + "d" * 64
     catalog = Catalog.open(root / ".foto" / "catalog.sqlite")
     try:
-        location_id = catalog.insert_named_location(
+        media_library_id = catalog.insert_named_media_library(
             name="default", path=root, tier="fast", now=NOW
         )
         catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
         catalog.insert_file(
-            location_id=location_id,
+            media_library_id=media_library_id,
             rel_path="2024/una.jpg",
             photo_hash=photo_hash,
             size=5,
@@ -114,7 +114,7 @@ def test_load_library_opens_the_catalog_read_only_once(tmp_path, monkeypatch):
     """Fotos, tags y ubicaciones salen de una única conexión ``mode=ro``.
 
     Antes el arranque abría y cerraba tres conexiones solo-lectura
-    secuenciales (load_photos, load_tags, load_locations) más la RW de
+    secuenciales (load_photos, load_tags, load_libraries) más la RW de
     favoritos. La conexión RW sigue aparte (escritor único del visor,
     ADR 0006); aquí solo cuentan las aperturas de lectura.
     """
@@ -134,11 +134,11 @@ def test_load_library_opens_the_catalog_read_only_once(tmp_path, monkeypatch):
 
     monkeypatch.setattr(catalog_cls, "open_read_only", _contando)
 
-    photos, tags, locations = load_library(root)
+    photos, tags, media_libraries = load_library(root)
 
     assert len(aperturas) == 1
     assert len(photos) == 1
-    assert len(locations) == 1
+    assert len(media_libraries) == 1
     assert [tag.kind for tag in tags] == ["system"]  # ``fav`` sembrada
     assert photos[0].available is True
 

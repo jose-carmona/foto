@@ -43,7 +43,7 @@ def window(qapp):
             fmt="RAW (CR3)",
             folder="2024/costa",
             canonical_rel_path="2024/costa/playa.jpg",
-            other_locations=("2025/copia.jpg", "sigmar/replica.jpg"),
+            other_libraries=("2025/copia.jpg", "sigmar/replica.jpg"),
         ),
         make_photo(
             "ciudad.jpg",

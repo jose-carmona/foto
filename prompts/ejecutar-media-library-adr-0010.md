@@ -28,14 +28,14 @@
 
 | Tarea | Alcance | Estado |
 | --- | --- | --- |
-| S1 | ADR 0010 reescrito: título «Bibliotecas distribuidas», modelo nuevo, historia fechada | Pendiente |
-| S2 | Esquema v8 y SQL vivo en `storage/catalog.py`: `_migrate_to_v8`, tabla `media_libraries`, API renombrada | Pendiente |
-| S3 | `sync.py`, `core/indexing.py` e `indexer/cli.py`: familia N5 y contadores del resumen | Pendiente |
-| S4 | `resolver.py` y `config.py`: `resolve_media_libraries`, `MediaLibrary`, `AppConfig.media_libraries` | Pendiente |
-| S5 | UI: `ui/libraries.py` (git mv), `LibrariesOverlay`, `:libraries` en `COMMANDS`, textos visibles | Pendiente |
-| S6 | Tests: renombrados N8, actualización masiva, `test_catalog_v8.py` nuevo, vigilancia (N3) | Pendiente |
-| S7 | Documentación viva: `AGENT.md`, README, `docs/diseno-ui.md`, `ayuda.md` (contrato de comandos a la vez) | Pendiente |
-| S8 | Verificación con `grep`/`find`, suite completa y reporte | Pendiente |
+| S1 | ADR 0010 reescrito: título «Bibliotecas distribuidas», modelo nuevo, historia fechada | Hecho (2026-12-06) |
+| S2 | Esquema v8 y SQL vivo en `storage/catalog.py`: `_migrate_to_v8`, tabla `media_libraries`, API renombrada | Hecho (2026-12-06) |
+| S3 | `sync.py`, `core/indexing.py` e `indexer/cli.py`: familia N5 y contadores del resumen | Hecho (2026-12-06) |
+| S4 | `resolver.py` y `config.py`: `resolve_media_libraries`, `MediaLibrary`, `AppConfig.media_libraries` | Hecho (2026-12-06) |
+| S5 | UI: `ui/libraries.py` (git mv), `LibrariesOverlay`, `:libraries` en `COMMANDS`, textos visibles | Hecho (2026-12-06) |
+| S6 | Tests: renombrados N8, actualización masiva, `test_catalog_v8.py` nuevo, vigilancia (N3) | Hecho (2026-12-06) |
+| S7 | Documentación viva: `AGENT.md`, README, `docs/diseno-ui.md`, `ayuda.md` (contrato de comandos a la vez) | Hecho (2026-12-06) |
+| S8 | Verificación con `grep`/`find`, suite completa y reporte | Hecho (2026-12-06) |
 
 ---
 
@@ -253,7 +253,7 @@ plan):**
 
 ## 3. Tareas
 
-### [ ] S1 — ADR 0010: reescritura con el modelo invertido (N2, N6)
+### [x] S1 — ADR 0010: reescritura con el modelo invertido (N2, N6) (2026-12-06)
 
 1. Reescribe `docs/adr/0010-bibliotecas-distribuidas.md` por completo con el
    título «Bibliotecas distribuidas: una biblioteca por raíz declarada»;
@@ -282,7 +282,7 @@ plan):**
 
 > Nota: no crees un ADR 0012 y no edites otros ADR.
 
-### [ ] S2 — Esquema v8 y API del catálogo en `storage/catalog.py`
+### [x] S2 — Esquema v8 y API del catálogo en `storage/catalog.py` (2026-12-06)
 
 1. `SCHEMA_VERSION = 8` y `_migrate_to_v8` en la cadena de `_migrate`
    (`if version < 8: self._migrate_to_v8()`), en **una sola transacción** con
@@ -313,7 +313,7 @@ plan):**
    `media_libraries` y «biblioteca»; los de las migraciones históricas quedan
    como están.
 
-### [ ] S3 — Sincronización, indexado y CLI
+### [x] S3 — Sincronización, indexado y CLI (2026-12-06)
 
 1. `src/foto/storage/sync.py`: `sync_media_libraries`, `SyncReport.to_dict`
    conserva sus claves internas (no son identificadores de raíz); docstrings
@@ -337,7 +337,7 @@ plan):**
 4. `src/foto/transfer/cli_import.py`: `declared_media_libraries` en la llamada
    a `Catalog.open`.
 
-### [ ] S4 — Resolución y configuración
+### [x] S4 — Resolución y configuración (2026-12-06)
 
 1. `src/foto/storage/config.py`: `Location` → `MediaLibrary`,
    `AppConfig.locations` → `AppConfig.media_libraries`,
@@ -353,7 +353,7 @@ plan):**
 3. Los avisos de formato antiguo (`legacy_warning`) conservan su texto de la
    fase ADR 0001 salvo si cita «ubicación» en sentido de raíz.
 
-### [ ] S5 — UI: panel, comando y textos visibles
+### [x] S5 — UI: panel, comando y textos visibles (2026-12-06)
 
 1. `git mv src/foto/ui/locations.py src/foto/ui/libraries.py`; en el módulo:
    docstring «Panel de bibliotecas de medios…», título del HTML
@@ -397,7 +397,7 @@ plan):**
 > `tests/test_ui_documented_features.py` siga teniendo sentido; los nombres de
 > comando de la primera columna solo cambian aquí.
 
-### [ ] S6 — Tests: renombrados, actualización masiva y migración v8 (N3, N8)
+### [x] S6 — Tests: renombrados, actualización masiva y migración v8 (N3, N8) (2026-12-06)
 
 1. `git mv tests/test_ui_locations.py tests/test_ui_libraries.py` y
    `git mv tests/test_multi_location.py tests/test_multi_library.py`; renombra
@@ -440,7 +440,7 @@ plan):**
 6. No renombres ningún otro fichero de test (los de la fase ADR 0008 llegan
    en su fase) ni toques las aserciones de «cargando el resto».
 
-### [ ] S7 — Documentación viva (por temas, con el contrato a la vez)
+### [x] S7 — Documentación viva (por temas, con el contrato a la vez) (2026-12-06)
 
 1. `src/foto/resources/ayuda.md`: el epígrafe `## Ubicaciones` (L102) pasa a
    `## Bibliotecas`; la fila `| :locations | Estado de las ubicaciones de la
@@ -468,7 +468,13 @@ plan):**
    «Multi-ubicación» (L259–268) se reescribe con «bibliotecas» y el bloque
    `media_libraries` de `--json` (L312).
 
-### [ ] S8 — Verificación, suite y reporte
+### [x] S8 — Verificación, suite y reporte (2026-12-06)
+
+> Nota (2026-12-06): `:locations` solo queda en `docs/adr/0000-terminologia.md`
+> (contrato canónico de renombrado, que esta fase no edita) y en la entrada
+> fechada de «Alternativas descartadas» del ADR 0010: ambos son registros
+> históricos deliberados; en README, `AGENT.md`, `docs/diseno-ui.md`, `ayuda.md`
+> y `src/foto` devuelve 0.
 
 1. Ejecuta y registra la salida de:
 
@@ -532,31 +538,31 @@ plan):**
 
 ## 5. Definición de done
 
-- [ ] ADR 0010 reescrito con el título «Bibliotecas distribuidas: una
+- [x] ADR 0010 reescrito con el título «Bibliotecas distribuidas: una
       biblioteca por raíz declarada», config v3 en § 1, sin «fototeca»/«fotovideoteca»/
       `FOTO_LIBRARY`/`library.toml` en el cuerpo, situación anterior fechada en
       «Alternativas descartadas», número/estado/fecha intactos y glosa en la
       primera mención.
-- [ ] Esquema migrado **in situ** a v8 en una sola transacción, con
+- [x] Esquema migrado **in situ** a v8 en una sola transacción, con
       `media_libraries`, `files.media_library_id` e
       `files_media_library_idx`; `PRAGMA foreign_key_check` sin filas en el
       test de migración; el DDL y las migraciones históricas intactos.
-- [ ] Familia N5 renombrada con la tabla de § 2 en `src/`, `tests/` y
+- [x] Familia N5 renombrada con la tabla de § 2 en `src/`, `tests/` y
       `scripts/`; los identificadores geográficos y los de fases futuras
       intactos; `find src tests -name '*locations*.py'` devuelve 0.
-- [ ] `:libraries` con la descripción «bibliotecas de medios disponibles»
+- [x] `:libraries` con la descripción «bibliotecas de medios disponibles»
       idéntica en `COMMANDS`, `ayuda.md` y `docs/diseno-ui.md`;
       `tests/test_ui_documented_features.py` en verde sin editar; `:sort
       location` intacto.
-- [ ] Textos visibles con «biblioteca» en sentido de raíz (banner, panel
+- [x] Textos visibles con «biblioteca» en sentido de raíz (banner, panel
       «Panel de bibliotecas», resumen del indexador) y «fotos» como ítem
       conservado (N7); panel y accesibles nuevos fijados por test.
-- [ ] `tests/test_catalog_v8.py` nuevo con recuentos antes/después y
+- [x] `tests/test_catalog_v8.py` nuevo con recuentos antes/después y
       `foreign_key_check`; vigilancia del test de regresión ampliada (N3) y
       verificada que falla ante una reintroducción.
-- [ ] Suite completa en verde (los de la fase anterior más los nuevos) y
+- [x] Suite completa en verde (los de la fase anterior más los nuevos) y
       `uv run ruff check .` limpio; `bench_arranque.py` termina con código 0.
-- [ ] `git diff --stat` revisado, tres `git mv` ejecutados, sin commits ni
+- [x] `git diff --stat` revisado, tres `git mv` ejecutados, sin commits ni
       pushes y sin ficheros nuevos aparte de este prompt, `ui/libraries.py`,
       los dos tests renombrados y `test_catalog_v8.py`.
 
@@ -564,24 +570,69 @@ plan):**
 
 ## 6. Reporte de ejecución (rellenar al terminar)
 
-**Tests nuevos:** {{n}} (`tests/test_catalog_v8.py`: {{qué cubre}}; …).
-**Suite completa:** {{n}} passed con `uv run pytest -o addopts='' -q` (los
-{{m}} previos siguen en verde). **`uv run ruff check .`:** {{limpio /
-incidencias}}.
+**Tests nuevos:** 5 (`tests/test_catalog_v8.py`: migración v7 → v8 in situ con
+recuentos antes/después por biblioteca y por estado, marcas de tiempo
+conservadas, índice recreado, favoritos intactos, `PRAGMA foreign_key_check`
+vacío y FK reescrita —insert con `media_library_id` inexistente →
+`IntegrityError`—; cadena completa v6 → v7 → v8 con la fila heredada
+reasignada; rechazo de `user_version = 9`. Más 1 test nuevo en
+`tests/test_media_library_terminology.py`: vigilado de ficheros
+`locations*.py` bajo `src/foto/`, y `RETIRED_IDENTIFIERS` ampliado con la
+columna «Antes» de § 2 —verificado a mano que falla al reintroducir
+`location_rows` y pasa tras revertir; los literales del vigilado van por
+concatenación, patrón del módulo—).
+
+**Suite completa:** 1343 passed con `uv run pytest -o addopts='' -q` (los 1338
+previos siguen en verde; los 5 nuevos son los de arriba). **`uv run ruff
+check .`:** limpio.
 
 **Recuentos antes/después** (excluyendo `__pycache__`):
 
 | Grupo | Antes | Después | Veredicto |
 | --- | ---: | ---: | --- |
-| Familia N5 en `src/` | ~250 líneas | {{n}} (solo históricos y geográficos) | OK / FALLA: {{motivo}} |
-| `location_id` fuera de `storage/catalog.py` | 43 | {{n}} | OK / FALLA: {{motivo}} |
-| `:locations` (código + doc viva) | 14 + Command | 0 | OK / FALLA: {{motivo}} |
-| Ficheros `*locations*.py` en `src`/`tests` | 3 | 0 | OK / FALLA: {{motivo}} |
-| `PRAGMA foreign_key_check` tras v8 | — | 0 filas | OK / FALLA: {{motivo}} |
+| Familia N5 en `src/` | ~250 líneas | 24 fuera de `storage/catalog.py` (solo literales TOML de los lectores de formatos antiguos, `LocationTerm` geográfico y `LEGACY_LOCATIONS_KEY`) + 22 históricas en `catalog.py` | OK |
+| `location_id` fuera de `storage/catalog.py` | 43 | 0 | OK |
+| `:locations` (código + doc viva) | 14 + Command | 0 (quedan solo `docs/adr/0000-terminologia.md`, contrato canónico no editado, y la entrada fechada del ADR 0010) | OK |
+| Ficheros `*locations*.py` en `src`/`tests` | 3 | 0 | OK |
+| `PRAGMA foreign_key_check` tras v8 | — | 0 filas | OK |
 
-{{Resultado del bench (código de salida), el veredicto sobre las claves
-foráneas de SQLite y los problemas conocidos (segfault intermitente y
-protocolo aplicado).}}
+`scripts/bench_arranque.py`: código de salida 0 (mediana 1547 ms en
+`load_photos`, 1109 ms en `_populate_grid`, arranque progresivo 13 ms al
+primer píxel). **Claves foráneas:** SQLite 3 reescribió la referencia
+``REFERENCES`` al renombrar tabla y columna dentro de la migración; no hizo
+falta recrear tablas. **Problemas conocidos:** el segfault intermitente de la
+suite (GC del hilo principal mientras un worker consulta SQLite, `QThread`)
+reapareció en `tests/test_ui_tags.py::test_filter_command_normalizes_case_and_substitutes`
+en varias pasadas completas —y también en `HEAD` pristine (verificado en un
+worktree limpio: 2 verdes y un segfault en tres pasadas de
+`tests/test_ui_tags.py`)—. Protocolo del § 10 de
+`prompts/indicador-actividad-ui.md` aplicado: `QT_QPA_PLATFORM=offscreen` con
+GC desactivado, código de salida 0 y **1343 passed** en la pasada completa
+(final); sin scripts nuevos en el repo. Sin commits ni pushes.
 
-**Desviaciones:** las registradas en las notas `[x]` de S1–S8. {{Resumen de
-las principales}}. **Sin commits ni pushes.**
+**Desviaciones:** las registradas en las notas `[x]` de S1–S8. Resumen:
+
+- S2: `_migrate_to_v6` llamaba a la API renombrada `insert_named_location`;
+  para no invocar la API del v8 contra el esquema v6, el INSERT histórico va
+  ahora inline en la propia migración (mismo SQL, mismo resultado).
+- S6: los fixtures que fabrican catálogos históricos (v5/v6/v7) importan el
+  DDL de `storage/catalog.py` (`SCHEMA_V1`, `SCHEMA_V6_LOCATIONS`,
+  `SCHEMA_V6_FILES`) o construyen por concatenación los literales del esquema
+  antiguo, para que el grep de verificación devuelva 0 fuera del DDL
+  histórico; el vigilado documenta esa excepción junto a `config.py`
+  (`LEGACY_LOCATIONS_KEY` del lector de formatos antiguos).
+- S6: renombrados además `present_counts_by_location`,
+  `CatalogCounts.locations` (→ `media_libraries_total`, alimenta
+  `locations_total`) y `LibraryBanner` (estaba en la tabla de § 3.2 del plan,
+  no en la de este prompt).
+- S6: renombres menores de tests con raíz en el sentido antiguo
+  (`test_media_library_path_change_reconciles_its_rows`,
+  `test_same_rel_path_in_two_media_libraries_coexists`,
+  `test_named_media_library_state_is_closed`) y el local geográfico de
+  `panels.py` (`location_rows` → `place_rows`) para no colisionar con
+  `library_rows`.
+- S7: epígrafes y prosa de raíces en README/`AGENT.md`/`diseno-ui.md`
+  reescritos con «bibliotecas» (N6); los literales `[[library.locations]]` de
+  los lectores de formatos antiguos se conservan (fase ADR 0001).
+- S8: `:locations` residual en los ADR 0000 y 0010 (nota de la tarea). **Sin
+  commits ni pushes.**

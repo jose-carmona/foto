@@ -21,7 +21,7 @@ from PySide6.QtWidgets import QApplication
 from foto.core.filter_query import parse_filter
 from foto.core.library import LibraryLoadCancelled, load_from_catalog
 from foto.storage.catalog import CATALOG_FILE_NAME, Catalog
-from foto.storage.config import AppConfig, Location
+from foto.storage.config import AppConfig, MediaLibrary
 from foto.storage.tags import FAVORITE_TAG, connect_read_write, toggle_favorite
 from foto.ui import app as app_module
 from foto.ui import window as window_module
@@ -64,7 +64,7 @@ def _bombear(qapp, condicion, intentos: int = 4000) -> bool:
 def _config(root: Path) -> AppConfig:
     return AppConfig(
         config_path=root / "config.toml",
-        locations=(Location("default", root, "fast"),),
+        media_libraries=(MediaLibrary("default", root, "fast"),),
         version=3,
     )
 
@@ -106,30 +106,30 @@ def _seed(
     metadata.mkdir(parents=True, exist_ok=True)
     fast = root / "fast"
     fast.mkdir(parents=True, exist_ok=True)
-    declaradas = [Location("fast", fast, "fast")]
+    declaradas = [MediaLibrary("fast", fast, "fast")]
     if usb_desde is not None:
-        declaradas.append(Location("usb", root / "usb", "archive"))
+        declaradas.append(MediaLibrary("usb", root / "usb", "archive"))
     catalog = Catalog.open(
-        metadata / CATALOG_FILE_NAME, declared_locations=tuple(declaradas)
+        metadata / CATALOG_FILE_NAME, declared_media_libraries=tuple(declaradas)
     )
     try:
-        fast_id = catalog.insert_named_location(
+        fast_id = catalog.insert_named_media_library(
             name="fast", path=fast, tier="fast", now=NOW
         )
         usb_id = None
         if usb_desde is not None:
-            usb_id = catalog.insert_named_location(
+            usb_id = catalog.insert_named_media_library(
                 name="usb", path=root / "usb", tier="archive", now=NOW
             )
         for indice, photo_hash in enumerate(hashes):
             en_usb = usb_desde is not None and indice >= usb_desde
-            location_id = usb_id if en_usb else fast_id
+            media_library_id = usb_id if en_usb else fast_id
             rel = f"2024/usb{indice:02d}.jpg" if en_usb else f"2024/foto{indice:02d}.jpg"
             if not en_usb:
                 write_image(fast / rel, f"contenido-{indice}".encode())
             catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
             catalog.insert_file(
-                location_id=location_id,
+                media_library_id=media_library_id,
                 rel_path=rel,
                 photo_hash=photo_hash,
                 size=5,
@@ -194,8 +194,8 @@ def _catalogo_memoria(tmp_path):
         fast.mkdir()
         archive = tmp_path / "archive"
         archive.mkdir()
-        catalog.insert_named_location(name="fast", path=fast, tier="fast", now=NOW)
-        catalog.insert_named_location(
+        catalog.insert_named_media_library(name="fast", path=fast, tier="fast", now=NOW)
+        catalog.insert_named_media_library(
             name="archive", path=archive, tier="archive", now=NOW
         )
         yield catalog, fast, archive
@@ -208,10 +208,10 @@ def catalogo_memoria(tmp_path):
     yield from _catalogo_memoria(tmp_path)
 
 
-def _insertar(catalog, location_id, photo_hash, rel_path):
+def _insertar(catalog, media_library_id, photo_hash, rel_path):
     catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
     catalog.insert_file(
-        location_id=location_id,
+        media_library_id=media_library_id,
         rel_path=rel_path,
         photo_hash=photo_hash,
         size=5,
@@ -225,12 +225,12 @@ def _insertar(catalog, location_id, photo_hash, rel_path):
 def test_count_present_photos_matches_loaded_photos(catalogo_memoria):
     """El recuento coincide con la carga con 0, 1 y N favoritas."""
     catalog, _fast, _archive = catalogo_memoria
-    location_id = catalog.list_named_locations()[0].id
+    media_library_id = catalog.list_named_media_libraries()[0].id
     assert catalog.count_present_photos() == len(load_from_catalog(catalog)) == 0
 
     hashes = _hashes(3)
     for indice, photo_hash in enumerate(hashes):
-        _insertar(catalog, location_id, photo_hash, f"{indice}.jpg")
+        _insertar(catalog, media_library_id, photo_hash, f"{indice}.jpg")
     catalog.commit()
     assert catalog.count_present_photos() == 3
 
@@ -245,9 +245,9 @@ def test_count_present_photos_matches_loaded_photos(catalogo_memoria):
 
 
 def test_count_present_photos_counts_photos_not_appearances(catalogo_memoria):
-    """Con dos ubicaciones y hash repetido cuenta la foto una sola vez."""
+    """Con dos bibliotecas y hash repetido cuenta la foto una sola vez."""
     catalog, _fast, _archive = catalogo_memoria
-    ids = [row["id"] for row in catalog._conn.execute("SELECT id FROM locations")]
+    ids = [row["id"] for row in catalog._conn.execute("SELECT id FROM media_libraries")]
     photo_hash = _hashes(1)[0]
     _insertar(catalog, ids[0], photo_hash, "copia-rapida.jpg")
     _insertar(catalog, ids[1], photo_hash, "copia-archivo.jpg")
@@ -777,7 +777,7 @@ def test_banner_uses_full_library_after_phase_two(qapp, tmp_path):
         assert "2 medios no visibles" in window._banner_text
         degradadas = [photo for photo in window.photos.values() if not photo.available]
         assert len(degradadas) == 2
-        assert all(photo.canonical_location == "usb" for photo in degradadas)
+        assert all(photo.canonical_library == "usb" for photo in degradadas)
     finally:
         window.close()
 

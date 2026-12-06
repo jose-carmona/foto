@@ -28,20 +28,20 @@ from foto.core.library import LibraryLoadCancelled, load_from_catalog
 from foto.storage.availability import AVAILABLE, availability_state
 from foto.storage.catalog import CATALOG_FILE_NAME, Catalog
 from foto.storage.config import (
-    DEFAULT_LOCATION_NAME,
-    DEFAULT_LOCATION_TIER,
+    DEFAULT_MEDIA_LIBRARY_NAME,
+    DEFAULT_MEDIA_LIBRARY_TIER,
     AppConfig,
     ConfigError,
-    Location,
+    MediaLibrary,
     load_config,
     save_config,
 )
 from foto.storage.library import foto_dir, thumbs_dir
-from foto.storage.resolver import resolve_locations, resolve_metadata_dir
+from foto.storage.resolver import resolve_media_libraries, resolve_metadata_dir
 from foto.storage.tags import FAVORITE_TAG, Tag, connect_read_write
 from foto.ui.activity import ActivityTracker
 from foto.ui.grid import THUMB_H, THUMB_W
-from foto.ui.models import LocationStatus, Photo
+from foto.ui.models import MediaLibraryStatus, Photo
 from foto.ui.presentation import PreparedPhotos, find_tag_in_catalog, prepare_photos
 from foto.ui.theme import apply_theme, ui_font
 from foto.ui.thumbnails import ThumbnailService
@@ -56,19 +56,20 @@ _RAW_EXTENSIONS = {".arw", ".cr2", ".dng", ".nef", ".raf"}
 # Mismas cadenas que los CLIs (ADR 0008 y ADR 0010): la UI comparte
 # resolutores, y sus overrides de CLI no se persisten en config.toml.
 UI_EPILOG = """\
-ubicaciones de la biblioteca (ADR 0010): se declaran solo en config.toml
-  [[media_library]] en version = 3 (los formatos antiguos [library].path,
-  version = 1, y [[library.locations]], version = 2, se convierten al leer).
-  No existe --library: si FOTO_LIBRARY está definida, error explícito.
-  Sin declaración, el diálogo de primera ejecución persiste una única
-  entrada default en version = 3 (la UI nunca escribe [[media_library]]
-  adicionales).
+bibliotecas (ADR 0010): cada raíz declarada es una biblioteca y se declara
+  solo en config.toml, con [[media_library]] en version = 3 (los formatos
+  antiguos [library].path, version = 1, y [[library.locations]], version = 2,
+  se convierten al leer). No existe --library: si la variable de entorno
+  histórica de biblioteca está definida, error explícito. Sin declaración,
+  el diálogo de primera ejecución persiste una única entrada default en
+  version = 3 (la UI nunca escribe [[media_library]] adicionales).
 precedencia de la metainformación (.foto, ADR 0008):
   1. --metadata PATH
   2. FOTO_METADATA
   3. [metadata].path de config.toml
-  4. <única ubicación declarada>/.foto (por defecto; con varias ubicaciones
-     hay que concretarla: --metadata, FOTO_METADATA o [metadata].path)
+  4. <única biblioteca declarada>/.foto (por defecto; con varias
+     bibliotecas hay que concretarla: --metadata, FOTO_METADATA o
+     [metadata].path)
 Para el fichero de configuración: --config PATH, FOTO_CONFIG o platformdirs.
 """
 
@@ -86,7 +87,7 @@ def _build_ui_parser() -> argparse.ArgumentParser:
         "--metadata",
         metavar="PATH",
         type=Path,
-        help="directorio de metainformación; por defecto: <única ubicación "
+        help="directorio de metainformación; por defecto: <única biblioteca "
         "declarada>/.foto",
     )
     return parser
@@ -94,23 +95,23 @@ def _build_ui_parser() -> argparse.ArgumentParser:
 
 def _resolve_before_dialog(
     args: argparse.Namespace,
-) -> tuple[AppConfig, tuple[Location, ...]]:
-    """Config y ubicaciones declaradas según la cadena compartida (ADR 0010).
+) -> tuple[AppConfig, tuple[MediaLibrary, ...]]:
+    """Config y bibliotecas declaradas según la cadena compartida (ADR 0010).
 
     El diálogo de primera ejecución queda como último nivel del llamador,
     nunca como paso del resolvedor. Los overrides de CLI no se persisten.
     """
     config = load_config(args.config)
-    locations = resolve_locations(config_path=args.config)
-    return config, locations
+    media_libraries = resolve_media_libraries(config_path=args.config)
+    return config, media_libraries
 
 
 def _resolve_metadata_dir(
-    locations: tuple[Location, ...], args: argparse.Namespace
+    media_libraries: tuple[MediaLibrary, ...], args: argparse.Namespace
 ) -> Path:
     """Directorio de metainformación por la cadena del ADR 0008."""
     resolution = resolve_metadata_dir(
-        locations, args.metadata, config_path=args.config
+        media_libraries, args.metadata, config_path=args.config
     )
     assert resolution.metadata_dir is not None
     return resolution.metadata_dir
@@ -253,17 +254,17 @@ def _tags_from(catalog: Catalog) -> list[Tag]:
     return catalog.tag_list()
 
 
-def _locations_from(catalog: Catalog) -> tuple[LocationStatus, ...]:
-    """Estado de las ubicaciones desde un ``Catalog`` ya abierto (T1.3).
+def _libraries_from(catalog: Catalog) -> tuple[MediaLibraryStatus, ...]:
+    """Estado de las bibliotecas desde un ``Catalog`` ya abierto (T1.3).
 
     La disponibilidad se evalúa aquí, al cargar, con la función pura de
     ``storage/`` —nunca en cada acceso a fichero.
     """
-    counts = catalog.present_counts_by_location()
-    named = catalog.list_named_locations()
+    counts = catalog.present_counts_by_media_library()
+    named = catalog.list_named_media_libraries()
 
     statuses = [
-        LocationStatus(
+        MediaLibraryStatus(
             name=row.name,
             tier=row.tier,
             path=row.path,
@@ -291,15 +292,15 @@ def _library_snapshot(
     system_tag: str | None = None,
     filter_expr: FilterExpr | None = None,
     tag_kind: str | None = None,
-) -> tuple[list[Photo], list[Tag], tuple[LocationStatus, ...]]:
-    """Fotos, etiquetas y ubicaciones desde un catálogo ya abierto (A.3).
+) -> tuple[list[Photo], list[Tag], tuple[MediaLibraryStatus, ...]]:
+    """Fotos, etiquetas y bibliotecas desde un catálogo ya abierto (A.3).
 
     Extraído de ``load_library`` para que esa función y el arranque en dos
     fases compartan exactamente la misma lectura. No abre ni cierra ninguna
     conexión: el llamador es dueño del catálogo. ``system_tag`` se reenvía a
     ``_photos_from`` para materializar solo las fotos con esa etiqueta de
     sistema; ``filter_expr`` (Fase B) es la vía generalizada. ``should_continue``
-    se comprueba también entre fotos y antes de leer etiquetas y ubicaciones,
+    se comprueba también entre fotos y antes de leer etiquetas y bibliotecas,
     igual que en ``load_library``.
     """
     photos = _photos_from(
@@ -311,7 +312,7 @@ def _library_snapshot(
     )
     if should_continue is not None and not should_continue():
         raise LibraryLoadCancelled
-    return photos, _tags_from(catalog), _locations_from(catalog)
+    return photos, _tags_from(catalog), _libraries_from(catalog)
 
 
 def load_library(
@@ -319,8 +320,8 @@ def load_library(
     metadata_dir: Path | None = None,
     *,
     should_continue: Callable[[], bool] | None = None,
-) -> tuple[list[Photo], list[Tag], tuple[LocationStatus, ...]]:
-    """Carga en una sola conexión solo-lectura fotos, tags y ubicaciones (T1.3).
+) -> tuple[list[Photo], list[Tag], tuple[MediaLibraryStatus, ...]]:
+    """Carga en una sola conexión solo-lectura fotos, tags y bibliotecas (T1.3).
 
     El arranque del visor abre el catálogo una única vez (``mode=ro``) y
     lee de él las tres cosas; antes eran tres aperturas secuenciales con
@@ -374,7 +375,7 @@ class LibraryFirstPhase:
 
     photos: list[Photo]
     tags: list[Tag]
-    locations: tuple[LocationStatus, ...]
+    media_libraries: tuple[MediaLibraryStatus, ...]
     total: int
     has_more: bool
     prepared: PreparedPhotos | None = None
@@ -407,7 +408,7 @@ def load_library_phases(
     """Carga la biblioteca en dos fases sobre una única conexión solo-lectura.
 
     Convención del contrato de señales del worker (A.3): este función abre el
-    catálogo una sola vez, lee primero etiquetas y ubicaciones —que hacen
+    catálogo una sola vez, lee primero etiquetas y bibliotecas —que hacen
     falta para el banner y para resolver el filtro inicial antes del primer lote— y
     calcula el total de fotos presentes. Después materializa la fase 1 (solo
     favoritas cuando las hay, completa cuando no) y llama a
@@ -451,7 +452,7 @@ def load_library_phases(
     try:
         # El banner y el filtro ``fav`` hacen falta antes del primer lote.
         tags = _tags_from(catalog)
-        locations = _locations_from(catalog)
+        media_libraries = _libraries_from(catalog)
         total = catalog.count_present_photos()
 
         # Fase C: una consulta de filtro es una sola fase. La conexión sigue
@@ -470,7 +471,7 @@ def load_library_phases(
             first = LibraryFirstPhase(
                 photos=photos,
                 tags=tags,
-                locations=locations,
+                media_libraries=media_libraries,
                 total=total,
                 has_more=False,
                 prepared=prepare_photos(photos),
@@ -506,7 +507,7 @@ def load_library_phases(
         first = LibraryFirstPhase(
             photos=first_photos,
             tags=tags,
-            locations=locations,
+            media_libraries=media_libraries,
             total=total,
             has_more=favorite_filter is not None,
             prepared=prepare_photos(first_photos),
@@ -535,12 +536,12 @@ def load_library_phases(
         catalog.close()
 
 
-def load_locations(metadata_dir: Path) -> tuple[LocationStatus, ...]:
-    """Estado de las ubicaciones desde el catálogo (fuente de verdad, ADR 0010).
+def load_libraries(metadata_dir: Path) -> tuple[MediaLibraryStatus, ...]:
+    """Estado de las bibliotecas desde el catálogo (fuente de verdad, ADR 0010).
 
     La UI no lee la declaración de la config ni la lista: la tabla
-    ``locations`` de la BD da nombre, ``tier``, ruta y estado; el nº de
-    fotos sale de ``files`` y la disponibilidad la evalúa la función pura
+    ``media_libraries`` de la BD da nombre, ``tier``, ruta y estado; el nº de
+    medios sale de ``files`` y la disponibilidad la evalúa la función pura
     compartida de ``storage/`` al cargar —no en cada acceso a fichero.
     Activas primero, dadas de baja al final; alfabético dentro de cada grupo.
     Variante de una sola carga (T1.3): el arranque real usa ``load_library``.
@@ -558,7 +559,7 @@ def load_locations(metadata_dir: Path) -> tuple[LocationStatus, ...]:
         raise RuntimeError(f"No se pudo abrir el catálogo: {exc}") from exc
 
     try:
-        return _locations_from(catalog)
+        return _libraries_from(catalog)
     finally:
         catalog.close()
 
@@ -593,7 +594,7 @@ class LibraryLoadWorker(QObject):
 
     El worker vive en la capa de UI (``core/`` y ``storage/`` siguen sin
     Qt) y entrega el resultado por señales: solo datos puros cruzan el
-    hilo (`Photo`, `Tag`, `LocationStatus`), nunca objetos Qt. La conexión
+    hilo (`Photo`, `Tag`, `MediaLibraryStatus`), nunca objetos Qt. La conexión
     solo-lectura del catálogo la abre y la cierra el propio worker dentro
     de su hilo (modelo del visor, ADR 0003); la RW de favoritos queda en
     el hilo de UI, como dueño la ventana (ADR 0006).
@@ -618,7 +619,7 @@ class LibraryLoadWorker(QObject):
     ni conexión adicional: el resultado de la consulta ya es la biblioteca.
     """
 
-    #: ``(fotos, etiquetas, ubicaciones, total, has_more, prepared)``: fase 1,
+    #: ``(fotos, etiquetas, bibliotecas, total, has_more, prepared)``: fase 1,
     #: con el recuento de la biblioteca completa y su índice/orden precalculado.
     loaded = Signal(object, object, object, int, bool, object)
     #: ``(fotos restantes, prepared restante)``: única emisión final, incluso
@@ -652,7 +653,7 @@ class LibraryLoadWorker(QObject):
         self.loaded.emit(
             first.photos,
             first.tags,
-            first.locations,
+            first.media_libraries,
             first.total,
             first.has_more,
             first.prepared,
@@ -750,7 +751,7 @@ class MainWindow(PhotoWindow):
             initial_panel_visible=False,
             grid_row=True,
             tag_catalog=(),
-            locations=(),
+            media_libraries=(),
             activity=self.activity,
         )
         # El indicador se engancha antes de cualquier ``begin``: la ventana
@@ -865,7 +866,7 @@ class MainWindow(PhotoWindow):
         super().shutdown_background_work()
 
     def _on_library_loaded(
-        self, photos, tags, locations, total, has_more, prepared=None
+        self, photos, tags, media_libraries, total, has_more, prepared=None
     ) -> None:
         """Fase 1 del arranque (A.3 + Fase B): favoritas, total y preparación.
 
@@ -907,7 +908,7 @@ class MainWindow(PhotoWindow):
         self.set_library(
             photos,
             tags=tags,
-            locations=locations,
+            media_libraries=media_libraries,
             initial_filter=initial_filter,
             filter_keys=(
                 frozenset(photo.key for photo in photos)
@@ -961,7 +962,7 @@ class MainWindow(PhotoWindow):
         estaría incompleto (ADR 0010).
         """
         self._append_on_done = None
-        self._refresh_location_banner(list(self.photos.values()))
+        self._refresh_library_banner(list(self.photos.values()))
         self.set_library_loading(False)
         self.activity.end("catalog")
         self._update_counts()
@@ -1053,7 +1054,7 @@ class MainWindow(PhotoWindow):
         )
 
     def _on_filter_loaded(
-        self, photos, tags, locations, total, has_more, prepared=None
+        self, photos, tags, media_libraries, total, has_more, prepared=None
     ) -> None:
         """Resultado de la consulta: reemplaza por completo la biblioteca."""
         if not self._filter_slot_is_current():
@@ -1062,8 +1063,8 @@ class MainWindow(PhotoWindow):
         self._filter_expr = self._filter_pending_expr
         self._filter_input = self._filter_pending_input
         self.tag_catalog = tuple(tags)
-        self._locations = tuple(locations)
-        self._refresh_location_banner(photos)
+        self._media_libraries = tuple(media_libraries)
+        self._refresh_library_banner(photos)
         self._layout_content()
         self.set_photos(
             photos,
@@ -1163,12 +1164,12 @@ def main() -> None:
     apply_theme(app)
 
     try:
-        config, locations = _resolve_before_dialog(args)
+        config, media_libraries = _resolve_before_dialog(args)
     except ConfigError as exc:
         QMessageBox.critical(None, "foto", str(exc))
         sys.exit(1)
 
-    if not locations:
+    if not media_libraries:
         # Sin declaración: el diálogo de primera ejecución actúa sin config y
         # en ficheros v1 y v3 sin declaración (persiste una única entrada
         # default en v3); un fichero v2 sin declaración pide la edición a
@@ -1195,11 +1196,11 @@ def main() -> None:
         library_path = Path(directory).resolve()
         config = AppConfig(
             config_path=config.config_path,
-            locations=(
-                Location(
-                    name=DEFAULT_LOCATION_NAME,
+            media_libraries=(
+                MediaLibrary(
+                    name=DEFAULT_MEDIA_LIBRARY_NAME,
                     path=library_path,
-                    tier=DEFAULT_LOCATION_TIER,
+                    tier=DEFAULT_MEDIA_LIBRARY_TIER,
                 ),
             ),
             version=3,
@@ -1214,12 +1215,12 @@ def main() -> None:
             )
             sys.exit(1)
 
-        locations = config.locations
+        media_libraries = config.media_libraries
 
-    library_path = locations[0].path
+    library_path = media_libraries[0].path
 
     try:
-        metadata_dir = _resolve_metadata_dir(locations, args)
+        metadata_dir = _resolve_metadata_dir(media_libraries, args)
     except (ConfigError, LibraryError) as exc:
         QMessageBox.critical(None, "foto", f"Metainformación inválida: {exc}")
         sys.exit(1)

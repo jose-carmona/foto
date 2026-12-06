@@ -60,12 +60,12 @@ class CatalogPhoto:
     tags: tuple[TagAssignment, ...] = ()
     path: Path | None = None
     canonical_rel_path: str | None = None
-    #: Nombre de la ubicación de la aparición que sirve la foto.
-    canonical_location: str | None = None
-    #: ``False`` cuando la raíz de esa ubicación no está a mano (USB
+    #: Nombre de la biblioteca de la aparición que sirve la foto.
+    canonical_library: str | None = None
+    #: ``False`` cuando la raíz de esa biblioteca no está a mano (USB
     #: desmontado): la foto se degrada a *placeholder* (ADR 0010, Decisión 6).
     available: bool = True
-    other_locations: tuple[str, ...] = ()
+    other_libraries: tuple[str, ...] = ()
     photo_hash: str | None = None
 
     @property
@@ -241,20 +241,21 @@ def load_from_catalog[T](
     filter_expr: FilterExpr | None = None,
     tag_kind: str | None = None,
 ) -> list[T]:
-    """Carga fotos desde el catálogo SQLite (solo ubicaciones activas).
+    """Carga fotos desde el catálogo SQLite (solo bibliotecas activas).
 
     El catálogo es la única fuente de verdad (ADR 0010, Decisión 7): no hay
-    parámetro de raíz. Agrupa por hash: una entrada por foto. Ubicación
+    parámetro de raíz. Agrupa por hash: una entrada por foto. Biblioteca
     canónica = ``tier`` primero (``fast`` gana a ``archive``) y menor
     ``rel_path`` dentro del mismo ``tier``; las rutas absolutas salen del
-    join ``files.location_id`` → ``locations.path``. Las apariciones de
-    ubicaciones ``deleted`` no se muestran (pendientes de ``--prune``).
+    join ``files.media_library_id`` → ``media_libraries.path``. Las
+    apariciones de bibliotecas ``deleted`` no se muestran (pendientes de
+    ``--prune``).
 
     Tolerancia (ADR 0010, Decisión 6): la disponibilidad se evalúa **por
-    ubicación** al cargar —nunca por fichero— con la función pura de
+    biblioteca** al cargar —nunca por fichero— con la función pura de
     ``storage/availability``. Entre apariciones disponibles manda el
-    ``tier``; si la ubicación canónica no está a mano y hay una copia en
-    una ubicación disponible, la foto se sirve desde ella; si no hay
+    ``tier``; si la biblioteca canónica no está a mano y hay una copia en
+    una biblioteca disponible, la foto se sirve desde ella; si no hay
     ninguna, la foto viaja como *placeholder* (``available=False``) con sus
     metadatos, fecha y etiquetas del catálogo.
 
@@ -289,7 +290,7 @@ def load_from_catalog[T](
     comporta exactamente como antes. Las dos vías son mutuamente excluyentes
     y el catálogo rechaza su combinación con ``ValueError``.
 
-    B.3 (T1.8): la raíz de cada ubicación se convierte en ``Path`` una sola
+    B.3 (T1.8): la raíz de cada biblioteca se convierte en ``Path`` una sola
     vez y el padre se resuelve una sola vez por directorio distinto; la hoja
     se une por nombre después. El resultado es idéntico para ficheros
     regulares y para hojas inexistentes. Salvedad de T1.8: una foto-hoja que
@@ -318,14 +319,14 @@ def load_from_catalog[T](
             )
         }
 
-    # Disponibilidad por ubicación, evaluada una vez por raíz distinta.
+    # Disponibilidad por biblioteca, evaluada una vez por raíz distinta.
     # (Ojo: ``setdefault`` evalúa su argumento siempre; con 25k filas eran
     # 25k ``is_dir()``. La guardia explícita hace lo que el comentario dice.)
     states: dict[str, str] = {}
     for row in rows:
-        location_path = str(row["location_path"])
-        if location_path not in states:
-            states[location_path] = availability_state(Path(location_path))
+        media_library_path = str(row["media_library_path"])
+        if media_library_path not in states:
+            states[media_library_path] = availability_state(Path(media_library_path))
 
     # Resolución de rutas (B.3 / T1.8): ``(raíz / rel_path).resolve()``
     # ejecuta ``realpath``, que lanza un ``lstat`` por componente —~11 por
@@ -335,7 +336,7 @@ def load_from_catalog[T](
     # idéntico para ficheros regulares (el caso real; una foto-hoja que fuera
     # un enlace simbólico quedaría sin resolver, misma imagen a través del
     # enlace) y también cuando la hoja no existe.
-    location_roots: dict[str, Path] = {}
+    media_library_roots: dict[str, Path] = {}
     resolved_parents: dict[tuple[str, str], Path] = {}
 
     photos: list[T] = []
@@ -345,26 +346,26 @@ def load_from_catalog[T](
         items_sorted = sorted(
             items,
             key=lambda r: (
-                states[str(r["location_path"])] == UNAVAILABLE,
-                _tier_rank(r["location_tier"]),
+                states[str(r["media_library_path"])] == UNAVAILABLE,
+                _tier_rank(r["media_library_tier"]),
                 str(r["rel_path"]),
             ),
         )
         canonical = items_sorted[0]
         others = items_sorted[1:]
 
-        location_path = str(canonical["location_path"])
-        root = location_roots.get(location_path)
+        media_library_path = str(canonical["media_library_path"])
+        root = media_library_roots.get(media_library_path)
         if root is None:
-            root = Path(location_path)
-            location_roots[location_path] = root
+            root = Path(media_library_path)
+            media_library_roots[media_library_path] = root
 
         # Las rutas del catálogo son POSIX: una sola división de cadena por
         # foto, sin construir un ``Path`` para la ruta relativa completa.
         rel = str(canonical["rel_path"])
         parent, _, name = rel.rpartition("/")
         folder = parent.replace(os.sep, "/") if parent else "."
-        parent_key = (location_path, folder)
+        parent_key = (media_library_path, folder)
         resolved_parent = resolved_parents.get(parent_key)
         if resolved_parent is None:
             resolved_parent = (root / parent).resolve()
@@ -407,10 +408,10 @@ def load_from_catalog[T](
             tags=assignments.get(photo_hash, ()),
             path=full_path,
             canonical_rel_path=str(canonical["rel_path"]),
-            canonical_location=str(canonical["location_name"]),
-            available=states[str(canonical["location_path"])] == AVAILABLE,
-            other_locations=tuple(
-                f"{row['location_name']}:{row['rel_path']}" for row in others
+            canonical_library=str(canonical["media_library_name"]),
+            available=states[str(canonical["media_library_path"])] == AVAILABLE,
+            other_libraries=tuple(
+                f"{row['media_library_name']}:{row['rel_path']}" for row in others
             ),
             photo_hash=photo_hash,
         )

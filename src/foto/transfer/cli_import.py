@@ -26,7 +26,7 @@ from foto.core.errors import (
 from foto.storage.catalog import CATALOG_FILE_NAME, Catalog
 from foto.storage.config import ConfigError, load_config
 from foto.storage.lock import LOCK_FILE_NAME, IndexerLock
-from foto.storage.resolver import resolve_locations, resolve_metadata_dir
+from foto.storage.resolver import resolve_media_libraries, resolve_metadata_dir
 from foto.transfer.importer import (
     AppliedFile,
     ImportCounters,
@@ -40,16 +40,18 @@ from foto.transfer.importer import (
 logger = logging.getLogger("foto.transfer")
 
 EPILOG = """\
-ubicaciones de la biblioteca (ADR 0010): se declaran solo en config.toml
-  [[media_library]] en version = 3 (los formatos antiguos [library].path,
-  version = 1, y [[library.locations]], version = 2, se convierten al leer).
-  No existe --library: si FOTO_LIBRARY está definida, error explícito.
+bibliotecas (ADR 0010): cada raíz declarada es una biblioteca y se
+  declara solo en config.toml, con [[media_library]] en version = 3 (los
+  formatos antiguos [library].path, version = 1, y [[library.locations]],
+  version = 2, se convierten al leer). No existe --library: si la variable
+  de entorno histórica de biblioteca está definida, error explícito.
 precedencia de la metainformación (.foto, ADR 0008):
   1. --metadata PATH
   2. FOTO_METADATA
   3. [metadata].path de config.toml
-  4. <única ubicación declarada>/.foto (por defecto; con varias ubicaciones
-     hay que concretarla: --metadata, FOTO_METADATA o [metadata].path)
+  4. <única biblioteca declarada>/.foto (por defecto; con varias
+     bibliotecas hay que concretarla: --metadata, FOTO_METADATA o
+     [metadata].path)
 
 foto-import no crea nada: exige un catálogo ya creado por foto-index.
 
@@ -82,7 +84,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--metadata",
         metavar="PATH",
         type=Path,
-        help="directorio de metainformación; por defecto: <única ubicación "
+        help="directorio de metainformación; por defecto: <única biblioteca "
         "declarada>/.foto",
     )
     parser.add_argument("--config", metavar="PATH", type=Path, help="configuración global")
@@ -186,7 +188,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         config = load_config(args.config)
-        locations = resolve_locations(config_path=args.config)
+        media_libraries = resolve_media_libraries(config_path=args.config)
     except ConfigError as exc:
         logger.error("Configuración inválida: %s", exc)
         return 2
@@ -196,7 +198,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if config.legacy_warning is not None:
         print(config.legacy_warning, file=sys.stderr)
 
-    if not locations:
+    if not media_libraries:
         logger.error(
             "No hay bibliotecas declaradas: decláralas en "
             "'[[media_library]]' de config.toml (los formatos antiguos "
@@ -206,10 +208,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     # ADR 0008: la metainformación se resuelve solo por el resolvedor
     # compartido, nunca leyendo FOTO_METADATA ni config.toml por su cuenta.
-    # Con varias ubicaciones declaradas, sin override es un error explícito.
+    # Con varias bibliotecas declaradas, sin override es un error explícito.
     try:
         metadata_dir = resolve_metadata_dir(
-            locations, args.metadata, config_path=args.config
+            media_libraries, args.metadata, config_path=args.config
         ).metadata_dir
     except (ConfigError, LibraryError) as exc:
         logger.error("Metainformación inválida: %s", exc)
@@ -266,10 +268,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             if args.dry_run:
                 catalog = Catalog.open_dry_run(
-                    catalog_path, declared_locations=tuple(locations)
+                    catalog_path, declared_media_libraries=tuple(media_libraries)
                 )
             else:
-                catalog = Catalog.open(catalog_path, declared_locations=tuple(locations))
+                catalog = Catalog.open(catalog_path, declared_media_libraries=tuple(media_libraries))
         except CatalogError as exc:
             logger.error("No se pudo abrir el catálogo: %s", exc)
             return 2

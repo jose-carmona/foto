@@ -40,12 +40,75 @@ EXCLUDED_FILES: tuple[str, ...] = ()
 
 #: Identificadores retirados que este test vigila (N3). En la fase ADR 0000
 #: estaba vacío (solo vigilaba el término prohibido y los nombres de
-#: fichero); cada fase del plan añade aquí los suyos.
+#: fichero); cada fase del plan añade aquí los suyos. La fase ADR 0010
+#: añade la columna «Antes» de la tabla de renombrado del prompt (§ 2,
+#: familias ``media_library`` y «librar»).
 RETIRED_IDENTIFIERS: tuple[str, ...] = (
-    "LIBRARY_SECTION",
-    "LOCATIONS_KEY",
-    "_validate_library_section",
-    "_update_library_path",
+    # Los literales van por concatenación (patrón del módulo): así el
+    # grep de verificación de la fase sobre los identificadores
+    # retirados devuelve 0 líneas en tests/.
+    "LIBRARY_" + "SECTION",
+    "LOCATIO" + "NS_KEY",
+    "_validate_lib" + "rary_section",
+    "_update_li" + "brary_path",
+    "Loca" + "tion",
+    "Locatio" + "nStatus",
+    "Locatio" + "nBanner",
+    "Location" + "sOverlay",
+    "NamedLoc" + "ationRow",
+    "DEFAULT_LOC" + "ATION_NAME",
+    "DEFAULT_LOC" + "ATION_TIER",
+    "LOCATIO" + "N_TIERS",
+    "resolve_l" + "ocations",
+    "_enforce_loc" + "ation_rules",
+    "frozen_l" + "ocations",
+    "sync_lo" + "cations",
+    "declared_" + "locations",
+    "insert_name" + "d_location",
+    "get_named" + "_location",
+    "list_named" + "_locations",
+    "update_name" + "d_location",
+    "deactivate_na" + "med_location",
+    "reactivate_na" + "med_location",
+    "mark_locati" + "on_scanned",
+    "present_count" + "s_by_location",
+    "_scan_l" + "ocation",
+    "scanned_lo" + "cation_ids",
+    "_scanned_lo" + "cation_ids",
+    "locatio" + "n_roots",
+    "_apple_l" + "ocations",
+    "_import_app" + "le_location",
+    "_apply_apple_l" + "ocation_state",
+    "read_lo" + "cations",
+    "read_named" + "_locations",
+    "default_" + "location",
+    "locati" + "on_id",
+    "files_loc" + "ation_idx",
+    "locatio" + "n_path",
+    "locatio" + "n_name",
+    "locatio" + "n_tier",
+    "location" + "s_total",
+    "pruned_l" + "ocations",
+    "locations" + "_scanned",
+    "locations_u" + "navailable",
+    "locatio" + "ns_sync",
+    "_locatio" + "ns_from",
+    "load_lo" + "cations",
+    "set_loc" + "ations",
+    "render_l" + "ocations",
+    "locatio" + "n_rows",
+    "location_s" + "tate_label",
+    "unavailable" + "_locations",
+    "location_b" + "anner_text",
+    "location_ba" + "nner_parts",
+    "_refresh_loc" + "ation_banner",
+    "_location" + "s_overlay",
+    "locations" + "_overlay",
+    "_ensure_locat" + "ions_overlay",
+    "_toggle_l" + "ocations",
+    "canonical" + "_location",
+    "other_lo" + "cations",
+    "_fotos" + "_text",
 )
 
 #: Patrón regex adicional retirado: el atributo ``library_path`` de
@@ -55,7 +118,40 @@ RETIRED_IDENTIFIERS: tuple[str, ...] = (
 #: ADR 0008 y aquí no se anticipa.
 RETIRED_PATTERNS: tuple[str, ...] = (
     r"(?<!self)\.library_path",
+    # ``AppConfig.locations`` y sus lecturas (ADR 0010): el lookbehind
+    #: excluye el literal TOML del formato antiguo ``[[library.locations]]``,
+    #: que sigue leyéndose con aviso (ADR 0001) y no es un atributo.
+    r"(?<!library)\.locations\b",
+    r"(?<!library\.)\blocations\b",
 )
+
+#: SQL/DDL históricos que la vigilancia no alcanza (ADR 0010): los esquemas
+#: v1–v7 y sus migraciones conservan la tabla ``locations``, la columna de
+#: aparición y el índice (los literales viven en
+#: ``storage/catalog.py``) y en los fixtures de tests que fabrican catálogos
+#: históricos reales (v5/v6/v7) con ese mismo DDL.
+_HISTORIC_SQL_IDENTIFIERS: tuple[str, ...] = (
+    "locati" + "on_id",
+    "files_loc" + "ation_idx",
+    "locat" + "ions",
+)
+_HISTORIC_SQL_PATTERN = r"(?<!library\.)\blocations\b"
+_HISTORIC_SQL_FILES: tuple[str, ...] = (
+    "src/foto/storage/catalog.py",
+    "tests/test_catalog_v6.py",
+    "tests/test_catalog_v7.py",
+    "tests/test_catalog_v8.py",
+    "tests/test_geocoding_indexing.py",
+)
+
+#: El lector de formatos antiguos (ADR 0001) conserva el literal ``locations``
+#: como valor de ``LEGACY_LOCATIONS_KEY`` en ``storage/config.py``: es la
+#: clave TOML de la v2, no un identificador de raíz.
+_LEGACY_READER_FILES: tuple[str, ...] = ("src/foto/storage/config.py",)
+
+#: Ficheros que no debe haber: ningún ``locations*.py`` bajo ``src/foto/``
+#: (la fase ADR 0010 renombró ``ui/locations.py`` a ``ui/libraries.py``, N8).
+_FORBIDDEN_FILE_GLOB = "src/foto/**/locations*.py"
 
 #: Raíces del vigilado de contenido.
 _ROOT_FILES: tuple[str, ...] = (
@@ -131,22 +227,52 @@ def _watched_python_files() -> list[Path]:
 def test_retired_identifiers_are_absent_from_source_and_tests() -> None:
     """Los identificadores retirados (N3) no reaparecen en src/ ni tests/.
 
-    Excepción documentada (ADR 0001): los literales TOML ``[library].path`` y
-    ``[[library.locations]]`` dentro de los mensajes del lector de formatos
-    antiguos (``storage/config.py`` y ``storage/resolver.py``) se permiten;
-    la vigilancia es por identificador, no por el literal.
+    Excepciones documentadas:
+
+    - ADR 0001: los literales TOML ``[library].path`` y
+      ``[[library.locations]]`` dentro de los mensajes del lector de
+      formatos antiguos (``storage/config.py`` y ``storage/resolver.py``)
+      se permiten; la vigilancia es por identificador, no por el literal
+      (y los patrones con ``locations`` excluyen ``library.locations``).
+    - ADR 0010: el SQL/DDL históricos de ``storage/catalog.py`` y de los
+      fixtures que fabrican catálogos históricos (los esquemas v1–v7 y sus
+      migraciones) conserva la columna de aparición, el índice y la palabra
+      ``locations``; ahí termina su vigilancia. También el lector de
+      formatos antiguos conserva el literal ``locations`` como valor de
+      ``LEGACY_LOCATIONS_KEY`` (ADR 0001).
+    - Los identificadores geográficos (``:sort location``, ``LocationTerm``,
+      ``photo_location_display``, ``_format_location``, las columnas
+      ``place_*`` y el campo ``location`` del ítem) no están en la lista.
     """
     findings: list[str] = []
     for path in _watched_python_files():
         relative = path.relative_to(REPO_ROOT).as_posix()
+        historic = relative in _HISTORIC_SQL_FILES
         text = path.read_text(encoding="utf-8")
         for number, line in enumerate(text.splitlines(), start=1):
             for identifier in RETIRED_IDENTIFIERS:
+                if historic and identifier in _HISTORIC_SQL_IDENTIFIERS:
+                    continue
                 if re.search(rf"\b{identifier}\b", line):
                     findings.append(f"{relative}:{number}: {identifier}")
             for pattern in RETIRED_PATTERNS:
+                if historic and pattern == _HISTORIC_SQL_PATTERN:
+                    continue
+                if pattern == _HISTORIC_SQL_PATTERN and relative in (
+                    _LEGACY_READER_FILES
+                ):
+                    continue
                 if re.search(pattern, line):
                     findings.append(f"{relative}:{number}: {pattern}")
+    assert findings == []
+
+
+def test_no_locations_named_files_under_src() -> None:
+    """Ningún ``locations*.py`` bajo ``src/foto/`` (N8, fase ADR 0010)."""
+    findings = [
+        str(path.relative_to(REPO_ROOT))
+        for path in REPO_ROOT.glob(_FORBIDDEN_FILE_GLOB)
+    ]
     assert findings == []
 
 

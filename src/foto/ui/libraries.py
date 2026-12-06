@@ -1,10 +1,10 @@
-"""Panel de ubicaciones de la biblioteca (ADR 0010, Decisión 7).
+"""Panel de bibliotecas de medios de la biblioteca (ADR 0010, Decisión 7).
 
-``LocationsOverlay`` muestra el estado de cada ubicación del catálogo
-(nombre, ``tier``, ruta, estado y nº de fotos). Solo presenta: los datos
-salen de la BD vía ``presentation.location_rows`` (puro, sin Qt) y el
+``LibrariesOverlay`` muestra el estado de cada biblioteca del catálogo
+(nombre, ``tier``, ruta, estado y nº de medios). Solo presenta: los datos
+salen de la BD vía ``presentation.library_rows`` (puro, sin Qt) y el
 estilo de la capa de tokens de ``theme.py``. Lo abre el banner de
-ubicaciones no disponibles (clic) y el comando ``:locations``; se cierra
+bibliotecas no disponibles (clic) y el comando ``:libraries``; se cierra
 con ``Esc`` o ``q``, igual que la ayuda.
 """
 
@@ -38,15 +38,15 @@ def _panel_muted() -> str:
     ).name(QColor.HexArgb)
 
 
-def _fotos_text(count: int) -> str:
-    noun = "foto" if count == 1 else "fotos"
+def _medios_text(count: int) -> str:
+    noun = "medio" if count == 1 else "medios"
     return f"{count} {noun}"
 
 
-def render_locations(rows: Sequence[tuple[str, str, str, str, int]]) -> str:
-    """HTML del panel a partir de las filas puras de ``location_rows``.
+def render_libraries(rows: Sequence[tuple[str, str, str, str, int]]) -> str:
+    """HTML del panel a partir de las filas puras de ``library_rows``.
 
-    Sin ubicaciones declaradas (demo, catálogo vacío) muestra una nota en
+    Sin bibliotecas declaradas (demo, catálogo vacío) muestra una nota en
     lugar de una lista vacía.
     """
     muted = _panel_muted()
@@ -55,13 +55,13 @@ def render_locations(rows: Sequence[tuple[str, str, str, str, int]]) -> str:
     html = [
         (
             '<p style="margin-top:0; margin-bottom:6px; font-size:20px; '
-            f'font-weight:600; color:{text}">Ubicaciones</p>'
+            f'font-weight:600; color:{text}">Bibliotecas</p>'
             f'<hr style="color:{border};">'
         )
     ]
     if not rows:
         html.append(
-            f'<p style="color:{muted}">El catálogo no declara ubicaciones.</p>'
+            f'<p style="color:{muted}">El catálogo no declara bibliotecas.</p>'
         )
         return "".join(html)
     for name, tier, path, state, count in rows:
@@ -69,7 +69,7 @@ def render_locations(rows: Sequence[tuple[str, str, str, str, int]]) -> str:
             f'<p style="margin-top:14px; margin-bottom:0;">'
             f'<b>{escape(name)}</b> '
             f'<span style="color:{muted}">· {escape(tier)}</span><br>'
-            f'<span style="color:{muted}">{escape(state)} · {_fotos_text(count)}'
+            f'<span style="color:{muted}">{escape(state)} · {_medios_text(count)}'
             f"<br>{escape(path)}</span></p>"
         )
     html.append(
@@ -80,12 +80,12 @@ def render_locations(rows: Sequence[tuple[str, str, str, str, int]]) -> str:
     return "".join(html)
 
 
-class LocationsOverlay(QFrame):
-    """Estado de las ubicaciones de la biblioteca, en un overlay desplazable."""
+class LibrariesOverlay(QFrame):
+    """Estado de las bibliotecas de medios, en un overlay desplazable."""
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
-        self.setAccessibleName("panel de ubicaciones")
+        self.setAccessibleName("panel de bibliotecas")
         self.setFrameShape(QFrame.NoFrame)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAutoFillBackground(True)
@@ -110,19 +110,19 @@ class LocationsOverlay(QFrame):
         document.setDocumentMargin(0)
         layout.addWidget(body)
         self.body = body
-        self.set_locations(())
+        self.set_libraries(())
 
-    def set_locations(
+    def set_libraries(
         self, rows: Sequence[tuple[str, str, str, str, int]]
     ) -> None:
-        """Pinta las filas del panel (las puras de ``location_rows``)."""
+        """Pinta las filas del panel (las puras de ``library_rows``)."""
         self._rows = tuple(rows)
         self._render()
 
     def _render(self) -> None:
         document = self.body.document()
         document.setTextWidth(-1)
-        self.body.setHtml(render_locations(self._rows))
+        self.body.setHtml(render_libraries(self._rows))
 
     def retheme(self) -> None:
         palette = app_palette()

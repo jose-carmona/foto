@@ -82,7 +82,7 @@ historial, `Enter` ejecuta y `Esc` cancela.
 | `:q` / `:quit` | Salir de la aplicación |
 | `:sort` date / camera / location | Ordenar por fecha / cámara / ubicación |
 | `:filter` / `:filter off` | Filtrar medios con una expresión, o quitar el filtro. `off` también funciona como argumento. La app abre con `#fav` aplicado si hay favoritas |
-| `:locations` | Estado de las ubicaciones de la biblioteca |
+| `:libraries` | Bibliotecas de medios disponibles |
 | `:help` | Abrir esta ayuda |
 
 **Lenguaje de consulta.** El argumento de `:filter` admite `#etiqueta`, `%lugar` y `/texto/`. Un espacio
@@ -99,16 +99,16 @@ OR). Los nombres con espacios van entre comillas dobles. `:filter off` y
 para quitar el filtro usa `:filter off`. El filtro nunca crea etiquetas: los
 nombres deben existir en el catálogo.
 
-## Ubicaciones
+## Bibliotecas
 
-La biblioteca puede repartirse en varios discos (`[[media_library]]` en
-`config.toml`, version = 3, ADR 0010). Si un disco no está a mano —un USB desmontado, por
-ejemplo—, la ventana lo avisa con una tarjeta sobre la rejilla que se cierra
-con `Esc` —también con la «✕», o sola a los 30 segundos—: esas fotos se marcan
-con el icono de aviso, sus metadatos siguen visibles y favoritar o filtrar por
-etiqueta sigue funcionando, pero abrirlas exige el fichero. Al volver a montar
-el disco, reabre `foto` para refrescar el estado.
+Cada raíz declarada es una biblioteca (`[[media_library]]` en
+`config.toml`, version = 3, ADR 0010). Si un disco no está a mano —un USB
+desmontado, por ejemplo—, la ventana lo avisa con una tarjeta sobre la rejilla
+que se cierra con `Esc` —también con la «✕», o sola a los 30 segundos—: esas
+fotos se marcan con el icono de aviso, sus metadatos siguen visibles y
+favoritar o filtrar por etiqueta sigue funcionando, pero abrirlas exige el
+fichero. Al volver a montar el disco, reabre `foto` para refrescar el estado.
 
 | Comando | Acción |
 | --- | --- |
-| `:locations` | Estado de las ubicaciones (también con un clic en el banner) |
+| `:libraries` | Bibliotecas de medios disponibles (también con un clic en el banner) |

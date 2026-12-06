@@ -32,7 +32,7 @@ def _catalog(tmp_path: Path, *, with_usb: bool = True) -> tuple[Catalog, Path, P
         declared.append(("usb", str(usb), "archive"))
     for name, path, tier in declared:
         connection.execute(
-            "INSERT INTO locations (name, path, tier, state, created_at) "
+            "INSERT INTO media_libraries (name, path, tier, state, created_at) "
             "VALUES (?, ?, ?, 'active', ?)",
             (name, path, tier, NOW),
         )
@@ -42,7 +42,7 @@ def _catalog(tmp_path: Path, *, with_usb: bool = True) -> tuple[Catalog, Path, P
 
 def _add_photo(
     catalog: Catalog,
-    location_name: str,
+    media_library_name: str,
     rel_path: str,
     *,
     photo_hash: str,
@@ -51,8 +51,8 @@ def _add_photo(
 ) -> None:
     """Añade una aparición presente, con metadatos mínimos, al catálogo."""
     connection = catalog._conn
-    location_id = connection.execute(
-        "SELECT id FROM locations WHERE name = ?", (location_name,)
+    media_library_id = connection.execute(
+        "SELECT id FROM media_libraries WHERE name = ?", (media_library_name,)
     ).fetchone()["id"]
     connection.execute(
         "INSERT OR IGNORE INTO photos (hash, extension, file_type, captured_at, "
@@ -60,10 +60,10 @@ def _add_photo(
         (photo_hash, extension, file_type, "2026-11-26T12:34:56+00:00", NOW, NOW),
     )
     connection.execute(
-        "INSERT INTO files (location_id, rel_path, photo_hash, size, mtime_ns, "
+        "INSERT INTO files (media_library_id, rel_path, photo_hash, size, mtime_ns, "
         "status, first_seen_at, last_indexed_at) VALUES (?, ?, ?, 10, 1, "
         "'present', ?, ?)",
-        (location_id, rel_path, photo_hash, NOW, NOW),
+        (media_library_id, rel_path, photo_hash, NOW, NOW),
     )
     connection.commit()
 
@@ -124,7 +124,7 @@ def test_cached_paths_keep_every_field_for_all_shapes(tmp_path):
             assert photo.fmt == fmt
             assert photo.canonical_rel_path == rel_path
             assert photo.path == (ssd / rel_path).resolve()
-            assert photo.other_locations == ()
+            assert photo.other_libraries == ()
     finally:
         catalog.close()
 
@@ -150,10 +150,10 @@ def test_cached_paths_keep_two_locations_and_tier_choice(tmp_path):
         assert photo.folder == "."
         assert photo.fmt == "JPG"
         assert photo.available is True
-        assert photo.other_locations == ("usb:archivos/copia.jpg",)
+        assert photo.other_libraries == ("usb:archivos/copia.jpg",)
 
         # La raíz fast desaparece: gana la copia disponible, sin cambiar
-        # el cálculo de estados ni de ``other_locations``.
+        # el cálculo de estados ni de ``other_libraries``.
         ssd.rename(tmp_path / "ssd-desmontado")
         fallback = load_from_catalog(catalog)[0]
 
@@ -161,7 +161,7 @@ def test_cached_paths_keep_two_locations_and_tier_choice(tmp_path):
         assert fallback.canonical_rel_path == "archivos/copia.jpg"
         assert fallback.folder == "archivos"
         assert fallback.available is True
-        assert fallback.other_locations == ("ssd:copia.jpg",)
+        assert fallback.other_libraries == ("ssd:copia.jpg",)
     finally:
         catalog.close()
 

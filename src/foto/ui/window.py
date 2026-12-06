@@ -106,8 +106,8 @@ from foto.ui.keybindings import (
     event_modifiers,
     key_action,
 )
-from foto.ui.locations import LocationsOverlay
-from foto.ui.models import LocationStatus, Photo, map_url
+from foto.ui.libraries import LibrariesOverlay
+from foto.ui.models import MediaLibraryStatus, Photo, map_url
 from foto.ui.panels import MetadataPanel, StatusBar
 from foto.ui.presentation import (
     DEFAULT_SORT,
@@ -115,9 +115,9 @@ from foto.ui.presentation import (
     PreparedPhotos,
     build_search_index,
     help_section_for_context,
-    location_banner_parts,
-    location_banner_text,
-    location_rows,
+    library_banner_parts,
+    library_banner_text,
+    library_rows,
     photo_accessible_name,
     photo_group,
     photo_search_text,
@@ -193,18 +193,18 @@ class ContentArea(QWidget):
         self.resized.emit()
 
 
-class LocationBanner(QFrame):
-    """Banner de ubicaciones no disponibles (ADR 0010, Decisión 6).
+class LibraryBanner(QFrame):
+    """Banner de bibliotecas no disponibles (ADR 0010, Decisión 6).
 
     Tarjeta de alerta que encabeza la zona de rejilla, solo cuando una
-    ubicación activa no está a mano: icono de advertencia, titular corto y
-    detalle (ruta y recuento de fotos degradadas) como texto secundario. La
+    biblioteca activa no está a mano: icono de advertencia, titular corto y
+    detalle (ruta y recuento de medios degradados) como texto secundario. La
     app es teclado primero: el aviso se cierra con ``Esc``, con la «✕» para
     quien use el ratón, y se autocierra a los 30 segundos; el panel de
-    ubicaciones sigue a un ``:locations`` de distancia (el clic en la
+    bibliotecas sigue a un ``:libraries`` de distancia (el clic en la
     tarjeta hace lo mismo). Los textos son puros
-    (``presentation.location_banner_text`` y
-    ``presentation.location_banner_parts``).
+    (``presentation.library_banner_text`` y
+    ``presentation.library_banner_parts``).
     """
 
     opened = Signal()
@@ -222,7 +222,7 @@ class LocationBanner(QFrame):
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
-        self.setAccessibleName("banner de ubicaciones no disponibles")
+        self.setAccessibleName("banner de bibliotecas no disponibles")
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.NoFocus)
         self._title = ""
@@ -321,7 +321,7 @@ class LocationBanner(QFrame):
         self._layout_children()
 
     def mousePressEvent(self, event) -> None:
-        # El clic abre el panel de ubicaciones; la «✕» se queda su clic.
+        # El clic abre el panel de bibliotecas; la «✕» se queda su clic.
         self.opened.emit()
 
     def paintEvent(self, event) -> None:
@@ -394,7 +394,7 @@ class PhotoWindow(QMainWindow):
         grid_row: bool = False,
         tag_connection: sqlite3.Connection | None = None,
         tag_catalog: Sequence[Tag] = (),
-        locations: Sequence[LocationStatus] = (),
+        media_libraries: Sequence[MediaLibraryStatus] = (),
         activity: ActivityTracker | None = None,
     ) -> None:
         super().__init__()
@@ -565,28 +565,28 @@ class PhotoWindow(QMainWindow):
         outer_layout.addWidget(self.status, 0)
         self.setCentralWidget(outer)
 
-        # Fase B (B.5b): los overlays de ayuda y ubicaciones arrancan ocultos
+        # Fase B (B.5b): los overlays de ayuda y bibliotecas arrancan ocultos
         # y no se construyen hasta que el usuario los abre. Las propiedades
-        # ``help_overlay``/``locations_overlay`` mantienen la API de siempre
+        # ``help_overlay``/``libraries_overlay`` mantienen la API de siempre
         # y los crean bajo demanda con el tema y los datos vigentes.
         self._help_overlay: HelpOverlay | None = None
-        self._locations_overlay: LocationsOverlay | None = None
+        self._libraries_overlay: LibrariesOverlay | None = None
 
-        # Panel de ubicaciones (ADR 0010, Decisión 7): los datos salen del
+        # Panel de bibliotecas (ADR 0010, Decisión 7): los datos salen del
         # catálogo vía la app real; en demo y pruebas, vacío. Se guardan aquí
         # para que el overlay, si llega a crearse, nazca ya con las filas
         # correctas sin pagar el coste durante el arranque.
-        self._locations = tuple(locations)
+        self._media_libraries = tuple(media_libraries)
 
-        # Banner de ubicaciones no disponibles (T4.2): sus textos son puros
-        # (presentation.location_banner_text y location_banner_parts) y solo
+        # Banner de bibliotecas no disponibles (T4.2): sus textos son puros
+        # (presentation.library_banner_text y library_banner_parts) y solo
         # aparece si algo falta. No es permanente: se autocierra a los 30 s,
-        # y Esc (o la «✕») lo cierra antes; ``:locations`` reabre el panel.
-        self.banner = LocationBanner(self.content)
-        self.banner.opened.connect(self._toggle_locations)
+        # y Esc (o la «✕») lo cierra antes; ``:libraries`` reabre el panel.
+        self.banner = LibraryBanner(self.content)
+        self.banner.opened.connect(self._toggle_libraries)
         self.banner.geometry_changed.connect(self._layout_content)
         self.banner.dismissed.connect(self._banner_dismissed)
-        self._refresh_location_banner(photos)
+        self._refresh_library_banner(photos)
 
         self._update_empty_state()
         self.grid.currentItemChanged.connect(self._on_current_changed)
@@ -652,11 +652,11 @@ class PhotoWindow(QMainWindow):
         return self._help_overlay
 
     @property
-    def locations_overlay(self) -> LocationsOverlay:
-        """Panel de ubicaciones, creado la primera vez que se consulta."""
-        if self._locations_overlay is None:
-            self._ensure_locations_overlay()
-        return self._locations_overlay
+    def libraries_overlay(self) -> LibrariesOverlay:
+        """Panel de bibliotecas, creado la primera vez que se consulta."""
+        if self._libraries_overlay is None:
+            self._ensure_libraries_overlay()
+        return self._libraries_overlay
 
     def _ensure_help_overlay(self) -> None:
         """Construye el overlay de ayuda oculto, con el tema ya vigente."""
@@ -664,12 +664,14 @@ class PhotoWindow(QMainWindow):
             self._help_overlay = HelpOverlay(self)
             self._help_overlay.hide()
 
-    def _ensure_locations_overlay(self) -> None:
-        """Construye el panel de ubicaciones con los datos ya guardados."""
-        if self._locations_overlay is None:
-            self._locations_overlay = LocationsOverlay(self)
-            self._locations_overlay.set_locations(location_rows(self._locations))
-            self._locations_overlay.hide()
+    def _ensure_libraries_overlay(self) -> None:
+        """Construye el panel de bibliotecas con los datos ya guardados."""
+        if self._libraries_overlay is None:
+            self._libraries_overlay = LibrariesOverlay(self)
+            self._libraries_overlay.set_libraries(
+                library_rows(self._media_libraries)
+            )
+            self._libraries_overlay.hide()
 
     def retheme(self) -> None:
         palette = app_palette()
@@ -686,8 +688,8 @@ class PhotoWindow(QMainWindow):
         # si algún día existen, el creado después ya recibe el tema vigente.
         if self._help_overlay is not None:
             self._help_overlay.retheme()
-        if self._locations_overlay is not None:
-            self._locations_overlay.retheme()
+        if self._libraries_overlay is not None:
+            self._libraries_overlay.retheme()
         self.banner.retheme()
         for label in self.findChildren(QLabel):
             if label.property("fotoMuted"):
@@ -1134,24 +1136,24 @@ class PhotoWindow(QMainWindow):
         self._library_loading = loading
         self._update_empty_state()
 
-    def _refresh_location_banner(self, photos: list[Photo]) -> None:
-        """Recompone el banner de ubicaciones ausentes (ADR 0010, Decisión 6).
+    def _refresh_library_banner(self, photos: list[Photo]) -> None:
+        """Recompone el banner de bibliotecas ausentes (ADR 0010, Decisión 6).
 
         Usa las mismas funciones puras que ``set_library``. Tras la fase 2
         hay que repetirlo con la biblioteca completa: con solo las favoritas
-        de la fase 1 el recuento de «fotos no visibles» saldría corto.
+        de la fase 1 el recuento de «medios no visibles» saldría corto.
 
         El cierre del aviso es definitivo (Esc, «✕» o autocierre): una
         recarga —por ejemplo la de ``:filter``— actualiza el texto y el
         estado, pero no vuelve a mostrarlo. Si se mostrara, ``_dismissed``
         seguiría a ``True`` y ni Esc ni el autocierre podrían cerrarlo.
-        ``:locations`` sigue disponible para consultar el estado.
+        ``:libraries`` sigue disponible para consultar el estado.
         """
-        self._banner_text = location_banner_text(self._locations, photos)
+        self._banner_text = library_banner_text(self._media_libraries, photos)
         if self.banner.is_dismissed():
             self.banner.hide()
             return
-        banner_parts = location_banner_parts(self._locations, photos)
+        banner_parts = library_banner_parts(self._media_libraries, photos)
         if self._banner_text and banner_parts is not None:
             self.banner.set_contents(*banner_parts, self._banner_text)
             self.banner.show()
@@ -1163,7 +1165,7 @@ class PhotoWindow(QMainWindow):
         photos: list[Photo],
         *,
         tags: Sequence[Tag] = (),
-        locations: Sequence[LocationStatus] = (),
+        media_libraries: Sequence[MediaLibraryStatus] = (),
         initial_filter: FilterExpr | None = None,
         filter_keys: frozenset[str] | None = None,
         filter_input: str = "",
@@ -1173,9 +1175,9 @@ class PhotoWindow(QMainWindow):
         """Sustituye la biblioteca cargada por el worker (T2.3, ADR 0011).
 
         Recibe de una vez el vocabulario de etiquetas y el estado de
-        ubicaciones del catálogo, recompone el banner de ubicaciones no
+        bibliotecas del catálogo, recompone el banner de bibliotecas no
         disponibles (ADR 0010, Decisión 6) con las mismas funciones puras
-        de presentación y el panel de ubicaciones, y delega el populate en
+        de presentación y el panel de bibliotecas, y delega el populate en
         ``set_photos``. Es la vía del arranque progresivo: durante la
         carga la ventana solo tuvo el estado de carga (T2.2).
 
@@ -1190,9 +1192,9 @@ class PhotoWindow(QMainWindow):
         """
         self.tag_catalog = tuple(tags)
         # Fase B: la fase 1 solo actualiza los datos y el banner; el panel
-        # de ubicaciones se construye bajo demanda con estos mismos datos.
-        self._locations = tuple(locations)
-        self._refresh_location_banner(photos)
+        # de bibliotecas se construye bajo demanda con estos mismos datos.
+        self._media_libraries = tuple(media_libraries)
+        self._refresh_library_banner(photos)
         self._layout_content()
         self.set_photos(
             photos,
@@ -1348,7 +1350,7 @@ class PhotoWindow(QMainWindow):
             content_w = width
             self.panel.hide()
 
-        # El banner de ubicaciones ausentes encabeza la zona de rejilla como
+        # El banner de bibliotecas ausentes encabeza la zona de rejilla como
         # una tarjeta con margen: su altura se descuenta de la rejilla y del
         # visor, nunca del panel. Se decide por estado (_banner_text y si no
         # está descartado), no por ``isVisible()``: la visibilidad efectiva
@@ -1422,16 +1424,16 @@ class PhotoWindow(QMainWindow):
         # Consultas que no deben construir un overlay que aún no existe.
         if self._help_overlay is not None and self._help_overlay.isVisible():
             self._center_overlay(self._help_overlay, max_width=960, max_height=820)
-        if self._locations_overlay is not None and self._locations_overlay.isVisible():
-            self._center_overlay(self._locations_overlay)
+        if self._libraries_overlay is not None and self._libraries_overlay.isVisible():
+            self._center_overlay(self._libraries_overlay)
 
     def _center_overlay(
         self, overlay: QWidget, *, max_width: int = 760, max_height: int = 760
     ) -> None:
-        """Centra un overlay informativo (ayuda, ubicaciones) sobre el contenido.
+        """Centra un overlay informativo (ayuda, bibliotecas) sobre el contenido.
 
         La ayuda usa ``max_width=960`` y ``max_height=820`` (§ 2.4 del plan de
-        ayuda); el panel de ubicaciones conserva su máximo de 760. Los
+        ayuda); el panel de bibliotecas conserva su máximo de 760. Los
         márgenes de 64 px y los mínimos 320×260 son comunes.
         """
         content_rect = self.content.geometry()
@@ -1740,15 +1742,15 @@ class PhotoWindow(QMainWindow):
     def _open_if_available(self, photo: Photo) -> bool:
         """Guardia T4.3: las acciones que exigen el fichero no abren nada.
 
-        Las fotos fantasma (ubicación desmontada) se muestran con sus datos
+        Las fotos fantasma (biblioteca desmontada) se muestran con sus datos
         del catálogo, pero ampliarlas a tamaño real exige el fichero: mensaje
         claro en la barra y sin visor.
         """
         if photo.available:
             return True
         where = (
-            f" · ubicación «{photo.canonical_location}»"
-            if photo.canonical_location
+            f" · biblioteca «{photo.canonical_library}»"
+            if photo.canonical_library
             else ""
         )
         self.status.show_message(f"el fichero no está disponible{where}", 3500)
@@ -2105,9 +2107,9 @@ class PhotoWindow(QMainWindow):
             # el foco vuelve a la rejilla. La ayuda abre al inicio (Globales).
             self._toggle_help(contextual=False)
             return
-        if command == "locations":
-            # Estado de las ubicaciones de la biblioteca (ADR 0010, Decisión 7).
-            self._toggle_locations()
+        if command == "libraries":
+            # Estado de las bibliotecas de medios (ADR 0010, Decisión 7).
+            self._toggle_libraries()
             return
         if command == "sort" or command.startswith("sort "):
             key = command[4:].strip()
@@ -2287,14 +2289,14 @@ class PhotoWindow(QMainWindow):
             if action in ("escape", "help", "close"):
                 self._toggle_help()
             return
-        if self._locations_overlay is not None and self._locations_overlay.isVisible():
+        if self._libraries_overlay is not None and self._libraries_overlay.isVisible():
             if action in ("escape", "close"):
-                self._toggle_locations()
+                self._toggle_libraries()
                 return
             if action != "help":
                 return
-            # ``?`` cierra ubicaciones y sigue al handler de ayuda (A4).
-            self._toggle_locations()
+            # ``?`` cierra bibliotecas y sigue al handler de ayuda (A4).
+            self._toggle_libraries()
         if self.status.prompt_active:
             if action == "escape":
                 self._handle_escape()
@@ -2445,10 +2447,10 @@ class PhotoWindow(QMainWindow):
         else:
             # Un solo overlay abierto a la vez (docs/diseno-ui.md).
             if (
-                self._locations_overlay is not None
-                and self._locations_overlay.isVisible()
+                self._libraries_overlay is not None
+                and self._libraries_overlay.isVisible()
             ):
-                self._locations_overlay.hide()
+                self._libraries_overlay.hide()
             # La sección se deduce antes de mover el foco al overlay: es el
             # foco y la vista del momento los que deciden (§ 2.1). ``:help``
             # pide contextual=False: viene de la línea de comandos y, al
@@ -2474,24 +2476,24 @@ class PhotoWindow(QMainWindow):
     def _banner_dismissed(self) -> None:
         """El aviso se cerró (Esc, «✕» o autocierre de 30 s)."""
         self.status.show_message(
-            "aviso de ubicaciones cerrado · :locations lo reabre", 3000
+            "aviso de bibliotecas cerrado · :libraries lo reabre", 3000
         )
 
-    def _toggle_locations(self) -> None:
-        """Panel de ubicaciones: clic en el banner o comando ``:locations``."""
+    def _toggle_libraries(self) -> None:
+        """Panel de bibliotecas: clic en el banner o comando ``:libraries``."""
         # B.5b: mismo criterio que en la ayuda: solo se crea al abrirlo.
-        if self._locations_overlay is not None and self._locations_overlay.isVisible():
-            self._locations_overlay.hide()
+        if self._libraries_overlay is not None and self._libraries_overlay.isVisible():
+            self._libraries_overlay.hide()
             self._hide_content_blocker()
             self._focus_current_view()
         else:
             if self._help_overlay is not None and self._help_overlay.isVisible():
                 self._toggle_help()
-            self._center_overlay(self.locations_overlay)
+            self._center_overlay(self.libraries_overlay)
             self._show_content_blocker()
-            self.locations_overlay.show()
-            self.locations_overlay.raise_()
-            self.locations_overlay.setFocus()
+            self.libraries_overlay.show()
+            self.libraries_overlay.raise_()
+            self.libraries_overlay.setFocus()
 
     def _apply_photo_update(self, photo: Photo) -> None:
         """Aplica una ``Photo`` a todas sus proyecciones (A1).

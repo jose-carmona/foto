@@ -46,7 +46,7 @@ inspeccionarla y migrarla con herramientas estándar.
   de seguridad que yo configure y las consultas de geocodificación inversa
   (Nominatim), limitadas a las fotos con GPS y desactivables.
 - **Componentes reemplazables.** El catálogo es reconstruible en lo que deriva
-  del contenido (fotos, ubicaciones, metadatos, lugares); las etiquetas y los
+  del contenido (fotos, bibliotecas, metadatos, lugares); las etiquetas y los
   favoritos no se regeneran desde disco, así que se respaldan con `foto-export`
   (y la copia de la Fase 3 los cubrirá).
 
@@ -233,10 +233,10 @@ foto/
     `.photoslibrary` (solo `originals/`), metainformación obligatoriamente
     externa y la fase `apple-import` de favoritos y personas.
   - `0000-terminologia.md` — terminología: biblioteca / media library, definición, glosario y renombrado.
-  - `0010-bibliotecas-distribuidas.md` — la biblioteca en varias ubicaciones
-    con nombre: declaración en config v2, sincronización config ↔ catálogo,
-    esquema v6 del catálogo, indexado y prune multi-ubicación, tolerancia
-    a ubicaciones ausentes y retirada de `library.toml`.
+  - `0010-bibliotecas-distribuidas.md` — una biblioteca por raíz declarada:
+    declaración en config v3, sincronización config ↔ catálogo, esquema v8
+    del catálogo, indexado y prune multi-biblioteca, tolerancia a
+    bibliotecas ausentes y retirada del descriptor de biblioteca.
 
 ## UI
 
@@ -248,8 +248,8 @@ activa. Pide solo las miniaturas visibles a un pool de trabajo y las guarda en
 el directorio de metainformación (`thumbs/`); el visor decodifica el original
 en segundo plano. La búsqueda `/` y las ordenaciones `:sort` se aplican contra
 lo cargado del índice; `g m` abre la ubicación en el navegador y `?` abre la
-ayuda integrada. Con una ubicación ausente (USB desmontado) la ventana se
-degrada y avisa —banner, `:locations` y fotos fantasma—; ver «Tolerancia» más
+ayuda integrada. Con una biblioteca ausente (USB desmontado) la ventana se
+degrada y avisa —banner, `:libraries` y fotos fantasma—; ver «Tolerancia» más
 abajo ([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)).
 
 ```sh
@@ -271,14 +271,14 @@ mano en `config.toml`).
 `PYTHONPATH=src .venv/bin/python -m foto.ui.prototype` abre la demo con fotos
 falsas para revisar la interfaz sin tocar discos.
 
-## Ubicaciones: configuración, biblioteca y metainformación
+## Bibliotecas: declaración, catálogo y metainformación
 
 La biblioteca se declara **solo en `config.toml`**
 ([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)): `[[media_library]]`
 en `version = 3` (los formatos antiguos `[library].path` en v1 y
 `[[library.locations]]` en v2 se convierten al leer, con un aviso único);
 `--library` y `FOTO_LIBRARY` ya no existen (definir esta variable
-es un error explícito). Para el resto de ubicaciones se mantiene el patrón:
+es un error explícito). Para el resto de cadenas se mantiene el patrón:
 **override CLI → variable de entorno → `config.toml` → valor por defecto**
 ([ADR 0008](docs/adr/0008-resolucion-de-ubicaciones.md)). Los cuatro
 binarios (`foto`, `foto-index`, `foto-export`, `foto-import`) comparten los
@@ -288,7 +288,7 @@ mismos resolutores en `storage/resolver.py`.
 | --- | --- | --- |
 | Configuración | `--config` → `FOTO_CONFIG` | `platformdirs.user_config_dir("foto")/config.toml` |
 | Biblioteca | `[[media_library]]` de `config.toml` (única fuente, ADR 0010; sin CLI ni entorno) | diálogo de primera ejecución (solo UI) |
-| Metainformación | `--metadata` → `FOTO_METADATA` → `[metadata].path` | `<única ubicación declarada>/.foto`; con varias, obligatorio concretarla |
+| Metainformación | `--metadata` → `FOTO_METADATA` → `[metadata].path` | `<única biblioteca declarada>/.foto`; con varias, obligatorio concretarla |
 
 - El override de metadatos redirige el **directorio completo**:
   `catalog.sqlite`, `thumbs/`, `index.lock` y `exports/` viven juntos ahí
@@ -297,11 +297,11 @@ mismos resolutores en `storage/resolver.py`.
   vacío lo inicializa `foto-index` (crea ahí el catálogo) y apuntar a uno
   con un `library.toml` previo lo ignora: el descriptor ya no existe
   (ADR 0010) y los ficheros huérfanos no se borran ni se leen.
-- La referencia de ubicaciones es la tabla `locations` del catálogo
-  (esquema v7): `foto-index` la sincroniza con la config al arrancar —
-  registra las ubicaciones nuevas y marca `deleted` las quitadas de la
+- La referencia de bibliotecas es la tabla `media_libraries` del catálogo
+  (esquema v8): `foto-index` la sincroniza con la config al arrancar —
+  registra las bibliotecas nuevas y marca `deleted` las quitadas de la
   config, sin borrar nada (la limpieza de filas es de `--prune`); una
-  ubicación ausente (USB desmontado) avisa y se degrada, jamás se da de
+  biblioteca ausente (USB desmontado) avisa y se degrada, jamás se da de
   baja por estar desconectada.
 - `[metadata]` es opt-in: un `config.toml` nuevo creado por la app no la
   incluye y `save_config` nunca la escribe ni la reordena. Se edita a mano:
@@ -338,7 +338,7 @@ mismos resolutores en `storage/resolver.py`.
   tier = "archive"
 
   [metadata]
-  # Único para TODAS las ubicaciones; con varias es obligatorio.
+  # Único para TODAS las bibliotecas; con varias es obligatorio.
   ```
 
 - Si la biblioteca es un paquete de Apple Photos (`.photoslibrary`), la
@@ -346,40 +346,40 @@ mismos resolutores en `storage/resolver.py`.
   cadena ([ADR 0009](docs/adr/0009-indexado-apple-photos.md)): el nivel por
   defecto `<biblioteca>/.foto` y cualquier override que apunte dentro fallan
   con un error explícito que pide una ruta externa. La regla se aplica por
-  ubicación: con varias declaradas, ninguna raíz puede ser un paquete cuyo
+  biblioteca: con varias declaradas, ninguna raíz puede ser un paquete cuyo
   interior reciba la metainformación (ADR 0010).
-- La metainformación tampoco puede caer dentro de una ubicación
+- La metainformación tampoco puede caer dentro de una biblioteca
   `tier = "archive"` (error duro, ADR 0010): el catálogo debe vivir en un
   disco siempre disponible.
 
 ### Tolerancia: qué se ve cuando el USB no está
 
-Al abrir `foto` con una ubicación declarada ausente (USB desmontado), la
+Al abrir `foto` con una biblioteca declarada ausente (USB desmontado), la
 ventana no se bloquea: se degrada y avisa (ADR 0010, Decisión 6).
 
-- **Banner sobre la rejilla** con el formato del ADR: «Ubicación «usb» no
-  disponible: /Volumes/FotoVault. 1 234 fotos no visibles». Un clic en el
-  banner, o el comando `:locations`, abre el panel con el estado de cada
-  ubicación (nombre, tier, ruta, estado y nº de fotos). La ayuda integrada
+- **Banner sobre la rejilla** con el formato del ADR: «Biblioteca «usb» no
+  disponible: /Volumes/FotoVault. 1 234 medios no visibles». Un clic en el
+  banner, o el comando `:libraries`, abre el panel con el estado de cada
+  biblioteca (nombre, tier, ruta, estado y nº de medios). La ayuda integrada
   (`?`) lo documenta.
-- **Las fotos de esa ubicación se muestran como *placeholders*** con fecha,
+- **Las fotos de esa biblioteca se muestran como *placeholders*** con fecha,
   cámara, etiquetas y favorito del catálogo; la miniatura sale de la caché
   (`thumbs/`) si existe. Solo existen en la vista: el catálogo no cambia.
 - **Favoritos y etiquetas siguen funcionando** (todo son metadatos del
   catálogo, ADR 0006); filtrar con `:filter` y buscar también.
 - **Las acciones que exigen el fichero se desactivan con mensaje claro**:
   abrir la foto en el visor muestra «el fichero no está disponible ·
-  ubicación «usb»».
+  biblioteca «usb»».
 - **El refresco de disponibilidad es manual** (Decisión 6, sin watcher en
   `/Volumes`): monta el volumen y reabre `foto`.
 - **La metainformación es el único error duro**: sin catálogo no hay sesión
-  (la UI pide ejecutar `foto-index`); cualquier otra ubicación ausente no
+  (la UI pide ejecutar `foto-index`); cualquier otra biblioteca ausente no
   bloquea nunca.
 
-Quitar una ubicación de la config y ejecutar `foto-index` la da de baja
+Quitar una biblioteca de la config y ejecutar `foto-index` la da de baja
 (estado `deleted`) junto a sus filas: no se borra nada —ni filas ni
 ficheros—; `--prune` limpia solo filas del catálogo transcurrida la ventana
-`--prune-after`, y re-declararla y escanear la restaura. Una ubicación
+`--prune-after`, y re-declararla y escanear la restaura. Una biblioteca
 reactivada cuyo escaneo aún no ha corrido se muestra vacía (sus filas siguen
 `deleted` hasta que el escaneo las repuebla).
 
@@ -455,7 +455,7 @@ hace visibles las altas y bajas masivas en el resumen (`--json`).
 `foto-index` es un proceso de una sola pasada, independiente de Qt, que recorre
 la biblioteca y mantiene el catálogo SQLite en el directorio de
 metainformación. Identifica cada foto por el SHA-256 de sus bytes: dos copias
-idénticas son una foto con dos ubicaciones. No modifica, mueve ni borra
+idénticas son una foto presente en dos bibliotecas. No modifica, mueve ni borra
 originales; solo escribe en el directorio de metainformación.
 
 Con la biblioteca declarada en `config.toml` (`[[media_library]]`,
@@ -477,14 +477,14 @@ Opciones principales:
 
 | Opción | Comportamiento |
 | --- | --- |
-| `--metadata PATH` | Directorio de metainformación; por defecto `<única ubicación>/.foto`. |
+| `--metadata PATH` | Directorio de metainformación; por defecto `<única biblioteca>/.foto`. |
 | `--config PATH` | Fichero de configuración global. |
 | `--full` | Rehashea y reextrae todo; reintenta también los lugares en `error`. |
 | `--skip FASE` | Excluye una fase del pipeline (`scan`, `geocode`); repetible. |
-| `--prune` | Borra filas del catálogo —nunca ficheros—: filas `missing` antiguas de ubicaciones escaneadas, filas `deleted` de ubicaciones dadas de baja y fotos huérfanas. |
+| `--prune` | Borra filas del catálogo —nunca ficheros—: filas `missing` antiguas de bibliotecas escaneadas, filas `deleted` de bibliotecas dadas de baja y fotos huérfanas. |
 | `--prune-after DAYS` | Antigüedad mínima para `--prune`; 30 por defecto. |
 | `--dry-run` | No escribe nada ni toca la red; simula sobre una copia en memoria (incluido el diff de sincronización). |
-| `--json` | Resumen JSON en stdout, segmentado por fases, con el bloque `locations` (altas, bajas, reactivadas, cambios, escaneadas, no disponibles); los logs van a stderr. |
+| `--json` | Resumen JSON en stdout, segmentado por fases, con el bloque `media_libraries` (altas, bajas, reactivadas, cambios, escaneadas, no disponibles); los logs van a stderr. |
 | `--quiet` / `--verbose` | Menos o más detalle en los logs. |
 
 El resumen de texto distingue lo que se ha procesado de lo que ha cambiado, y
@@ -493,7 +493,7 @@ segmenta el trabajo por fase:
 ```text
 Indexado full: ok
   escaneados=6 sin_cambios=6 nuevas=0 modificadas=0 ausentes=0
-  fotos=6 ubicaciones=6 duplicadas=0 metadatos_extraidos=6 pendientes_metadatos=0
+  fotos=6 bibliotecas=6 duplicadas=0 metadatos_extraidos=6 pendientes_metadatos=0
   ficheros_hasheados=6 bytes_hasheados=5098349 errores=0 duración=0.319s
   geocode: candidatas=6 geocodificadas=6 con_error=0 cacheadas=0 peticiones=4
 ```
@@ -520,22 +520,24 @@ La biblioteca se declara solo en `config.toml`
 ([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)): `[[media_library]]`
 en `version = 3` (los formatos antiguos `[library].path` y
 `[[library.locations]]` se convierten al leer). `--library` ya no existe
-y `FOTO_LIBRARY` definida es un error explícito. El fichero de configuración,
+y la variable de entorno histórica de biblioteca definida es un error
+explícito. El fichero de configuración,
 con `--config` → `FOTO_CONFIG` → `platformdirs`.
 
-Con varias ubicaciones declaradas, `foto-index` sincroniza la declaración
+Con varias bibliotecas declaradas, `foto-index` sincroniza la declaración
 con el catálogo al arrancar (altas, cambios, bajas con filas marcadas
 `deleted` y reactivaciones; idempotente y reportado en el bloque
-`locations` de `--json`) y después recorre solo las ubicaciones disponibles:
-una ausente (USB desmontado) avisa por stderr y no es error (salida 0); sus
-filas no se tocan y jamás se da de baja por estar desconectada.
+`media_libraries` de `--json`) y después recorre solo las bibliotecas
+disponibles: una ausente (USB desmontado) avisa por stderr y no es error
+(salida 0); sus filas no se tocan y jamás se da de baja por estar
+desconectada.
 
-Códigos de salida: `0` éxito (una ubicación ausente no es error), `1` error
+Códigos de salida: `0` éxito (una biblioteca ausente no es error), `1` error
 no fatal o recorrido parcial, `2` configuración o esquema inválidos
 (incluida metainformación no disponible), `3` otro indexador tiene el lock
 y `130` interrupción con `SIGINT`.
 
-Si `exiftool` no está instalado, el indexado de hashes y ubicaciones funciona
+Si `exiftool` no está instalado, el indexado de hashes y bibliotecas funciona
 igual y los metadatos quedan `pending`; se completan en la siguiente pasada
 cuando esté disponible. Lo mismo vale para el lugar: una foto con coordenadas
 GPS ya leídas se geocodifica aunque no haya extractor, y las que no las tengan
@@ -650,7 +652,7 @@ lock (solo import), `130` interrupción con `SIGINT`.
 - Python 3.12 o superior
 - PySide6
 - Linux con Wayland (probado en Omarchy/Hyprland) o macOS
-- `exiftool` opcional: sin él se indexan hashes y ubicaciones, pero los
+- `exiftool` opcional: sin él se indexan hashes y bibliotecas, pero los
   metadatos quedan pendientes
 
 ## Licencia

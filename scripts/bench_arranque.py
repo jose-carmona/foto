@@ -77,7 +77,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from foto.storage.catalog import CATALOG_FILE_NAME, Catalog
-from foto.storage.config import Location
+from foto.storage.config import MediaLibrary
 from foto.storage.tags import connect_read_write, toggle_favorite
 from foto.ui.app import MainWindow, load_photos
 
@@ -105,10 +105,10 @@ def _construir_biblioteca(raiz: Path, fotos: int, originales: bool) -> Path:
     """
     metadata = raiz / ".foto"
     metadata.mkdir(parents=True)
-    declared = (Location("default", raiz, "fast"),)
-    catalog = Catalog.open(metadata / CATALOG_FILE_NAME, declared_locations=declared)
+    declared = (MediaLibrary("default", raiz, "fast"),)
+    catalog = Catalog.open(metadata / CATALOG_FILE_NAME, declared_media_libraries=declared)
     try:
-        location_id = catalog.insert_named_location(
+        media_library_id = catalog.insert_named_media_library(
             name="default", path=raiz, tier="fast", now=NOW
         )
         base = datetime(2015, 1, 1, tzinfo=UTC)
@@ -148,7 +148,7 @@ def _construir_biblioteca(raiz: Path, fotos: int, originales: bool) -> Path:
             rel_path = f"{captura.year}/{captura.month:02d}/IMG_{index:05d}.jpg"
             size = 2_000_000 + (index % 50) * 100_000
             catalog.insert_file(
-                location_id=location_id,
+                media_library_id=media_library_id,
                 rel_path=rel_path,
                 photo_hash=photo_hash,
                 size=size,
@@ -729,11 +729,11 @@ def main() -> None:
 
 def _config(raiz: Path):
     """AppConfig mínima coherente con la biblioteca sintética (v3)."""
-    from foto.storage.config import AppConfig, Location
+    from foto.storage.config import AppConfig, MediaLibrary
 
     return AppConfig(
         config_path=raiz / "config.toml",
-        locations=(Location("default", raiz, "fast"),),
+        media_libraries=(MediaLibrary("default", raiz, "fast"),),
         version=3,
     )
 

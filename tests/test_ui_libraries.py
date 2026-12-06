@@ -1,6 +1,6 @@
 """Tolerancia en la ventana (T4.2, T4.3, T4.4; ADR 0010, Decisión 6 y 7).
 
-Banner de ubicaciones no disponibles, panel ``:locations``, visor bloqueado
+Banner de bibliotecas no disponibles, panel ``:libraries``, visor bloqueado
 para las fotos fantasma y favoritos/etiquetas offline. El nivel de carga
 (sin Qt) está en ``tests/test_ui_tolerancia.py``.
 """
@@ -16,10 +16,10 @@ from PySide6.QtWidgets import QToolButton
 from foto.core.filter_query import parse_filter
 from foto.core.hashing import hash_bytes
 from foto.storage.catalog import Catalog
-from foto.storage.config import AppConfig, Location
+from foto.storage.config import AppConfig, MediaLibrary
 from foto.storage.tags import connect_read_write, toggle_favorite
 from foto.ui import app as app_module
-from foto.ui.app import load_locations, load_photos, load_tags
+from foto.ui.app import load_libraries, load_photos, load_tags
 from foto.ui.window import PhotoWindow
 from tests.conftest import write_image
 
@@ -50,28 +50,28 @@ def library(tmp_path) -> Path:
     metadata = tmp_path / "foto-meta"
     metadata.mkdir()
     declared = (
-        Location("ssd", ssd, "fast"),
-        Location("usb", usb, "archive"),
+        MediaLibrary("ssd", ssd, "fast"),
+        MediaLibrary("usb", usb, "archive"),
     )
-    catalog = Catalog.open(metadata / "catalog.sqlite", declared_locations=declared)
+    catalog = Catalog.open(metadata / "catalog.sqlite", declared_media_libraries=declared)
     try:
         ids = {
-            location.name: catalog.insert_named_location(
-                name=location.name,
-                path=location.path,
-                tier=location.tier,
+            library.name: catalog.insert_named_media_library(
+                name=library.name,
+                path=library.path,
+                tier=library.tier,
                 now=NOW,
             )
-            for location in declared
+            for library in declared
         }
-        for location_name, rel_path, data in (
+        for media_library_name, rel_path, data in (
             ("ssd", "2024/una.jpg", SSD_DATA),
             ("usb", "archivos/tres.jpg", USB_DATA),
         ):
             photo_hash = f"sha256:{hash_bytes(data)}"
             catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
             catalog.insert_file(
-                location_id=ids[location_name],
+                media_library_id=ids[media_library_name],
                 rel_path=rel_path,
                 photo_hash=photo_hash,
                 size=len(data),
@@ -99,7 +99,7 @@ def _window(qapp, library) -> PhotoWindow:
         load_photos(ssd, metadata),
         tag_connection=connect_read_write(metadata / "catalog.sqlite"),
         tag_catalog=load_tags(ssd, metadata),
-        locations=load_locations(metadata),
+        media_libraries=load_libraries(metadata),
     )
 
 
@@ -115,7 +115,7 @@ def _select(window: PhotoWindow, name: str) -> None:
 
 
 # ----------------------------------------------------------------------
-# T4.2 — banner de estado y panel de ubicaciones
+# T4.2 — banner de estado y panel de bibliotecas
 # ----------------------------------------------------------------------
 def test_banner_lists_the_unavailable_location_and_opens_the_panel(qapp, library):
     window = _window(qapp, library)
@@ -123,16 +123,16 @@ def test_banner_lists_the_unavailable_location_and_opens_the_panel(qapp, library
 
     assert window.banner.isVisible()
     text = window.banner.text()
-    assert "Ubicación «usb» no disponible" in text
+    assert "Biblioteca «usb» no disponible" in text
     assert "1 medio no visible" in text
 
-    # El banner abre el panel (clic); el comando ``:locations`` es la vía de
+    # El banner abre el panel (clic); el comando ``:libraries`` es la vía de
     # teclado y se comprueba en el test siguiente.
     window.banner.opened.emit()
-    assert window.locations_overlay.isVisible()
+    assert window.libraries_overlay.isVisible()
 
     window._dispatch("escape")
-    assert not window.locations_overlay.isVisible()
+    assert not window.libraries_overlay.isVisible()
     window.close()
 
 
@@ -141,12 +141,12 @@ def test_banner_is_hidden_when_every_location_is_available(qapp, library):
     metadata = library / "foto-meta"
     # Vuelve a montar el USB: las dos ubicaciones quedan disponibles.
     (library / "desmontado").rename(library / "usb")
-    locations = load_locations(metadata)
-    assert all(location.available for location in locations)
+    media_libraries = load_libraries(metadata)
+    assert all(library.available for library in media_libraries)
 
     window = PhotoWindow(
         load_photos(ssd, metadata),
-        locations=locations,
+        media_libraries=media_libraries,
     )
     window.show()
 
@@ -159,7 +159,7 @@ def test_banner_has_no_mouse_only_actions_and_keeps_the_adr_text(qapp, library):
     window.show()
 
     # La app es teclado primero: sin botones que exijan el ratón para
-    # revisar o cerrar; ``:locations`` abre el panel y Esc cierra el aviso.
+    # revisar o cerrar; ``:libraries`` abre el panel y Esc cierra el aviso.
     buttons = [
         button
         for button in window.banner.findChildren(QToolButton)
@@ -168,7 +168,7 @@ def test_banner_has_no_mouse_only_actions_and_keeps_the_adr_text(qapp, library):
     assert [button.text() for button in buttons] == ["✕"]    # El texto completo del ADR queda disponible (tooltip, accesibilidad,
     # pruebas) aunque la tarjeta muestre el titular y el detalle por partes.
     text = window.banner.text()
-    assert "Ubicación «usb» no disponible" in text
+    assert "Biblioteca «usb» no disponible" in text
     assert "1 medio no visible" in text
     assert window.banner.accessibleDescription() == text
     window.close()
@@ -221,7 +221,7 @@ def test_dismissed_banner_does_not_reappear_after_a_filter_reload(
         ssd,
         AppConfig(
             config_path=library / "config.toml",
-            locations=(Location("default", ssd, "fast"),),
+            media_libraries=(MediaLibrary("default", ssd, "fast"),),
             version=3,
         ),
         metadata,
@@ -230,9 +230,9 @@ def test_dismissed_banner_does_not_reappear_after_a_filter_reload(
         window.show()
         photos = load_photos(ssd, metadata)
         tags = load_tags(ssd, metadata)
-        locations = load_locations(metadata)
+        media_libraries = load_libraries(metadata)
         app_module.MainWindow._on_library_loaded(
-            window, photos, tags, locations, len(photos), False
+            window, photos, tags, media_libraries, len(photos), False
         )
         assert window.banner.isVisible()
         assert "usb" in window._banner_text
@@ -248,7 +248,7 @@ def test_dismissed_banner_does_not_reappear_after_a_filter_reload(
         window._filter_pending_expr = parse_filter("#fav")
         window._filter_pending_input = "#fav"
         app_module.MainWindow._on_filter_loaded(
-            window, photos, tags, locations, len(photos), False
+            window, photos, tags, media_libraries, len(photos), False
         )
 
         assert window._banner_text and "usb" in window._banner_text
@@ -256,9 +256,9 @@ def test_dismissed_banner_does_not_reappear_after_a_filter_reload(
         assert not window.banner.isVisible()
         assert not window.banner._autohide.isActive()
         # El estado sigue consultable por teclado.
-        window._toggle_locations()
-        assert window.locations_overlay.isVisible()
-        assert "usb" in window.locations_overlay.body.toPlainText()
+        window._toggle_libraries()
+        assert window.libraries_overlay.isVisible()
+        assert "usb" in window.libraries_overlay.body.toPlainText()
     finally:
         window.close()
 
@@ -288,14 +288,14 @@ def test_locations_command_toggles_the_panel(qapp, library):
     window = _window(qapp, library)
     window.show()
 
-    window._run_command("locations")
-    assert window.locations_overlay.isVisible()
-    html = window.locations_overlay.body.toHtml()
+    window._run_command("libraries")
+    assert window.libraries_overlay.isVisible()
+    html = window.libraries_overlay.body.toHtml()
     assert "ssd" in html and "usb" in html
     assert "no disponible" in html
 
     window._dispatch("escape")
-    assert not window.locations_overlay.isVisible()
+    assert not window.libraries_overlay.isVisible()
     window.close()
 
 
@@ -304,28 +304,28 @@ def test_help_opens_over_locations(qapp, library):
     window = _window(qapp, library)
     window.show()
     try:
-        window._run_command("locations")
-        assert window.locations_overlay.isVisible()
+        window._run_command("libraries")
+        assert window.libraries_overlay.isVisible()
 
         window._dispatch("help")
 
         assert window.help_overlay.isVisible()
-        assert not window.locations_overlay.isVisible()
+        assert not window.libraries_overlay.isVisible()
     finally:
         window.close()
 
 
 def test_escape_closes_locations_without_opening_help(qapp, library):
-    """Esc solo cierra ubicaciones: no abre la ayuda por accidente (A4)."""
+    """Esc solo cierra bibliotecas: no abre la ayuda por accidente (A4)."""
     window = _window(qapp, library)
     window.show()
     try:
-        window._run_command("locations")
-        assert window.locations_overlay.isVisible()
+        window._run_command("libraries")
+        assert window.libraries_overlay.isVisible()
 
         window._dispatch("escape")
 
-        assert not window.locations_overlay.isVisible()
+        assert not window.libraries_overlay.isVisible()
         assert not window.help_overlay.isVisible()
     finally:
         window.close()

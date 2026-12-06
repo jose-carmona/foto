@@ -14,7 +14,7 @@ import pytest
 from foto.storage.config import (
     AppConfig,
     ConfigError,
-    Location,
+    MediaLibrary,
     load_config,
     save_config,
 )
@@ -24,10 +24,10 @@ def _config(tmp_path, name: str = "config.toml") -> AppConfig:
     return AppConfig(config_path=tmp_path / name)
 
 
-def _with_entries(config: AppConfig, *locations: Location) -> AppConfig:
+def _with_entries(config: AppConfig, *media_libraries: MediaLibrary) -> AppConfig:
     from dataclasses import replace
 
-    return replace(config, locations=tuple(locations))
+    return replace(config, media_libraries=tuple(media_libraries))
 
 
 # ----------------------------------------------------------------------
@@ -49,7 +49,7 @@ def test_save_config_creates_the_canonical_v3_template(tmp_path):
     )
     loaded = load_config(config.config_path)
     assert loaded.version == 3
-    assert loaded.locations == ()
+    assert loaded.media_libraries == ()
     assert loaded.legacy_warning is None
 
 
@@ -57,7 +57,7 @@ def test_load_config_missing_file_returns_defaults(tmp_path):
     config = load_config(tmp_path / "-inexistente-.toml")
 
     assert config.version == 1
-    assert config.locations == ()
+    assert config.media_libraries == ()
     assert config.legacy_warning is None
     assert config.metadata_path is None
 
@@ -83,7 +83,7 @@ def test_save_rewrites_a_v1_declaration_and_preserves_the_rest(tmp_path):
     )
 
     save_config(
-        _with_entries(config, Location("default", new_path, "fast"))
+        _with_entries(config, MediaLibrary("default", new_path, "fast"))
     )
 
     text = config.config_path.read_text(encoding="utf-8")
@@ -102,8 +102,8 @@ def test_save_rewrites_a_v1_declaration_and_preserves_the_rest(tmp_path):
         'display = "grande"\n'
     )
     loaded = load_config(config.config_path)
-    assert loaded.locations == (
-        Location(name="default", path=new_path.resolve(), tier="fast"),
+    assert loaded.media_libraries == (
+        MediaLibrary(name="default", path=new_path.resolve(), tier="fast"),
     )
     assert loaded.legacy_warning is None
 
@@ -127,7 +127,7 @@ def test_save_rewrites_a_v2_list_to_v3_and_preserves_the_rest(tmp_path):
     usb = tmp_path / "usb"
 
     save_config(
-        _with_entries(config, Location("ssd", tmp_path / "ssd", "fast"), Location("usb", usb, "archive"))
+        _with_entries(config, MediaLibrary("ssd", tmp_path / "ssd", "fast"), MediaLibrary("usb", usb, "archive"))
     )
 
     text = config.config_path.read_text(encoding="utf-8")
@@ -156,7 +156,7 @@ def test_save_rewrites_a_v2_list_to_v3_and_preserves_the_rest(tmp_path):
 
 def test_save_is_idempotent(tmp_path):
     root = tmp_path / "biblioteca"
-    config = _with_entries(_config(tmp_path), Location("default", root, "fast"))
+    config = _with_entries(_config(tmp_path), MediaLibrary("default", root, "fast"))
 
     save_config(config)
     first = config.config_path.read_text(encoding="utf-8")
@@ -166,12 +166,12 @@ def test_save_is_idempotent(tmp_path):
 
     assert first == second
     loaded = load_config(config.config_path)
-    assert loaded.locations == (Location(name="default", path=root.resolve(), tier="fast"),)
+    assert loaded.media_libraries == (MediaLibrary(name="default", path=root.resolve(), tier="fast"),)
 
 
 def test_save_rewrites_file_without_duplicating_entries(tmp_path):
     root = tmp_path / "biblioteca"
-    config = _with_entries(_config(tmp_path), Location("default", root, "fast"))
+    config = _with_entries(_config(tmp_path), MediaLibrary("default", root, "fast"))
 
     save_config(config)
     save_config(config)
@@ -189,7 +189,7 @@ def test_save_appends_the_declaration_block_when_missing(tmp_path):
     )
     root = tmp_path / "biblioteca"
 
-    save_config(_with_entries(config, Location("default", root, "fast")))
+    save_config(_with_entries(config, MediaLibrary("default", root, "fast")))
 
     text = config.config_path.read_text(encoding="utf-8")
     assert text == (
@@ -204,7 +204,7 @@ def test_save_appends_the_declaration_block_when_missing(tmp_path):
         'tier = "fast"\n'
     )
     loaded = load_config(config.config_path)
-    assert loaded.locations[0].path == root.resolve()
+    assert loaded.media_libraries[0].path == root.resolve()
 
 
 def test_save_keeps_a_file_without_entries_to_write_intact(tmp_path):
@@ -233,7 +233,7 @@ def test_save_rejects_future_version_instead_of_overwriting(tmp_path):
     )
 
     with pytest.raises(ConfigError, match="más nueva"):
-        save_config(_with_entries(config, Location("default", tmp_path / "otra", "fast")))
+        save_config(_with_entries(config, MediaLibrary("default", tmp_path / "otra", "fast")))
 
     assert "version = 99" in config.config_path.read_text(encoding="utf-8")
 
@@ -243,7 +243,7 @@ def test_save_rejects_broken_toml_instead_of_rewriting(tmp_path):
     config.config_path.write_text("version = [", encoding="utf-8")
 
     with pytest.raises(ConfigError, match="No se pudo leer"):
-        save_config(_with_entries(config, Location("default", tmp_path / "biblioteca", "fast")))
+        save_config(_with_entries(config, MediaLibrary("default", tmp_path / "biblioteca", "fast")))
 
     assert config.config_path.read_text(encoding="utf-8") == "version = ["
 
@@ -308,17 +308,17 @@ def test_write_path_round_trip(tmp_path):
     for library in cases:
         config = _with_entries(
             _config(tmp_path, "roundtrip.toml"),
-            Location("default", library, "fast"),
+            MediaLibrary("default", library, "fast"),
         )
         save_config(config)
         loaded = load_config(config.config_path)
-        assert loaded.locations[0].path == library.resolve()
+        assert loaded.media_libraries[0].path == library.resolve()
 
 
 def test_control_characters_are_escaped_in_output(tmp_path):
     library = tmp_path / "con\tsalto"
     config = _with_entries(
-        _config(tmp_path, "escapes.toml"), Location("default", library, "fast")
+        _config(tmp_path, "escapes.toml"), MediaLibrary("default", library, "fast")
     )
 
     save_config(config)
@@ -342,7 +342,7 @@ def test_load_config_reads_metadata_section_absolute(tmp_path):
     loaded = load_config(config.config_path)
 
     assert loaded.metadata_path == metadata.resolve()
-    assert loaded.locations == ()
+    assert loaded.media_libraries == ()
     assert loaded.legacy_warning is None
 
 
@@ -419,7 +419,7 @@ def test_save_preserves_metadata_section_byte_for_byte(tmp_path):
         encoding="utf-8",
     )
 
-    save_config(_with_entries(config, Location("default", tmp_path / "nueva-biblioteca", "fast")))
+    save_config(_with_entries(config, MediaLibrary("default", tmp_path / "nueva-biblioteca", "fast")))
 
     text = config.config_path.read_text(encoding="utf-8")
     assert metadata_block in text
@@ -431,7 +431,7 @@ def test_save_preserves_metadata_section_byte_for_byte(tmp_path):
 def test_canonical_file_has_no_metadata_section(tmp_path):
     config = _config(tmp_path, "nuevo.toml")
 
-    save_config(_with_entries(config, Location("default", tmp_path / "biblioteca", "fast")))
+    save_config(_with_entries(config, MediaLibrary("default", tmp_path / "biblioteca", "fast")))
 
     text = config.config_path.read_text(encoding="utf-8")
     assert "[metadata]" not in text
@@ -458,9 +458,9 @@ def test_load_v2_converts_the_list_and_warns(tmp_path):
     loaded = load_config(config.config_path)
 
     assert loaded.version == 2
-    assert loaded.locations == (
-        Location(name="ssd", path=ssd.resolve(), tier="fast"),
-        Location(name="usb", path=usb.resolve(), tier="archive"),
+    assert loaded.media_libraries == (
+        MediaLibrary(name="ssd", path=ssd.resolve(), tier="fast"),
+        MediaLibrary(name="usb", path=usb.resolve(), tier="archive"),
     )
     assert loaded.legacy_warning == (
         "La configuración usa el formato antiguo (version = 2). Se ha leído "
@@ -479,8 +479,8 @@ def test_load_v1_converts_to_the_default_entry_and_warns(tmp_path):
 
     loaded = load_config(config.config_path)
 
-    assert loaded.locations == (
-        Location(
+    assert loaded.media_libraries == (
+        MediaLibrary(
             name="default",
             path=from_config.resolve(),
             tier="fast",
@@ -499,7 +499,7 @@ def test_load_v1_without_path_declares_nothing_and_does_not_warn(tmp_path):
 
     loaded = load_config(config.config_path)
 
-    assert loaded.locations == ()
+    assert loaded.media_libraries == ()
     assert loaded.legacy_warning is None
 
 
@@ -510,7 +510,7 @@ def test_load_v2_without_locations_or_path_is_valid_and_empty(tmp_path):
     loaded = load_config(config.config_path)
 
     assert loaded.version == 2
-    assert loaded.locations == ()
+    assert loaded.media_libraries == ()
     assert loaded.legacy_warning is None
 
 
@@ -615,7 +615,7 @@ def test_legacy_relative_paths_expand_against_the_config_dir(tmp_path):
 
     loaded = load_config(config.config_path)
 
-    assert loaded.locations[0].path == (tmp_path / "fotos" / "principal").resolve()
+    assert loaded.media_libraries[0].path == (tmp_path / "fotos" / "principal").resolve()
 
 
 def test_legacy_paths_support_home_expansion(tmp_path, monkeypatch):
@@ -629,7 +629,7 @@ def test_legacy_paths_support_home_expansion(tmp_path, monkeypatch):
 
     loaded = load_config(config.config_path)
 
-    assert loaded.locations[0].path == tmp_path / "Fotos" / "Principal"
+    assert loaded.media_libraries[0].path == tmp_path / "Fotos" / "Principal"
 
 
 # ----------------------------------------------------------------------
@@ -709,9 +709,9 @@ def test_load_v3_reads_media_library_entries_without_warning(tmp_path):
     loaded = load_config(config.config_path)
 
     assert loaded.version == 3
-    assert loaded.locations == (
-        Location(name="ssd", path=ssd.resolve(), tier="fast"),
-        Location(name="usb", path=usb.resolve(), tier="archive"),
+    assert loaded.media_libraries == (
+        MediaLibrary(name="ssd", path=ssd.resolve(), tier="fast"),
+        MediaLibrary(name="usb", path=usb.resolve(), tier="archive"),
     )
     assert loaded.legacy_warning is None
 

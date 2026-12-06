@@ -18,7 +18,7 @@ from foto.core.filter_query import parse_filter
 from foto.core.indexing import Indexer, IndexingOptions
 from foto.core.library import LibraryLoadCancelled, load_from_catalog
 from foto.storage.catalog import Catalog
-from foto.storage.config import Location
+from foto.storage.config import MediaLibrary
 from foto.storage.tags import FAVORITE_TAG, favorite_tag, normalize_tag_name, toggle_favorite
 from foto.ui.models import Photo
 from tests.conftest import write_image
@@ -26,7 +26,7 @@ from tests.conftest import write_image
 NOW = "2026-11-26T12:00:00+00:00"
 
 
-def _index(root: Path, catalog: Catalog, declared: tuple[Location, ...]) -> None:
+def _index(root: Path, catalog: Catalog, declared: tuple[MediaLibrary, ...]) -> None:
     """Indexa la raíz en el catálogo dado, sin geocodificación."""
     Indexer(
         catalog,
@@ -43,7 +43,7 @@ def three_photos(tmp_path):
         write_image(root / f"foto{index}.jpg", f"contenido-{index}".encode())
     catalog = Catalog.open_in_memory()
     try:
-        _index(root, catalog, (Location("default", root, "fast"),))
+        _index(root, catalog, (MediaLibrary("default", root, "fast"),))
         hashes = [
             str(row["hash"])
             for row in catalog._conn.execute("SELECT hash FROM photos ORDER BY hash")
@@ -161,12 +161,12 @@ def test_no_assignments_returns_empty_and_has_system_tag_is_false(three_photos):
 
 
 def test_filter_keeps_canonical_choice_and_other_locations(tmp_path):
-    """Filtrar no altera la ruta canónica ni ``other_locations`` (ADR 0010)."""
+    """Filtrar no altera la ruta canónica ni ``other_libraries`` (ADR 0010)."""
     ssd = tmp_path / "ssd"
     usb = tmp_path / "usb"
     write_image(ssd / "z" / "original.jpg", b"mismos-bytes")
     write_image(usb / "a" / "original.jpg", b"mismos-bytes")
-    declared = (Location("ssd", ssd, "fast"), Location("usb", usb, "archive"))
+    declared = (MediaLibrary("ssd", ssd, "fast"), MediaLibrary("usb", usb, "archive"))
     catalog = Catalog.open_in_memory()
     try:
         _index(ssd.parent, catalog, declared)
@@ -181,7 +181,7 @@ def test_filter_keeps_canonical_choice_and_other_locations(tmp_path):
         assert len(complete) == len(filtered) == 1
         assert filtered[0].path == complete[0].path == (ssd / "z" / "original.jpg").resolve()
         assert filtered[0].canonical_rel_path == complete[0].canonical_rel_path
-        assert filtered[0].other_locations == complete[0].other_locations == (
+        assert filtered[0].other_libraries == complete[0].other_libraries == (
             "usb:a/original.jpg",
         )
     finally:
@@ -358,7 +358,7 @@ def test_filter_expr_counts_one_photo_per_hash_and_keeps_replicas(tmp_path):
     usb = tmp_path / "usb"
     write_image(ssd / "z" / "original.jpg", b"mismos-bytes-filter")
     write_image(usb / "a" / "original.jpg", b"mismos-bytes-filter")
-    declared = (Location("ssd", ssd, "fast"), Location("usb", usb, "archive"))
+    declared = (MediaLibrary("ssd", ssd, "fast"), MediaLibrary("usb", usb, "archive"))
     catalog = Catalog.open_in_memory()
     try:
         _index(ssd.parent, catalog, declared)
@@ -372,7 +372,7 @@ def test_filter_expr_counts_one_photo_per_hash_and_keeps_replicas(tmp_path):
         loaded = load_from_catalog(catalog, factory=Photo.from_catalog, filter_expr=expr)
         assert len(loaded) == 1
         assert loaded[0].path == (ssd / "z" / "original.jpg").resolve()
-        assert loaded[0].other_locations == ("usb:a/original.jpg",)
+        assert loaded[0].other_libraries == ("usb:a/original.jpg",)
         assert catalog.count_present_photos(filter_expr=expr) == 1
     finally:
         catalog.close()

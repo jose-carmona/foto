@@ -50,7 +50,7 @@ arquitectura y roadmap. Para cualquier cambio de interfaz, lee también
   (`storage/apple_photos.py`) e importa solo favoritos y personas al
   catálogo, con revocación import-only y respeto absoluto de lo manual.
 - El catálogo vive en `<biblioteca>/.foto/catalog.sqlite`. Es reconstruible en lo
-  que deriva del contenido (fotos, ubicaciones, metadatos, lugares); las
+  que deriva del contenido (fotos, bibliotecas, metadatos, lugares); las
   etiquetas y los favoritos no se regeneran y exigen copia de seguridad: la vía
   de respaldo y de migración entre bibliotecas es `foto-export`/`foto-import`
   ([ADR 0007](docs/adr/0007-exportar-importar-metadatos.md), en
@@ -60,16 +60,16 @@ arquitectura y roadmap. Para cualquier cambio de interfaz, lee también
   aplica merge aditivo idempotente (nunca borra; las filas que crea nacen
   `source='import'`). El indexador no importa Qt.
 - El visor **consume el catálogo** (`ADR 0003`): lee solo desde
-  `<biblioteca>/.foto/catalog.sqlite` (apariciones `present` de ubicaciones
-  activas; las rutas absolutas salen del join con `locations.path`, ADR
-  0010). El arranque es **progresivo** ([ADR
+  `<biblioteca>/.foto/catalog.sqlite` (apariciones `present` de bibliotecas
+  activas; las rutas absolutas salen del join con `media_libraries.path`,
+  ADR 0010). El arranque es **progresivo** ([ADR
   0011](docs/adr/0011-arranque-progresivo.md)): la ventana se muestra
   inmediatamente con un estado de carga, la carga corre en un hilo worker
   con cancelación cooperativa (`should_continue` →
   `LibraryLoadCancelled`) y la rejilla se popular por lotes de 500 ítems
   con coherencia de búsqueda, favoritos y navegación a medio populate. Si no existe el catálogo, la app avisa y se cierra. Con una
-  ubicación declarada no disponible (USB desmontado) la ventana se degrada
-  y avisa: banner sobre la rejilla, panel de ubicaciones (`:locations` o
+  biblioteca declarada no disponible (USB desmontado) la ventana se degrada
+  y avisa: banner sobre la rejilla, panel de bibliotecas (`:libraries` o
   clic en el banner) y fotos fantasma con los datos del catálogo; el visor
   y las acciones que exigen el fichero quedan desactivadas con mensaje
   (tolerancia del ADR 0010, Decisión 6; la evaluación de disponibilidad
@@ -111,7 +111,7 @@ arquitectura y roadmap. Para cualquier cambio de interfaz, lee también
    XMP sigue siendo futurible y la importación XMP sigue sin existir.
    Los originales siguen intactos y todo lo escrito por `foto` vive en
    `.foto/` (regla 1), más el fichero de exportación que el usuario pida con
-   `--out`. El resto de los datos del catálogo —fotos, ubicaciones,
+   `--out`. El resto de los datos del catálogo —fotos, bibliotecas,
    metadatos intrínsecos, lugares— sigue siendo derivable del contenido.
 3. **Sin red por defecto.** Las únicas salidas a la red son la copia de
    seguridad a S3 (cuando exista, optativa) y la geocodificación inversa de
@@ -210,12 +210,13 @@ resolución (configuración, biblioteca y metainformación), en
   `[[library.locations]]` en v2 se convierten al leer, con un aviso único);
   las demás entradas se editan a mano
   ([ADR 0010](docs/adr/0010-bibliotecas-distribuidas.md)).
-- **De la biblioteca:** la tabla `locations` del catálogo (esquema v7) es la
-  única referencia de ubicaciones (nombre, path, tier, estado). El
-  descriptor `library.toml` ya no existe (ADR 0010): no se crea, no se lee
-  y no se valida; los descriptores ya presentes en `.foto/` se ignoran
-  (huérfanos) y no se borran. La coherencia del sistema es «config ↔
-  catálogo»: `foto-index` la sincroniza al arrancar, dentro del lock.
+- **De la biblioteca:** la tabla `media_libraries` del catálogo
+  (esquema v8) es la única referencia de bibliotecas (nombre, path, tier,
+  estado). El descriptor `library.toml` ya no existe (ADR 0010): no se
+  crea, no se lee y no se valida; los descriptores ya presentes en `.foto/`
+  se ignoran (huérfanos) y no se borran. La coherencia del sistema es
+  «config ↔ catálogo»: `foto-index` la sincroniza al arrancar, dentro del
+  lock.
 - **Metainformación:** `catalog.sqlite`, `thumbs/`, `index.lock` y
   `exports/` viven juntos en el directorio resuelto, que por
   defecto es `<biblioteca>/.foto` (con una sola ubicación declarada,
@@ -248,28 +249,29 @@ El marco de fases y la geocodificación, en `docs/adr/0005-fases-y-geocodificaci
 Resumen operativo:
 
 - **Identidad:** `sha256:<64 hex>` del contenido. Una fila en `photos` por hash y
-  N filas en `files` (esquema v6 del ADR 0010, más la columna
-  `apple_uuid` del v7, ADR 0009) por `(location_id, rel_path)`,
-  con la tabla `locations` de ubicaciones con nombre como única referencia
-  de ubicaciones.
+  N filas en `files` (esquema v8 del ADR 0010, más la columna
+  `apple_uuid` del v7, ADR 0009) por `(media_library_id, rel_path)`,
+  con la tabla `media_libraries` de bibliotecas declaradas como única
+  referencia de bibliotecas.
 - **Escrituras:** solo en `<biblioteca>/.foto/`. Nunca se modifican, mueven ni
   borran originales. El catálogo es un índice reconstruible.
 - **Incremental:** firma `(size, mtime_ns, inode, device)`; el hash solo se
   calcula para altas y cambios. `--full` fuerza un rehash completo y reextrae
   metadatos. El resumen expone `hashed_files` y `metadata_extracted` para que ese
   trabajo sea visible aunque `unchanged` no cambie.
-- **Multi-ubicación (ADR 0010):** al arrancar, `foto-index` sincroniza la
-  declaración de la config con la tabla `locations` (alta, cambio, baja con
-  filas marcadas `deleted`, reactivación; idempotente, `--dry-run` calcula
-  el diff sin escribir y `--json` lo reporta) y después recorre solo las
-  ubicaciones declaradas y disponibles: una ausente avisa y degrada (salida
-  0, sus filas no se tocan).
+- **Multi-biblioteca (ADR 0010):** al arrancar, `foto-index` sincroniza la
+  declaración de la config con la tabla `media_libraries` (alta, cambio,
+  baja con filas marcadas `deleted`, reactivación; idempotente,
+  `--dry-run` calcula el diff sin escribir y `--json` lo reporta en el
+  bloque `media_libraries`) y después recorre solo las bibliotecas
+  declaradas y disponibles: una ausente avisa y degrada (salida 0, sus
+  filas no se tocan).
 - **Ausencias:** se marcan `missing` por reconciliación con la tabla temporal
-  `seen`, por ubicación; un recorrido parcial o una raíz ausente no marcan
+  `seen`, por biblioteca; un recorrido parcial o una raíz ausente no marcan
   nada. `--prune` solo borra filas del catálogo —nunca ficheros— y solo de
-  ubicaciones verificadas presentes en esa ejecución y de ubicaciones
+  bibliotecas verificadas presentes en esa ejecución y de bibliotecas
   `deleted` (ventana `--prune-after` medida desde el `deleted_at` de la
-  ubicación).
+  biblioteca).
 - **Biblioteca de Apple Photos** ([ADR 0009](docs/adr/0009-indexado-apple-photos.md)):
   si la raíz es un paquete `.photoslibrary`, el escaneo se restringe a
   `originals/` con una `ScanPolicy` declarativa (`core/scanner.py`), inyectada
@@ -311,7 +313,7 @@ Resumen operativo:
   reales grandes.
 - La suite cubre hash e identidad, indexado incremental, borrados y `--prune`,
   recorrido parcial, metadatos, catálogo, sincronización config ↔ catálogo
-  (altas, cambios, bajas, reactivaciones), ubicaciones ausentes, lock y CLI;
+  (altas, cambios, bajas, reactivaciones), bibliotecas ausentes, lock y CLI;
   la geometría y
   los nombres de la caché de miniaturas, así como la lógica de presentación de
   la UI (`tests/test_presentation.py`), se prueban sin Qt.

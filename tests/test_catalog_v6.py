@@ -2,7 +2,7 @@
 
 Cubre T3.1 (migración v5 → v6 con la ubicación declarada única y su nombre
 real; ``default`` solo con config v1) y T3.9 (clave compuesta
-``(location_id, rel_path)``: mismo ``rel_path`` en dos ubicaciones con la
+``(media_library_id, rel_path)``: mismo ``rel_path`` en dos ubicaciones con la
 deduplicación por hash intacta).
 """
 
@@ -19,7 +19,7 @@ from foto.storage.catalog import (
     SCHEMA_VERSION,
     Catalog,
 )
-from foto.storage.config import Location
+from foto.storage.config import MediaLibrary
 
 NOW = "2026-10-30T12:00:00+00:00"
 HASH_A = "sha256:" + "a" * 64
@@ -30,7 +30,7 @@ def _build_v5_catalog(path: Path, rows: list[tuple[str, str, str]]) -> None:
     """Fabrica un catálogo v5 real: fotos y apariciones de raíz única.
 
     ``rows`` son tuplas ``(rel_path, photo_hash, status)`` con la semántica
-    de la tabla ``locations`` del esquema v5.
+    de la tabla ``locations`` del esquema v5 (per-ítem, historia).
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)
@@ -69,7 +69,7 @@ def _build_v5_catalog(path: Path, rows: list[tuple[str, str, str]]) -> None:
 
 def _named_rows(catalog: Catalog) -> dict[str, object]:
     rows = catalog._conn.execute(
-        "SELECT name, path, tier, state FROM locations"
+        "SELECT name, path, tier, state FROM media_libraries"
     ).fetchall()
     return {str(row["name"]): dict(row) for row in rows}
 
@@ -84,28 +84,28 @@ def test_fresh_catalog_creates_the_v6_schema():
                 "SELECT name FROM sqlite_master WHERE type = 'table'"
             )
         }
-        assert {"photos", "files", "locations"} <= tables
+        assert {"photos", "files", "media_libraries"} <= tables
         # Clave compuesta de ``files`` (T3.9).
         columns = [
             (row["name"], row["pk"])
             for row in catalog._conn.execute("PRAGMA table_info(files)")
         ]
         pk = {name: position for name, position in columns if position}
-        assert pk == {"location_id": 1, "rel_path": 2}
+        assert pk == {"media_library_id": 1, "rel_path": 2}
     finally:
         catalog.close()
 
 
-def test_v5_with_rows_migrates_to_the_declared_location_real_name(tmp_path):
+def test_v5_with_rows_migrates_to_the_declared_media_library_real_name(tmp_path):
     """Las filas heredadas van a la ubicación declarada única, con su nombre."""
     path = tmp_path / "catalog.sqlite"
     _build_v5_catalog(
         path,
         [("2024/una.jpg", HASH_A, "present"), ("2025/dos.jpg", HASH_B, "missing")],
     )
-    declared = (Location("ssd", tmp_path / "ssd", "fast"),)
+    declared = (MediaLibrary("ssd", tmp_path / "ssd", "fast"),)
 
-    catalog = Catalog.open(path, declared_locations=declared)
+    catalog = Catalog.open(path, declared_media_libraries=declared)
     try:
         assert catalog.user_version() == SCHEMA_VERSION
         named = _named_rows(catalog)
@@ -113,10 +113,10 @@ def test_v5_with_rows_migrates_to_the_declared_location_real_name(tmp_path):
         assert named["ssd"]["state"] == "active"
         assert named["ssd"]["path"] == str(tmp_path / "ssd")
         rows = catalog._conn.execute(
-            "SELECT rel_path, location_id, status FROM files ORDER BY rel_path"
+            "SELECT rel_path, media_library_id, status FROM files ORDER BY rel_path"
         ).fetchall()
-        ssd_id = catalog.get_named_location("ssd").id
-        assert [(r["rel_path"], r["location_id"], r["status"]) for r in rows] == [
+        ssd_id = catalog.get_named_media_library("ssd").id
+        assert [(r["rel_path"], r["media_library_id"], r["status"]) for r in rows] == [
             ("2024/una.jpg", ssd_id, "present"),
             ("2025/dos.jpg", ssd_id, "missing"),
         ]
@@ -128,9 +128,9 @@ def test_v5_migration_with_a_v1_config_uses_default(tmp_path):
     """Solo la config v1 produce la ubicación ``default`` (T1.6)."""
     path = tmp_path / "catalog.sqlite"
     _build_v5_catalog(path, [("una.jpg", HASH_A, "present")])
-    declared = (Location("default", tmp_path / "biblioteca", "fast"),)
+    declared = (MediaLibrary("default", tmp_path / "biblioteca", "fast"),)
 
-    catalog = Catalog.open(path, declared_locations=declared)
+    catalog = Catalog.open(path, declared_media_libraries=declared)
     try:
         assert set(_named_rows(catalog)) == {"default"}
     finally:
@@ -142,12 +142,12 @@ def test_v5_with_rows_and_several_declared_errors_before_migrating(tmp_path):
     path = tmp_path / "catalog.sqlite"
     _build_v5_catalog(path, [("una.jpg", HASH_A, "present")])
     declared = (
-        Location("ssd", tmp_path / "ssd", "fast"),
-        Location("usb", tmp_path / "usb", "archive"),
+        MediaLibrary("ssd", tmp_path / "ssd", "fast"),
+        MediaLibrary("usb", tmp_path / "usb", "archive"),
     )
 
     with pytest.raises(CatalogError, match="con solo la ubicación original declarada"):
-        Catalog.open(path, declared_locations=declared)
+        Catalog.open(path, declared_media_libraries=declared)
 
     connection = sqlite3.connect(path)
     try:
@@ -170,7 +170,7 @@ def test_v5_with_rows_and_no_declaration_errors(tmp_path):
     _build_v5_catalog(path, [("una.jpg", HASH_A, "present")])
 
     with pytest.raises(CatalogError, match="no declara ninguna ubicación"):
-        Catalog.open(path, declared_locations=())
+        Catalog.open(path, declared_media_libraries=())
 
     connection = sqlite3.connect(path)
     try:
@@ -184,11 +184,11 @@ def test_v5_without_rows_migrates_without_declaration(tmp_path):
     path = tmp_path / "catalog.sqlite"
     _build_v5_catalog(path, [])
 
-    catalog = Catalog.open(path, declared_locations=())
+    catalog = Catalog.open(path, declared_media_libraries=())
     try:
         assert catalog.user_version() == SCHEMA_VERSION
         assert _named_rows(catalog) == {}
-        assert catalog.counts().locations == 0
+        assert catalog.counts().media_libraries_total == 0
     finally:
         catalog.close()
 
@@ -205,9 +205,9 @@ def test_v6_migration_preserves_the_file_data(tmp_path):
     connection.commit()
     connection.close()
 
-    catalog = Catalog.open(path, declared_locations=(Location("ssd", tmp_path, "fast"),))
+    catalog = Catalog.open(path, declared_media_libraries=(MediaLibrary("ssd", tmp_path, "fast"),))
     try:
-        row = catalog.get_file(catalog.get_named_location("ssd").id, "2024/una.jpg")
+        row = catalog.get_file(catalog.get_named_media_library("ssd").id, "2024/una.jpg")
         assert row is not None
         assert row.status == "missing"
         assert row.size == 77
@@ -221,38 +221,38 @@ def test_v6_migration_preserves_the_file_data(tmp_path):
 
 
 # ----------------------------------------------------------------------
-# Clave compuesta ``(location_id, rel_path)`` (T3.9)
+# Clave compuesta ``(media_library_id, rel_path)`` (T3.9)
 # ----------------------------------------------------------------------
-def test_same_rel_path_in_two_locations_coexists(tmp_path):
+def test_same_rel_path_in_two_media_libraries_coexists(tmp_path):
     """Un mismo ``rel_path`` vive en dos ubicaciones sin colisión."""
     catalog = Catalog.open_in_memory()
     try:
-        ssd = catalog.insert_named_location(
+        ssd = catalog.insert_named_media_library(
             name="ssd", path=tmp_path / "ssd", tier="fast", now=NOW
         )
-        usb = catalog.insert_named_location(
+        usb = catalog.insert_named_media_library(
             name="usb", path=tmp_path / "usb", tier="archive", now=NOW
         )
         catalog.insert_photo(HASH_A, ".jpg", None, NOW)
         catalog.insert_file(
-            location_id=ssd, rel_path="2024/x.jpg", photo_hash=HASH_A,
+            media_library_id=ssd, rel_path="2024/x.jpg", photo_hash=HASH_A,
             size=5, mtime_ns=1, inode=1, device=1, now=NOW,
         )
         catalog.insert_file(
-            location_id=usb, rel_path="2024/x.jpg", photo_hash=HASH_A,
+            media_library_id=usb, rel_path="2024/x.jpg", photo_hash=HASH_A,
             size=5, mtime_ns=1, inode=1, device=1, now=NOW,
         )
 
-        assert catalog.get_file(ssd, "2024/x.jpg").location_id == ssd
-        assert catalog.get_file(usb, "2024/x.jpg").location_id == usb
+        assert catalog.get_file(ssd, "2024/x.jpg").media_library_id == ssd
+        assert catalog.get_file(usb, "2024/x.jpg").media_library_id == usb
         # Deduplicación por hash intacta: una sola foto, dos apariciones.
         assert catalog.counts().photos == 1
-        assert catalog.counts().locations == 2
+        assert catalog.counts().media_libraries_total == 2
         assert catalog.counts().duplicate_photos == 1
 
         with pytest.raises(sqlite3.IntegrityError):
             catalog.insert_file(
-                location_id=ssd, rel_path="2024/x.jpg", photo_hash=HASH_A,
+                media_library_id=ssd, rel_path="2024/x.jpg", photo_hash=HASH_A,
                 size=5, mtime_ns=1, inode=1, device=1, now=NOW,
             )
     finally:
@@ -263,12 +263,12 @@ def test_files_status_accepts_deleted_and_rejects_unknown(tmp_path):
     """El estado de ``files`` gana ``deleted``; lo demás lo rechaza el CHECK."""
     catalog = Catalog.open_in_memory()
     try:
-        location = catalog.insert_named_location(
+        library = catalog.insert_named_media_library(
             name="ssd", path=tmp_path / "ssd", tier="fast", now=NOW
         )
         catalog.insert_photo(HASH_A, ".jpg", None, NOW)
         catalog.insert_file(
-            location_id=location, rel_path="a.jpg", photo_hash=HASH_A,
+            media_library_id=library, rel_path="a.jpg", photo_hash=HASH_A,
             size=5, mtime_ns=1, inode=1, device=1, now=NOW,
         )
         catalog._conn.execute(
@@ -282,28 +282,28 @@ def test_files_status_accepts_deleted_and_rejects_unknown(tmp_path):
         catalog.close()
 
 
-def test_named_location_state_is_closed(tmp_path):
+def test_named_media_library_state_is_closed(tmp_path):
     """``state`` solo admite ``active``/``deleted``; ``tier`` fast/archive."""
     catalog = Catalog.open_in_memory()
     try:
-        location = catalog.insert_named_location(
+        library = catalog.insert_named_media_library(
             name="ssd", path=tmp_path / "ssd", tier="fast", now=NOW
         )
-        catalog.deactivate_named_location(location_id=location, now=NOW)
-        row = catalog.get_named_location("ssd")
+        catalog.deactivate_named_media_library(media_library_id=library, now=NOW)
+        row = catalog.get_named_media_library("ssd")
         assert row.state == "deleted" and row.deleted_at is not None
 
         with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
             catalog._conn.execute(
-                "UPDATE locations SET state = 'gone' WHERE id = ?", (location,)
+                "UPDATE media_libraries SET state = 'gone' WHERE id = ?", (library,)
             )
         with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
             catalog._conn.execute(
-                "UPDATE locations SET tier = 'ssd' WHERE id = ?", (location,)
+                "UPDATE media_libraries SET tier = 'ssd' WHERE id = ?", (library,)
             )
         # El nombre es único y estable: identidad de la ubicación.
         with pytest.raises(sqlite3.IntegrityError):
-            catalog.insert_named_location(
+            catalog.insert_named_media_library(
                 name="ssd", path=tmp_path / "otro", tier="fast", now=NOW
             )
     finally:

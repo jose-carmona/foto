@@ -7,7 +7,7 @@
 - **Ámbito:** interfaz de `foto` en Omarchy (Arch + Hyprland/Wayland) y macOS.
   Complementa a `README.md`, a `docs/adr/0001-configuracion.md` y a
   `docs/adr/0010-bibliotecas-distribuidas.md`; no decide almacenamiento ni modelo
-  de datos: las ubicaciones de la biblioteca, su disponibilidad y la verdad del
+  de datos: las bibliotecas declaradas, su disponibilidad y la verdad del
   catálogo siguen al ADR 0010.
 - **Audiencia:** quien implemente, revise o amplíe la UI.
 
@@ -116,7 +116,7 @@ lleva una cabecera fija con
 el índice de secciones (`1 Globales · 2 Rejilla · …`) y la pista `Esc/q
 cerrar`: el índice no scrollea, el cuerpo sí, y el cierre es solo por teclado
 (sin «✕» ni clic fuera). El overlay mide como máximo 960×820 px con los
-márgenes de 64 px y mínimos 320×260; el panel de ubicaciones conserva su
+márgenes de 64 px y mínimos 320×260; el panel de bibliotecas conserva su
 máximo de 760.
 
 Dentro de la ayuda:
@@ -200,7 +200,7 @@ ayuda, y `q` cierra el visor o sugiere `Ctrl+q`. Las flechas laterales (`←`,
 La ficha agrupa los metadatos de la foto: captura, exposición, archivo,
 ubicación y etiquetas. En el grupo «Archivo» aparece siempre la ubicación del
 fichero: nombre y `tier` (`ssd · fast`) seguidos de la ruta absoluta compuesta
-desde el catálogo (`files.location_id` → `locations.path`, ADR 0010); la UI no
+desde el catálogo (`files.media_library_id` → `media_libraries.path`, ADR 0010); la UI no
 la calcula contra la configuración.
 
 En la ubicación —el lugar, no la ubicación física del fichero—, el lugar
@@ -332,7 +332,7 @@ Vocabulario mínimo:
 | `:q`, `:quit` | Salir de la aplicación |
 | `:sort date`, `:sort camera`, `:sort location` | Cambiar el orden de la rejilla (por defecto, fecha) |
 | `:filter`, `:filter off` | Filtrar medios con una expresión o quitar el filtro. Sin argumento hace lo mismo que `off`. La aplicación abre con `#fav` cuando hay favoritas: la rejilla arranca solo con ellas y la carga sigue siendo ligera |
-| `:locations` | Estado de las ubicaciones de la biblioteca (nombre, tier, ruta, estado y nº de medios; ver «Panel de ubicaciones») |
+| `:libraries` | Bibliotecas de medios disponibles (nombre, tier, ruta, estado y nº de medios; ver «Panel de bibliotecas») |
 | `:help` | Abrir la ayuda |
 
 #### Lenguaje de consulta
@@ -609,19 +609,19 @@ Requisitos:
   en el catálogo (conexión RW del visor, ADR 0006). Si la escritura falla, se
   revierte el cambio y se muestra un error
   persistente. Nunca se falla en silencio.
-- **Ubicaciones ausentes (ADR 0010):** si una ubicación declarada no está
+- **Bibliotecas ausentes (ADR 0010):** si una biblioteca declarada no está
   disponible al abrir la ventana (USB desmontado), la ventana no se bloquea:
   se degrada y avisa con una tarjeta de alerta sobre la zona de rejilla:
-  icono de advertencia, titular corto («Ubicación «usb» no disponible»),
-  detalle como texto secundario (ruta · «1 234 fotos no visibles»). La app
+  icono de advertencia, titular corto («Biblioteca «usb» no disponible»),
+  detalle como texto secundario (ruta · «1 234 medios no visibles»). La app
   es teclado primero: la tarjeta no tiene acciones de ratón obligatorias —
   se cierra con ``Esc`` (o la «✕», y se autocierra a los 30 segundos) y el
-  panel de ubicaciones está a un ``:locations`` de distancia; el clic en la
+  panel de bibliotecas está a un ``:libraries`` de distancia; el clic en la
   tarjeta también lo abre. Al cerrarse, el espacio vuelve a la rejilla y la
-  barra de estado recuerda ``:locations``. Las fotos fantasma se marcan en
+  barra de estado recuerda ``:libraries``. Las fotos fantasma se marcan en
   la rejilla solo con el icono de advertencia en su esquina, el mismo que
-  precede a «no disponible · ubicación «usb»» en la fila «Disponibilidad»
-  del panel de metadatos. La foto con copia en otra ubicación disponible se
+  precede a «no disponible · biblioteca «usb»» en la fila «Disponibilidad»
+  del panel de metadatos. La foto con copia en otra biblioteca disponible se
   sirve desde esa copia (regla de desempate canónico por `tier`, ADR 0010)
   y se comporta con normalidad; solo quien no tiene ninguna copia
   disponible se muestra como *placeholder* fantasma, con fecha, cámara,
@@ -648,7 +648,7 @@ Requisitos:
 ### Apertura de la sesión
 
 La UI abre siempre contra un único catálogo, resuelto por la cadena de
-metainformación (ADR 0008): el catálogo es la fuente de verdad de ubicaciones,
+metainformación (ADR 0008): el catálogo es la fuente de verdad de bibliotecas,
 fotos, rutas y etiquetas (ADR 0010). Cuatro estados de arranque:
 
 - **Sin config:** diálogo de primera ejecución. Pide la carpeta de la
@@ -660,7 +660,7 @@ fotos, rutas y etiquetas (ADR 0010). Cuatro estados de arranque:
   con el aviso único de formato antiguo en la barra de estado).
 - **Config v2 sin `[[library.locations]]`:** error explícito que pide editar
   la declaración a mano en `config.toml` con la sintaxis vigente
-  (`[[media_library]]`). Sin diálogo: la UI no puede persistir ubicaciones
+  (`[[media_library]]`). Sin diálogo: la UI no puede persistir bibliotecas
   en v2.
 - **Sin catálogo:** guard «No hay catálogo. Ejecuta foto-index», que apoya en
   la existencia del catálogo y su esquema; sustituye al guard del descriptor
@@ -676,10 +676,10 @@ los recuentos reflejan el avance. Un error fatal de arranque (catálogo
 ausente o ilegible) muestra el mismo guard de siempre tras el show y cierra
 la aplicación.
 
-Una ubicación declarada pero ausente nunca bloquea la apertura: la sesión
-arranca y la ausencia se avisa con el banner y el panel de ubicaciones. La
+Una biblioteca declarada pero ausente nunca bloquea la apertura: la sesión
+arranca y la ausencia se avisa con el banner y el panel de bibliotecas. La
 metainformación es el único error duro: sin ella no hay sesión; cualquier
-otra ubicación ausente degrada sin bloquear (ADR 0010, Decisión 6).
+otra biblioteca ausente degrada sin bloquear (ADR 0010, Decisión 6).
 
 ### Indicador de actividad
 
@@ -701,16 +701,16 @@ de la animación. El estado agregado vive en `src/foto/ui/activity.py`
 (`ActivityTracker`); el widget de la barra y la conexión de las fuentes se
 describen en las fases B y C.
 
-### Panel de ubicaciones
+### Panel de bibliotecas
 
-Muestra el estado de las ubicaciones de la biblioteca leído del catálogo
-(nombre, `tier`, ruta, estado `available`/`unavailable` y nº de fotos por
-ubicación): la UI no resuelve ni lista la declaración de `config.toml`
-(ADR 0010). Se abre con `:locations` o con un clic en el banner de ausencia,
+Muestra el estado de las bibliotecas declaradas leído del catálogo
+(nombre, `tier`, ruta, estado `available`/`unavailable` y nº de medios por
+biblioteca): la UI no resuelve ni lista la declaración de `config.toml`
+(ADR 0010). Se abre con `:libraries` o con un clic en el banner de ausencia,
 y se cierra con `Esc`. Es un overlay: solo puede haber uno abierto a la vez,
 como el resto.
 
-Es de solo lectura: las ubicaciones se declaran y se editan a mano en
+Es de solo lectura: las bibliotecas se declaran y se editan a mano en
 `config.toml`; el panel nunca escribe la configuración. La disponibilidad se
 evalúa al abrir la sesión, no en cada acceso a fichero, y no hay watcher en
 `/Volumes` (ADR 0010): el refresco es manual, reabriendo la aplicación.
@@ -729,7 +729,7 @@ evalúa al abrir la sesión, no en cada acceso a fichero, y no hay watcher en
 - Las miniaturas de la rejilla se generan en segundo plano, solo para la zona
   visible, y se piden al lector ya escaladas. Se guardan en una caché
   persistente en el directorio de metainformación (`thumbs/`, ADR 0008): una
-  sola caché para todas las ubicaciones (ADR 0010), indexada por hash de
+  sola caché para todas las bibliotecas (ADR 0010), indexada por hash de
   contenido, tamaño y versión; las escrituras son atómicas y un fallo de
   caché no impide mostrarla.
 - Un cambio de foto en caché se percibe inmediato; si aún no está, se mantiene

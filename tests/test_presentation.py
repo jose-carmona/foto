@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from foto.ui import presentation
-from foto.ui.models import LocationStatus, Photo, PhotoTag
+from foto.ui.models import MediaLibraryStatus, Photo, PhotoTag
 from foto.ui.presentation import (
     DEFAULT_SORT,
     KEY_0,
@@ -32,10 +32,10 @@ from foto.ui.presentation import (
     help_section_for_context,
     is_group_end,
     is_group_start,
-    location_banner_parts,
-    location_banner_text,
-    location_rows,
-    location_state_label,
+    library_banner_parts,
+    library_banner_text,
+    library_rows,
+    library_state_label,
     muted_rgb,
     photo_accessible_name,
     photo_group,
@@ -46,7 +46,7 @@ from foto.ui.presentation import (
     photo_sort_value,
     prepare_photos,
     sorted_photos,
-    unavailable_locations,
+    unavailable_libraries,
     vertical_row_target,
 )
 
@@ -59,9 +59,9 @@ def _photo(
     camera: str = "Nikon Z 6",
     tags: tuple[PhotoTag, ...] = (),
     canonical_rel_path: str | None = None,
-    canonical_location: str | None = None,
+    canonical_library: str | None = None,
     available: bool = True,
-    other_locations: tuple[str, ...] = (),
+    other_libraries: tuple[str, ...] = (),
     place_country: str | None = None,
     place_country_code: str | None = None,
     place_state: str | None = None,
@@ -88,9 +88,9 @@ def _photo(
         canonical_rel_path=(
             canonical_rel_path if canonical_rel_path is not None else f"{folder}/{name}"
         ),
-        canonical_location=canonical_location,
+        canonical_library=canonical_library,
         available=available,
-        other_locations=other_locations,
+        other_libraries=other_libraries,
         photo_hash=f"sha256:{abs(hash(name)) % 100000:08d}",
         place_country=place_country,
         place_country_code=place_country_code,
@@ -193,7 +193,7 @@ def test_search_includes_canonical_and_replicas():
         "playa.jpg",
         "2024/costa",
         canonical_rel_path="2024/costa/playa.jpg",
-        other_locations=("2025/copia.jpg",),
+        other_libraries=("2025/copia.jpg",),
     )
     document = photo_search_text(photo)
 
@@ -218,7 +218,7 @@ def test_build_search_index_matches_the_per_photo_document():
     contenido no.
     """
     photos = [
-        _photo("playa.jpg", "2024/costa", other_locations=("2025/copia.jpg",)),
+        _photo("playa.jpg", "2024/costa", other_libraries=("2025/copia.jpg",)),
         _photo("Añoño.JPG", "2024", camera="Cámara Óptica"),
         _photo("montana.jpg"),
     ]
@@ -236,7 +236,7 @@ def test_prepare_photos_matches_the_index_and_order_computed_in_the_ui():
     defecto y con otra distinta.
     """
     photos = [
-        _photo("playa.jpg", "2024/costa", other_locations=("2025/copia.jpg",)),
+        _photo("playa.jpg", "2024/costa", other_libraries=("2025/copia.jpg",)),
         _photo("Añoño.JPG", "2024", camera="Cámara Óptica"),
         _photo("montana.jpg"),
     ]
@@ -799,8 +799,8 @@ def _location(
     available: bool = True,
     count: int = 0,
     scanned: str | None = "2026-11-18T09:00:00+00:00",
-) -> LocationStatus:
-    return LocationStatus(
+) -> MediaLibraryStatus:
+    return MediaLibraryStatus(
         name=name,
         tier=tier,
         path=Path("/Volumes") / name,
@@ -812,114 +812,114 @@ def _location(
 
 
 def _ghost(name: str, location: str) -> Photo:
-    return _photo(name, canonical_location=location, available=False)
+    return _photo(name, canonical_library=location, available=False)
 
 
 def test_banner_is_none_when_every_location_is_available():
-    locations = (_location("ssd", tier="fast"), _location("usb"))
+    media_libraries = (_location("ssd", tier="fast"), _location("usb"))
 
-    assert location_banner_text(locations, []) is None
+    assert library_banner_text(media_libraries, []) is None
 
 
 def test_banner_uses_the_adr_format_with_the_degraded_count():
-    locations = (_location("usb", available=False),)
+    media_libraries = (_location("usb", available=False),)
     photos = (_ghost("a.jpg", "usb"), _ghost("b.jpg", "usb"))
 
-    text = location_banner_text(locations, photos)
+    text = library_banner_text(media_libraries, photos)
 
     assert text == (
-        "Ubicación «usb» no disponible: /Volumes/usb. 2 medios no visibles"
+        "Biblioteca «usb» no disponible: /Volumes/usb. 2 medios no visibles"
     )
 
 
 def test_banner_counts_in_singular_and_formats_thousands():
-    locations = (_location("usb", available=False),)
+    media_libraries = (_location("usb", available=False),)
     photos = tuple(_ghost(f"{index}.jpg", "usb") for index in range(1234))
 
-    text = location_banner_text(locations, photos)
+    text = library_banner_text(media_libraries, photos)
 
     assert text.endswith(". 1 234 medios no visibles")
-    one = location_banner_text(locations, (_ghost("a.jpg", "usb"),))
+    one = library_banner_text(media_libraries, (_ghost("a.jpg", "usb"),))
     assert one.endswith(". 1 medio no visible")
 
 
 def test_banner_skips_deleted_locations_and_zero_counts():
-    locations = (
+    media_libraries = (
         _location("usb", available=False),
         _location("vieja", state="deleted", available=False),
     )
 
-    text = location_banner_text(locations, [])
+    text = library_banner_text(media_libraries, [])
 
-    assert text == "Ubicación «usb» no disponible: /Volumes/usb"
+    assert text == "Biblioteca «usb» no disponible: /Volumes/usb"
 
 
 def test_banner_joins_one_line_per_unavailable_location():
-    locations = (
+    media_libraries = (
         _location("usb", available=False),
         _location("nas", available=False),
     )
 
-    text = location_banner_text(locations, [])
+    text = library_banner_text(media_libraries, [])
 
     assert text.splitlines() == [
-        "Ubicación «usb» no disponible: /Volumes/usb",
-        "Ubicación «nas» no disponible: /Volumes/nas",
+        "Biblioteca «usb» no disponible: /Volumes/usb",
+        "Biblioteca «nas» no disponible: /Volumes/nas",
     ]
 
 
 def test_unavailable_locations_only_lists_active_missing_roots():
-    locations = (
+    media_libraries = (
         _location("ssd", tier="fast"),
         _location("usb", available=False),
         _location("vieja", state="deleted", available=False),
     )
 
-    assert [row.name for row in unavailable_locations(locations)] == ["usb"]
+    assert [row.name for row in unavailable_libraries(media_libraries)] == ["usb"]
 
 
 def test_banner_parts_summarize_one_location_with_path_and_count():
-    locations = (_location("usb", available=False),)
+    media_libraries = (_location("usb", available=False),)
     photos = (_ghost("a.jpg", "usb"), _ghost("b.jpg", "usb"))
 
-    parts = location_banner_parts(locations, photos)
+    parts = library_banner_parts(media_libraries, photos)
 
     assert parts == (
-        "Ubicación «usb» no disponible",
+        "Biblioteca «usb» no disponible",
         "/Volumes/usb · 2 medios no visibles",
     )
 
 
 def test_banner_parts_omit_the_count_when_nothing_is_degraded():
-    locations = (_location("usb", available=False),)
+    media_libraries = (_location("usb", available=False),)
 
-    parts = location_banner_parts(locations, [])
+    parts = library_banner_parts(media_libraries, [])
 
     assert parts == (
-        "Ubicación «usb» no disponible",
+        "Biblioteca «usb» no disponible",
         "/Volumes/usb",
     )
 
 
 def test_banner_parts_join_locations_and_count_in_plural():
-    locations = (
+    media_libraries = (
         _location("usb", available=False),
         _location("nas", available=False),
     )
     photos = (_ghost("a.jpg", "usb"), _ghost("b.jpg", "nas"))
 
-    parts = location_banner_parts(locations, photos)
+    parts = library_banner_parts(media_libraries, photos)
 
     assert parts == (
-        "2 ubicaciones no disponibles: usb, nas",
+        "2 bibliotecas no disponibles: usb, nas",
         "2 medios no visibles",
     )
 
 
 def test_banner_parts_are_none_when_every_location_is_available():
-    locations = (_location("ssd", tier="fast"),)
+    media_libraries = (_location("ssd", tier="fast"),)
 
-    assert location_banner_parts(locations, []) is None
+    assert library_banner_parts(media_libraries, []) is None
 
 
 def test_banner_text_skips_ghost_counts_when_all_available(monkeypatch):
@@ -932,9 +932,9 @@ def test_banner_text_skips_ghost_counts_when_all_available(monkeypatch):
         return original(photos)
 
     monkeypatch.setattr(presentation, "_ghost_counts", contada)
-    locations = (_location("ssd", tier="fast"), _location("usb"))
+    media_libraries = (_location("ssd", tier="fast"), _location("usb"))
 
-    assert location_banner_text(locations, []) is None
+    assert library_banner_text(media_libraries, []) is None
     assert llamadas["n"] == 0
 
 
@@ -948,23 +948,23 @@ def test_banner_text_counts_ghosts_only_with_missing_location(monkeypatch):
         return original(photos)
 
     monkeypatch.setattr(presentation, "_ghost_counts", contada)
-    locations = (_location("ssd", tier="fast"), _location("usb", available=False))
+    media_libraries = (_location("ssd", tier="fast"), _location("usb", available=False))
     photos = (_ghost("a.jpg", "usb"), _ghost("b.jpg", "usb"), _ghost("c.jpg", "ssd"))
 
-    text = location_banner_text(locations, photos)
+    text = library_banner_text(media_libraries, photos)
 
     assert llamadas["n"] == 1
     assert text == (
-        "Ubicación «usb» no disponible: /Volumes/usb. 2 medios no visibles"
+        "Biblioteca «usb» no disponible: /Volumes/usb. 2 medios no visibles"
     )
-    assert location_banner_parts(locations, photos) == (
-        "Ubicación «usb» no disponible",
+    assert library_banner_parts(media_libraries, photos) == (
+        "Biblioteca «usb» no disponible",
         "/Volumes/usb · 2 medios no visibles",
     )
 
 
 def test_location_rows_orders_active_first_and_labels_states():
-    locations = (
+    media_libraries = (
         _location("vieja", state="deleted", available=False, count=3),
         _location("usb", available=False),
         _location(
@@ -973,7 +973,7 @@ def test_location_rows_orders_active_first_and_labels_states():
         _location("ssd", tier="fast", count=2),
     )
 
-    rows = location_rows(locations)
+    rows = library_rows(media_libraries)
 
     assert rows == (
         ("usb", "archive", "/Volumes/usb", "no disponible", 0),
@@ -984,13 +984,13 @@ def test_location_rows_orders_active_first_and_labels_states():
 
 
 def test_location_state_label_covers_the_four_states():
-    assert location_state_label(_location("ssd")) == "disponible"
-    assert location_state_label(_location("usb", available=False)) == (
+    assert library_state_label(_location("ssd")) == "disponible"
+    assert library_state_label(_location("usb", available=False)) == (
         "no disponible"
     )
-    assert location_state_label(_location("nueva", scanned=None)) == (
+    assert library_state_label(_location("nueva", scanned=None)) == (
         "pendiente de escaneo"
     )
-    assert location_state_label(_location("vieja", state="deleted")) == (
+    assert library_state_label(_location("vieja", state="deleted")) == (
         "dada de baja"
     )

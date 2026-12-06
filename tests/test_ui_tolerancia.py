@@ -4,7 +4,7 @@ Nivel de carga, sin Qt: la disponibilidad se evalúa **al cargar** con la
 función pura de ``storage/`` (por ubicación, no por fichero); la foto
 fantasma conserva fecha, tamaño y etiquetas del catálogo; el error duro
 queda reservado a la metainformación. Las interacciones de ventana
-(banner, panel de ubicaciones, visor, favoritos offline) están en
+(banner, panel de bibliotecas, visor, favoritos offline) están en
 ``tests/test_ui_locations.py``.
 """
 
@@ -17,11 +17,11 @@ import pytest
 from foto.core.hashing import hash_bytes
 from foto.core.library import load_from_catalog
 from foto.storage.catalog import Catalog
-from foto.storage.config import Location
-from foto.storage.sync import sync_locations
+from foto.storage.config import MediaLibrary
+from foto.storage.sync import sync_media_libraries
 from foto.storage.tags import connect_read_write, toggle_favorite
-from foto.ui.app import load_locations, load_photos
-from foto.ui.presentation import location_rows
+from foto.ui.app import load_libraries, load_photos
+from foto.ui.presentation import library_rows
 from tests.conftest import write_image
 
 NOW = "2026-11-18T09:00:00+00:00"
@@ -37,30 +37,30 @@ def two_disks(tmp_path) -> tuple[Path, Path, Path]:
     metadata = tmp_path / "foto-meta"
     metadata.mkdir()
     declared = (
-        Location("ssd", ssd, "fast"),
-        Location("usb", usb, "archive"),
+        MediaLibrary("ssd", ssd, "fast"),
+        MediaLibrary("usb", usb, "archive"),
     )
     catalog = Catalog.open(
-        metadata / "catalog.sqlite", declared_locations=declared
+        metadata / "catalog.sqlite", declared_media_libraries=declared
     )
     try:
         ids = {}
-        for location in declared:
-            ids[location.name] = catalog.insert_named_location(
-                name=location.name,
-                path=location.path,
-                tier=location.tier,
+        for library in declared:
+            ids[library.name] = catalog.insert_named_media_library(
+                name=library.name,
+                path=library.path,
+                tier=library.tier,
                 now=NOW,
             )
-            catalog.mark_location_scanned(ids[location.name], NOW)
-        for location_name, rel_path, data in (
+            catalog.mark_media_library_scanned(ids[library.name], NOW)
+        for media_library_name, rel_path, data in (
             ("ssd", "2024/una.jpg", b"ssd-una"),
             ("usb", "archivos/tres.jpg", b"usb-tres"),
         ):
             photo_hash = f"sha256:{hash_bytes(data)}"
             catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
             catalog.insert_file(
-                location_id=ids[location_name],
+                media_library_id=ids[media_library_name],
                 rel_path=rel_path,
                 photo_hash=photo_hash,
                 size=len(data),
@@ -89,35 +89,35 @@ def test_load_locations_reads_the_catalog_and_evaluates_availability(two_disks):
     _ssd, usb, metadata = two_disks
     usb.rename(usb.with_name("desmontado"))
 
-    locations = load_locations(metadata)
+    media_libraries = load_libraries(metadata)
 
-    assert [(row.name, row.available, row.photo_count) for row in locations] == [
+    assert [(row.name, row.available, row.photo_count) for row in media_libraries] == [
         ("ssd", True, 1),
         ("usb", False, 1),
     ]
-    assert all(row.state == "active" for row in locations)
+    assert all(row.state == "active" for row in media_libraries)
     # El recuento sale de la BD, no del disco.
     assert not usb.exists()
 
 
 def test_load_locations_lists_deleted_locations_last(two_disks):
     ssd, _usb, metadata = two_disks
-    declared = (Location("ssd", ssd, "fast"),)
+    declared = (MediaLibrary("ssd", ssd, "fast"),)
     from datetime import datetime
 
     catalog = Catalog.open(metadata / "catalog.sqlite")
     try:
-        sync_locations(catalog, declared, now=datetime.now())
+        sync_media_libraries(catalog, declared, now=datetime.now())
     finally:
         catalog.close()
 
-    locations = load_locations(metadata)
+    media_libraries = load_libraries(metadata)
 
-    assert [(row.name, row.state) for row in locations] == [
+    assert [(row.name, row.state) for row in media_libraries] == [
         ("ssd", "active"),
         ("usb", "deleted"),
     ]
-    assert location_rows(locations)[-1] == (
+    assert library_rows(media_libraries)[-1] == (
         "usb",
         "archive",
         str(_usb),
@@ -139,12 +139,12 @@ def test_load_photos_keeps_the_ghost_with_its_catalog_data(two_disks):
     assert len(photos) == 2  # nada desaparece: se degrada, no se oculta
     ghost = by_name["tres.jpg"]
     assert ghost.available is False
-    assert ghost.canonical_location == "usb"
+    assert ghost.canonical_library == "usb"
     assert ghost.path is not None and not ghost.path.exists()
     assert ghost.favorite is True  # la etiqueta vive en el catálogo (ADR 0006)
     assert ghost.size  # el tamaño cae al valor guardado en el catálogo
     served = by_name["una.jpg"]
-    assert served.available is True and served.canonical_location == "ssd"
+    assert served.available is True and served.canonical_library == "ssd"
 
 
 def test_ghost_is_served_from_the_other_disk_when_it_exists(tmp_path):
@@ -156,28 +156,28 @@ def test_ghost_is_served_from_the_other_disk_when_it_exists(tmp_path):
     metadata = tmp_path / "foto-meta"
     metadata.mkdir()
     declared = (
-        Location("ssd", ssd, "fast"),
-        Location("usb", usb, "archive"),
+        MediaLibrary("ssd", ssd, "fast"),
+        MediaLibrary("usb", usb, "archive"),
     )
-    catalog = Catalog.open(metadata / "catalog.sqlite", declared_locations=declared)
+    catalog = Catalog.open(metadata / "catalog.sqlite", declared_media_libraries=declared)
     try:
         ids = {
-            location.name: catalog.insert_named_location(
-                name=location.name,
-                path=location.path,
-                tier=location.tier,
+            library.name: catalog.insert_named_media_library(
+                name=library.name,
+                path=library.path,
+                tier=library.tier,
                 now=NOW,
             )
-            for location in declared
+            for library in declared
         }
         photo_hash = f"sha256:{hash_bytes(b'mismos-bytes')}"
         catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
-        for location_name, rel_path in (
+        for media_library_name, rel_path in (
             ("ssd", "z/doble.jpg"),
             ("usb", "a/doble.jpg"),
         ):
             catalog.insert_file(
-                location_id=ids[location_name],
+                media_library_id=ids[media_library_name],
                 rel_path=rel_path,
                 photo_hash=photo_hash,
                 size=12,
@@ -198,9 +198,9 @@ def test_ghost_is_served_from_the_other_disk_when_it_exists(tmp_path):
         catalog.close()
 
     assert len(photos) == 1
-    assert photos[0].canonical_location == "usb"
+    assert photos[0].canonical_library == "usb"
     assert photos[0].path == (usb / "a" / "doble.jpg").resolve()
-    assert photos[0].other_locations == ("ssd:z/doble.jpg",)
+    assert photos[0].other_libraries == ("ssd:z/doble.jpg",)
 
 
 def test_cached_thumbnail_survives_the_unmounted_volume(two_disks):
@@ -240,7 +240,7 @@ def test_missing_metadata_is_the_only_hard_error(tmp_path):
     with pytest.raises(FileNotFoundError, match="foto-index"):
         load_photos(ssd, empty)
     with pytest.raises(FileNotFoundError, match="foto-index"):
-        load_locations(empty)
+        load_libraries(empty)
 
 
 def test_an_unavailable_location_is_never_a_hard_error(two_disks):
@@ -249,11 +249,11 @@ def test_an_unavailable_location_is_never_a_hard_error(two_disks):
     usb.rename(usb.with_name("desmontado"))
 
     photos = load_photos(_ssd, metadata)
-    locations = load_locations(metadata)
+    media_libraries = load_libraries(metadata)
 
     assert len(photos) == 2
     assert any(not photo.available for photo in photos)
-    assert any(not location.available for location in locations)
+    assert any(not library.available for library in media_libraries)
 
 
 # ----------------------------------------------------------------------
@@ -268,32 +268,32 @@ def test_reactivated_location_shows_empty_until_its_scan_runs(tmp_path):
     metadata = tmp_path / "foto-meta"
     metadata.mkdir()
     both = (
-        Location("ssd", ssd, "fast"),
-        Location("usb", usb, "archive"),
+        MediaLibrary("ssd", ssd, "fast"),
+        MediaLibrary("usb", usb, "archive"),
     )
-    only_ssd = (Location("ssd", ssd, "fast"),)
+    only_ssd = (MediaLibrary("ssd", ssd, "fast"),)
     from datetime import datetime
 
-    catalog = Catalog.open(metadata / "catalog.sqlite", declared_locations=both)
+    catalog = Catalog.open(metadata / "catalog.sqlite", declared_media_libraries=both)
     try:
         # Alta sin escaneo: sin ``last_scanned_at`` (nunca ha corrido).
         ids = {
-            location.name: catalog.insert_named_location(
-                name=location.name,
-                path=location.path,
-                tier=location.tier,
+            library.name: catalog.insert_named_media_library(
+                name=library.name,
+                path=library.path,
+                tier=library.tier,
                 now=NOW,
             )
-            for location in both
+            for library in both
         }
-        for location_name, rel_path, data in (
+        for media_library_name, rel_path, data in (
             ("ssd", "una.jpg", b"ssd-una"),
             ("usb", "tres.jpg", b"usb-tres"),
         ):
             photo_hash = f"sha256:{hash_bytes(data)}"
             catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
             catalog.insert_file(
-                location_id=ids[location_name],
+                media_library_id=ids[media_library_name],
                 rel_path=rel_path,
                 photo_hash=photo_hash,
                 size=len(data),
@@ -304,20 +304,20 @@ def test_reactivated_location_shows_empty_until_its_scan_runs(tmp_path):
             )
         catalog.commit()
         # Baja por config: filas del USB marcadas ``deleted``.
-        sync_locations(catalog, only_ssd, now=datetime.now())
+        sync_media_libraries(catalog, only_ssd, now=datetime.now())
         # Reactivación por config sin escaneo posterior.
-        sync_locations(catalog, both, now=datetime.now())
+        sync_media_libraries(catalog, both, now=datetime.now())
     finally:
         catalog.close()
 
     photos = load_photos(ssd, metadata)
-    locations = load_locations(metadata)
+    media_libraries = load_libraries(metadata)
 
     # La ubicación reactivada se muestra vacía (ADR 0010, Decisión 7):
     # sus filas siguen ``deleted`` hasta que el escaneo las repuebla.
     assert [photo.name for photo in photos] == ["una.jpg"]
-    assert [(row.name, row.state, row.available, row.photo_count) for row in locations] == [
+    assert [(row.name, row.state, row.available, row.photo_count) for row in media_libraries] == [
         ("ssd", "active", True, 1),
         ("usb", "active", True, 0),
     ]
-    assert location_rows(locations)[1][-2] == "pendiente de escaneo"
+    assert library_rows(media_libraries)[1][-2] == "pendiente de escaneo"

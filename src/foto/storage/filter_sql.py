@@ -142,7 +142,7 @@ def _compile_node(
         clauses.append(
             "EXISTS ("
             "SELECT 1 FROM files f2 "
-            "JOIN locations loc2 ON loc2.id = f2.location_id "
+            "JOIN media_libraries loc2 ON loc2.id = f2.media_library_id "
             "WHERE f2.photo_hash = p.hash "
             "AND f2.status = 'present' AND loc2.state = 'active' "
             f"AND ({path_clauses})"

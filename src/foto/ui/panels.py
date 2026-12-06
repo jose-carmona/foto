@@ -175,8 +175,8 @@ class MetadataPanel(QFrame):
             # desmontado). La ficha sigue mostrando los datos del catálogo,
             # con el mismo icono de aviso del banner y de la rejilla.
             where = (
-                f" · ubicación «{photo.canonical_location}»"
-                if photo.canonical_location
+                f" · biblioteca «{photo.canonical_library}»"
+                if photo.canonical_library
                 else ""
             )
             file_rows.append(
@@ -195,7 +195,7 @@ class MetadataPanel(QFrame):
         canonical = photo.canonical_rel_path or (str(photo.path) if photo.path else "")
         if canonical:
             file_rows.append(("Fichero", canonical))
-        for other in photo.other_locations:
+        for other in photo.other_libraries:
             if other and other != canonical:
                 file_rows.append(("Fichero", other))
 
@@ -222,13 +222,13 @@ class MetadataPanel(QFrame):
             sections.append(("Archivo", file_rows))
         place_display = photo_location_display(photo)
         if photo.location or place_display:
-            location_rows: list[tuple[str, str]] = []
+            place_rows: list[tuple[str, str]] = []
             if place_display:
-                location_rows.append(("Lugar", place_display))
-            location_rows.extend(photo_place_details(photo))
+                place_rows.append(("Lugar", place_display))
+            place_rows.extend(photo_place_details(photo))
             if photo.location:
-                location_rows.append(("Coordenadas", photo.location))
-            sections.append(("Ubicación", tuple(location_rows)))
+                place_rows.append(("Coordenadas", photo.location))
+            sections.append(("Ubicación", tuple(place_rows)))
         # Última sección: las etiquetas como chips, favorito incluido (ADR
         # 0006). Las ``rejected`` no se muestran; el detalle va en el tooltip.
         chips = tag_chips(photo)

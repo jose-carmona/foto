@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from foto.core.errors import LibraryError
-from foto.storage.config import ConfigError, Location
+from foto.storage.config import ConfigError, MediaLibrary
 from foto.storage.resolver import (
     ORIGIN_CONFIG,
     ORIGIN_DEFAULT,
@@ -24,14 +24,14 @@ from foto.storage.resolver import (
 )
 
 
-def _single(root: Path, *, name: str = "default", tier: str = "fast") -> tuple[Location, ...]:
-    return (Location(name=name, path=root, tier=tier),)
+def _single(root: Path, *, name: str = "default", tier: str = "fast") -> tuple[MediaLibrary, ...]:
+    return (MediaLibrary(name=name, path=root, tier=tier),)
 
 
-def _two(root: Path) -> tuple[Location, ...]:
+def _two(root: Path) -> tuple[MediaLibrary, ...]:
     return (
-        Location(name="ssd", path=root / "ssd", tier="fast"),
-        Location(name="usb", path=root / "usb", tier="archive"),
+        MediaLibrary(name="ssd", path=root / "ssd", tier="fast"),
+        MediaLibrary(name="usb", path=root / "usb", tier="archive"),
     )
 
 
@@ -191,7 +191,7 @@ def test_missing_metadata_dir_is_not_created_by_the_resolver(tmp_path):
 def test_archive_location_default_is_a_hard_error(tmp_path):
     root = tmp_path / "usb"
 
-    with pytest.raises(LibraryError, match="ubicación de archivo"):
+    with pytest.raises(LibraryError, match="biblioteca de archivo"):
         resolve_metadata_dir(
             _single(root, name="usb", tier="archive"),
             # Aislado del config.toml real del usuario (platformdirs):
@@ -202,23 +202,23 @@ def test_archive_location_default_is_a_hard_error(tmp_path):
 
 def test_archive_location_override_inside_is_a_hard_error(tmp_path):
     root = tmp_path / "usb"
-    locations = (
-        Location(name="ssd", path=tmp_path / "ssd", tier="fast"),
-        Location(name="usb", path=root, tier="archive"),
+    media_libraries = (
+        MediaLibrary(name="ssd", path=tmp_path / "ssd", tier="fast"),
+        MediaLibrary(name="usb", path=root, tier="archive"),
     )
 
     with pytest.raises(LibraryError, match="origen option"):
-        resolve_metadata_dir(locations, root / ".foto")
+        resolve_metadata_dir(media_libraries, root / ".foto")
 
 
 def test_archive_location_override_outside_resolves(tmp_path):
     external = tmp_path / "metainfo-externa"
-    locations = (
-        Location(name="ssd", path=tmp_path / "ssd", tier="fast"),
-        Location(name="usb", path=tmp_path / "usb", tier="archive"),
+    media_libraries = (
+        MediaLibrary(name="ssd", path=tmp_path / "ssd", tier="fast"),
+        MediaLibrary(name="usb", path=tmp_path / "usb", tier="archive"),
     )
 
-    resolution = resolve_metadata_dir(locations, external)
+    resolution = resolve_metadata_dir(media_libraries, external)
 
     assert resolution.metadata_dir == external.resolve()
     assert resolution.origin == ORIGIN_OPTION
@@ -239,76 +239,76 @@ def test_fast_location_default_is_allowed(tmp_path):
 # ----------------------------------------------------------------------
 # ADR 0009 (§ 3.8) extendido a cada ubicación (ADR 0010, T1.15)
 # ----------------------------------------------------------------------
-def _apple_location(tmp_path: Path, *, name: str = "apple") -> tuple[Location, ...]:
+def _apple_location(tmp_path: Path, *, name: str = "apple") -> tuple[MediaLibrary, ...]:
     root = tmp_path / "Fotos.photoslibrary"
     root.mkdir()
-    return (Location(name=name, path=root, tier="fast"),)
+    return (MediaLibrary(name=name, path=root, tier="fast"),)
 
 
 def test_apple_default_metadata_inside_the_package_raises(tmp_path):
-    locations = _apple_location(tmp_path)
+    media_libraries = _apple_location(tmp_path)
 
     with pytest.raises(LibraryError, match="no puede vivir dentro"):
-        resolve_metadata_dir(locations, config_path=tmp_path / "config.toml")
+        resolve_metadata_dir(media_libraries, config_path=tmp_path / "config.toml")
 
 
 def test_apple_option_inside_the_package_raises(tmp_path):
-    locations = _apple_location(tmp_path)
+    media_libraries = _apple_location(tmp_path)
 
     with pytest.raises(LibraryError, match="origen option"):
-        resolve_metadata_dir(locations, locations[0].path / ".foto")
+        resolve_metadata_dir(media_libraries, media_libraries[0].path / ".foto")
 
 
 def test_apple_option_equal_to_the_package_root_raises(tmp_path):
-    locations = _apple_location(tmp_path)
+    media_libraries = _apple_location(tmp_path)
 
     with pytest.raises(LibraryError, match="origen option"):
-        resolve_metadata_dir(locations, locations[0].path)
+        resolve_metadata_dir(media_libraries, media_libraries[0].path)
 
 
 def test_apple_environment_inside_the_package_raises(tmp_path):
-    locations = _apple_location(tmp_path)
+    media_libraries = _apple_location(tmp_path)
 
     with pytest.raises(LibraryError, match="origen environment"):
         resolve_metadata_dir(
-            locations,
-            environment={"FOTO_METADATA": str(locations[0].path / "metainfo")},
+            media_libraries,
+            environment={"FOTO_METADATA": str(media_libraries[0].path / "metainfo")},
         )
 
 
 def test_apple_config_inside_the_package_raises(tmp_path):
-    locations = _apple_location(tmp_path)
+    media_libraries = _apple_location(tmp_path)
     config = tmp_path / "config.toml"
     config.write_text(
-        f'version = 1\n[metadata]\npath = "{locations[0].path / "metainfo"}"\n',
+        f'version = 1\n[metadata]\npath = "{media_libraries[0].path / "metainfo"}"\n',
         encoding="utf-8",
     )
 
     with pytest.raises(LibraryError, match="origen config"):
-        resolve_metadata_dir(locations, config_path=config)
+        resolve_metadata_dir(media_libraries, config_path=config)
 
 
 def test_apple_rule_applies_among_several_locations(tmp_path):
-    locations = _apple_location(tmp_path, name="paquete")
-    locations = (
-        *locations,
-        Location(name="ssd", path=tmp_path / "ssd", tier="fast"),
+    media_libraries = _apple_location(tmp_path, name="paquete")
+    media_libraries = (
+        *media_libraries,
+        MediaLibrary(name="ssd", path=tmp_path / "ssd", tier="fast"),
     )
 
     with pytest.raises(LibraryError, match="paquete"):
         resolve_metadata_dir(
-            locations,
+            media_libraries,
             environment={
-                "FOTO_METADATA": str(locations[0].path / "metainfo")
+                "FOTO_METADATA": str(media_libraries[0].path / "metainfo")
             },
         )
 
 
 def test_apple_error_suggests_the_three_external_sources(tmp_path):
-    locations = _apple_location(tmp_path)
+    media_libraries = _apple_location(tmp_path)
 
     with pytest.raises(LibraryError) as raised:
-        resolve_metadata_dir(locations, config_path=tmp_path / "config.toml")
+        resolve_metadata_dir(media_libraries, config_path=tmp_path / "config.toml")
 
     message = str(raised.value)
     assert "--metadata" in message
@@ -317,10 +317,10 @@ def test_apple_error_suggests_the_three_external_sources(tmp_path):
 
 
 def test_apple_option_outside_the_package_resolves(tmp_path):
-    locations = _apple_location(tmp_path)
+    media_libraries = _apple_location(tmp_path)
     external = tmp_path / "metainfo-externa"
 
-    resolution = resolve_metadata_dir(locations, external)
+    resolution = resolve_metadata_dir(media_libraries, external)
 
     assert resolution.metadata_dir == external.resolve()
     assert resolution.origin == ORIGIN_OPTION
@@ -328,11 +328,11 @@ def test_apple_option_outside_the_package_resolves(tmp_path):
 
 
 def test_apple_environment_outside_the_package_resolves(tmp_path):
-    locations = _apple_location(tmp_path)
+    media_libraries = _apple_location(tmp_path)
     external = tmp_path / "metainfo-entorno"
 
     resolution = resolve_metadata_dir(
-        locations,
+        media_libraries,
         environment={"FOTO_METADATA": str(external)},
         config_path=tmp_path / "no-leído.toml",
     )
@@ -342,10 +342,10 @@ def test_apple_environment_outside_the_package_resolves(tmp_path):
 
 
 def test_sibling_directory_of_the_package_is_outside(tmp_path):
-    locations = _apple_location(tmp_path)
+    media_libraries = _apple_location(tmp_path)
     sibling = tmp_path / "ApplePhotos.foto"
 
-    resolution = resolve_metadata_dir(locations, sibling)
+    resolution = resolve_metadata_dir(media_libraries, sibling)
 
     assert resolution.metadata_dir == sibling.resolve()
 
@@ -353,10 +353,10 @@ def test_sibling_directory_of_the_package_is_outside(tmp_path):
 def test_ui_inherits_the_rule_through_the_shared_resolver(tmp_path):
     """Coherencia con la UI: ``ui/app.py`` llama a este resolvedor con el
     entorno del proceso; con ``environment`` inyectable la regla es la misma."""
-    locations = _apple_location(tmp_path)
+    media_libraries = _apple_location(tmp_path)
 
     with pytest.raises(LibraryError, match="origen environment"):
         resolve_metadata_dir(
-            locations,
-            environment={"FOTO_METADATA": str(locations[0].path / ".foto")},
+            media_libraries,
+            environment={"FOTO_METADATA": str(media_libraries[0].path / ".foto")},
         )

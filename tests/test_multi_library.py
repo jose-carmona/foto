@@ -1,7 +1,7 @@
 """Indexado y prune multi-ubicación (T3.3, T3.4, T3.6, T3.10; ADR 0010).
 
 Dos raíces de prueba (SSD ``fast`` + USB ``archive``): recorrido por
-ubicación con filas ``(location_id, rel_path)``, tolerancia a una ubicación
+ubicación con filas ``(media_library_id, rel_path)``, tolerancia a una ubicación
 ausente, reglas de ``--prune`` (solo filas, nunca ficheros; solo ubicaciones
 escaneadas o ``deleted``), desempate canónico por ``tier`` y la función
 pura de disponibilidad.
@@ -21,19 +21,19 @@ from foto.storage.availability import (
     availability_state,
 )
 from foto.storage.catalog import Catalog
-from foto.storage.config import Location
+from foto.storage.config import MediaLibrary
 from tests.conftest import FakeExtractor, write_image
 
 NOW = datetime.now(UTC).replace(microsecond=0)
 
 
-def _declared(tmp_path, *, with_usb: bool = True) -> tuple[Location, ...]:
-    locations = [
-        Location("ssd", tmp_path / "ssd", "fast"),
+def _declared(tmp_path, *, with_usb: bool = True) -> tuple[MediaLibrary, ...]:
+    media_libraries = [
+        MediaLibrary("ssd", tmp_path / "ssd", "fast"),
     ]
     if with_usb:
-        locations.append(Location("usb", tmp_path / "usb", "archive"))
-    return tuple(locations)
+        media_libraries.append(MediaLibrary("usb", tmp_path / "usb", "archive"))
+    return tuple(media_libraries)
 
 
 @pytest.fixture()
@@ -71,13 +71,13 @@ def test_each_location_is_scanned_and_rows_carry_location_id(library):
     summary = _index(catalog, declared)
 
     assert summary.status == "ok"
-    assert summary.locations_scanned == ("ssd", "usb")
+    assert summary.media_libraries_scanned == ("ssd", "usb")
     assert summary.added == 3
-    named = {row.name: row.id for row in catalog.list_named_locations()}
+    named = {row.name: row.id for row in catalog.list_named_media_libraries()}
     rows = catalog._conn.execute(
-        "SELECT location_id, rel_path, status FROM files ORDER BY rel_path"
+        "SELECT media_library_id, rel_path, status FROM files ORDER BY rel_path"
     ).fetchall()
-    assert [(r["location_id"], r["rel_path"], r["status"]) for r in rows] == [
+    assert [(r["media_library_id"], r["rel_path"], r["status"]) for r in rows] == [
         (named["ssd"], "2024/una.jpg", "present"),
         (named["ssd"], "2025/dos.jpg", "present"),
         (named["usb"], "archivos/tres.jpg", "present"),
@@ -94,7 +94,7 @@ def test_same_content_in_two_locations_is_one_photo_with_two_rows(tmp_path):
     try:
         summary = _index(catalog, _declared(tmp_path))
         assert summary.photos_total == 1
-        assert summary.locations_total == 2
+        assert summary.media_libraries_total == 2
         assert summary.duplicate_photos == 1
     finally:
         catalog.close()
@@ -129,8 +129,8 @@ def test_unavailable_location_warns_and_leaves_its_rows_untouched(
     summary = _index(catalog, declared)
 
     assert summary.status == "ok"
-    assert summary.locations_scanned == ("ssd",)
-    assert summary.locations_unavailable == ("usb",)
+    assert summary.media_libraries_scanned == ("ssd",)
+    assert summary.media_libraries_unavailable == ("usb",)
     assert summary.missing == 0
     rows = {
         str(row["rel_path"]): str(row["status"])
@@ -140,15 +140,15 @@ def test_unavailable_location_warns_and_leaves_its_rows_untouched(
     assert not usb.exists()
 
 
-def test_location_path_change_reconciles_its_rows(tmp_path):
+def test_media_library_path_change_reconciles_its_rows(tmp_path):
     """Cambiar la ruta de una ubicación: el escaneo de la ruta nueva reconcilia."""
     ssd = tmp_path / "ssd"
     write_image(ssd / "una.jpg", b"contenido")
     usb = tmp_path / "usb"
     write_image(usb / "vieja.jpg", b"usb")
     declared = (
-        Location("ssd", ssd, "fast"),
-        Location("usb", usb, "archive"),
+        MediaLibrary("ssd", ssd, "fast"),
+        MediaLibrary("usb", usb, "archive"),
     )
     catalog = Catalog.open_in_memory()
     try:
@@ -157,15 +157,15 @@ def test_location_path_change_reconciles_its_rows(tmp_path):
         write_image(new_usb / "nueva.jpg", b"usb")
         summary = _index(
             catalog,
-            (Location("ssd", ssd, "fast"), Location("usb", new_usb, "archive")),
+            (MediaLibrary("ssd", ssd, "fast"), MediaLibrary("usb", new_usb, "archive")),
         )
-        assert "usb" in summary.locations_sync.path_changed
+        assert "usb" in summary.media_libraries_sync.path_changed
         rows = {
             str(row["rel_path"]): str(row["status"])
             for row in catalog._conn.execute(
-                "SELECT location_id, rel_path, status FROM files"
+                "SELECT media_library_id, rel_path, status FROM files"
             )
-            if row["location_id"] == catalog.get_named_location("usb").id
+            if row["media_library_id"] == catalog.get_named_media_library("usb").id
         }
         assert rows == {"vieja.jpg": "missing", "nueva.jpg": "present"}
     finally:
@@ -200,8 +200,8 @@ def test_prune_never_touches_a_declared_but_unscanned_location(
         ),
     )
 
-    assert summary.locations_unavailable == ("usb",)
-    assert summary.pruned_locations == 1  # solo la fila del SSD
+    assert summary.media_libraries_unavailable == ("usb",)
+    assert summary.pruned_media_libraries == 1  # solo la fila del SSD
     rows = {
         str(row["rel_path"]): str(row["status"])
         for row in catalog._conn.execute("SELECT rel_path, status FROM files")
@@ -221,7 +221,7 @@ def test_prune_cleans_deleted_location_rows_after_the_window(tmp_path):
         _index(catalog, _declared(tmp_path))
         # Quitar el USB de la config: baja lógica, nada borrado del disco.
         summary = _index(catalog, _declared(tmp_path, with_usb=False))
-        assert summary.locations_sync.removed == ("usb",)
+        assert summary.media_libraries_sync.removed == ("usb",)
         rows = {
             str(row["rel_path"]): str(row["status"])
             for row in catalog._conn.execute("SELECT rel_path, status FROM files")
@@ -239,7 +239,7 @@ def test_prune_cleans_deleted_location_rows_after_the_window(tmp_path):
                 skip=frozenset({"geocode"}), prune=True, prune_after_days=0
             ),
         )
-        assert summary.pruned_locations >= 1
+        assert summary.pruned_media_libraries >= 1
         assert summary.pruned_photos == 1
         assert (usb / "vieja.jpg").is_file()  # el fichero sigue intacto
     finally:
@@ -274,7 +274,7 @@ def test_prune_respects_a_wide_window_for_deleted_rows(tmp_path):
             for row in catalog._conn.execute("SELECT rel_path, status FROM files")
         }
         assert rows["vieja.jpg"] == "present"
-        assert summary.locations_sync.reactivated == ("usb",)
+        assert summary.media_libraries_sync.reactivated == ("usb",)
     finally:
         catalog.close()
 
@@ -297,7 +297,7 @@ def test_load_from_catalog_prefers_fast_tier_over_smaller_rel_path(tmp_path):
         assert len(photos) == 1
         assert photos[0].path == (ssd / "z" / "original.jpg").resolve()
         assert photos[0].canonical_rel_path == "z/original.jpg"
-        assert photos[0].other_locations == ("usb:a/original.jpg",)
+        assert photos[0].other_libraries == ("usb:a/original.jpg",)
     finally:
         catalog.close()
 
@@ -414,7 +414,7 @@ def test_load_from_catalog_cancellation_checks_every_photo(tmp_path):
 
 
 def test_load_from_catalog_resolves_paths_per_row(tmp_path):
-    """Dos fotos en ubicaciones distintas: cada ruta sale de su ``locations.path``."""
+    """Dos fotos en ubicaciones distintas: cada ruta sale de su ``media_libraries.path``."""
     ssd = tmp_path / "ssd"
     usb = tmp_path / "usb"
     write_image(ssd / "una.jpg", b"ssd-una")
@@ -474,12 +474,12 @@ def test_smoke_two_roots_lifecycle_from_baja_to_reactivation(tmp_path):
                 skip=frozenset({"geocode"}), prune=True, prune_after_days=30
             ),
         )
-        assert second.locations_sync.removed == ("usb",)
+        assert second.media_libraries_sync.removed == ("usb",)
         assert (usb / "dos.jpg").is_file()
 
         # Reactivación: el escaneo restaura la fila (el catálogo es derivable).
         third = _index(catalog, _declared(tmp_path))
-        assert third.locations_sync.reactivated == ("usb",)
+        assert third.media_libraries_sync.reactivated == ("usb",)
         rows = {
             str(row["rel_path"]): str(row["status"])
             for row in catalog._conn.execute("SELECT rel_path, status FROM files")

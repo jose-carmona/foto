@@ -12,11 +12,11 @@ from foto.core.hashing import hash_bytes
 from foto.core.indexing import Indexer, IndexingOptions
 from foto.core.metadata import PhotoMetadata
 from foto.storage.catalog import Catalog
-from foto.storage.config import Location
+from foto.storage.config import MediaLibrary
 from tests.conftest import (
     CountingHasher,
     FakeExtractor,
-    read_locations,
+    read_media_libraries,
     read_photos,
     run_index,
     write_image,
@@ -35,14 +35,14 @@ def test_same_bytes_in_two_paths_is_one_photo_with_two_locations(tmp_path):
     assert summary.status == "ok"
     assert summary.added == 2
     assert summary.photos_total == 1
-    assert summary.locations_total == 2
+    assert summary.media_libraries_total == 2
     assert summary.duplicate_photos == 1
     assert len(hasher.calls) == 2
     assert sum(len(batch) for batch in extractor.calls) == 1
 
-    locations = read_locations(root)
-    assert set(locations) == {"a/una.jpg", "b/dos.jpeg"}
-    assert len({row["photo_hash"] for row in locations.values()}) == 1
+    media_libraries = read_media_libraries(root)
+    assert set(media_libraries) == {"a/una.jpg", "b/dos.jpeg"}
+    assert len({row["photo_hash"] for row in media_libraries.values()}) == 1
 
 
 def test_different_bytes_are_different_photos(tmp_path):
@@ -53,7 +53,7 @@ def test_different_bytes_are_different_photos(tmp_path):
     summary = run_index(root)
 
     assert summary.photos_total == 2
-    assert summary.locations_total == 2
+    assert summary.media_libraries_total == 2
     assert summary.duplicate_photos == 0
     assert len(read_photos(root)) == 2
 
@@ -104,11 +104,11 @@ def test_copy_of_known_hash_adds_location_without_metadata(tmp_path):
 
     assert summary.added == 1
     assert summary.photos_total == 1
-    assert summary.locations_total == 2
+    assert summary.media_libraries_total == 2
     assert summary.duplicate_photos == 1
     assert len(hasher.calls) == 1
     assert extractor.calls == []
-    assert read_locations(root)["copia/copia.jpg"]["photo_hash"] == hash_bytes(
+    assert read_media_libraries(root)["copia/copia.jpg"]["photo_hash"] == hash_bytes(
         original.read_bytes()
     )
 
@@ -128,7 +128,7 @@ def test_touch_rehashes_but_does_not_reextract_metadata(tmp_path):
     assert summary.modified == 0
     assert len(hasher.calls) == 1
     assert extractor.calls == []
-    assert read_locations(root)["foto.jpg"]["photo_hash"] == hash_bytes(b"estable")
+    assert read_media_libraries(root)["foto.jpg"]["photo_hash"] == hash_bytes(b"estable")
 
 
 def test_modified_content_gets_new_hash_and_location_is_reassigned(tmp_path):
@@ -142,9 +142,9 @@ def test_modified_content_gets_new_hash_and_location_is_reassigned(tmp_path):
 
     assert summary.modified == 1
     assert summary.photos_total == 2
-    assert summary.locations_total == 1
-    locations = read_locations(root)
-    assert locations["foto.jpg"]["photo_hash"] == hash_bytes(b"version-2")
+    assert summary.media_libraries_total == 1
+    media_libraries = read_media_libraries(root)
+    assert media_libraries["foto.jpg"]["photo_hash"] == hash_bytes(b"version-2")
     assert old_hash in read_photos(root)
 
 
@@ -158,10 +158,10 @@ def test_deleted_file_is_marked_missing_and_photo_kept(tmp_path):
 
     assert summary.missing == 1
     assert summary.photos_total == 1
-    assert summary.locations_total == 1
-    location = read_locations(root)["foto.jpg"]
-    assert location["status"] == "missing"
-    assert location["missing_since"] is not None
+    assert summary.media_libraries_total == 1
+    row = read_media_libraries(root)["foto.jpg"]
+    assert row["status"] == "missing"
+    assert row["missing_since"] is not None
 
 
 def test_reappearing_file_clears_missing_and_stays_present(tmp_path):
@@ -175,9 +175,9 @@ def test_reappearing_file_clears_missing_and_stays_present(tmp_path):
     summary = run_index(root)
 
     assert summary.missing == 0
-    location = read_locations(root)["foto.jpg"]
-    assert location["status"] == "present"
-    assert location["missing_since"] is None
+    row = read_media_libraries(root)["foto.jpg"]
+    assert row["status"] == "present"
+    assert row["missing_since"] is None
 
 
 def test_prune_removes_old_missing_locations_and_orphan_photos(tmp_path):
@@ -186,13 +186,13 @@ def test_prune_removes_old_missing_locations_and_orphan_photos(tmp_path):
     run_index(root)
     path.unlink()
     run_index(root)
-    assert read_locations(root)["foto.jpg"]["status"] == "missing"
+    assert read_media_libraries(root)["foto.jpg"]["status"] == "missing"
 
     summary = run_index(root, options=IndexingOptions(prune=True, prune_after_days=0))
 
-    assert summary.pruned_locations == 1
+    assert summary.pruned_media_libraries == 1
     assert summary.pruned_photos == 1
-    assert read_locations(root) == {}
+    assert read_media_libraries(root) == {}
     assert read_photos(root) == {}
 
 
@@ -244,12 +244,12 @@ def test_dry_run_does_not_create_catalog_or_library(tmp_path):
     write_image(root / "foto.jpg", b"simulada")
 
     catalog = Catalog.open_dry_run(
-        root / ".foto" / "catalog.sqlite", declared_locations=(Location("default", root, "fast"),)
+        root / ".foto" / "catalog.sqlite", declared_media_libraries=(MediaLibrary("default", root, "fast"),)
     )
     try:
         summary = Indexer(
             catalog,
-            (Location("default", root, "fast"),),
+            (MediaLibrary("default", root, "fast"),),
             options=IndexingOptions(dry_run=True),
             hasher=CountingHasher(),
         ).run()
@@ -268,12 +268,12 @@ def test_dry_run_does_not_modify_existing_catalog(tmp_path):
     write_image(root / "dos.jpg", b"dos")
 
     catalog = Catalog.open_dry_run(
-        root / ".foto" / "catalog.sqlite", declared_locations=(Location("default", root, "fast"),)
+        root / ".foto" / "catalog.sqlite", declared_media_libraries=(MediaLibrary("default", root, "fast"),)
     )
     try:
         summary = Indexer(
             catalog,
-            (Location("default", root, "fast"),),
+            (MediaLibrary("default", root, "fast"),),
             options=IndexingOptions(dry_run=True),
             hasher=CountingHasher(),
         ).run()
@@ -281,7 +281,7 @@ def test_dry_run_does_not_modify_existing_catalog(tmp_path):
         catalog.close()
 
     assert summary.added == 1
-    assert len(read_locations(root)) == 1
+    assert len(read_media_libraries(root)) == 1
 
 
 def test_partial_scan_does_not_mark_absences(tmp_path, monkeypatch):
@@ -304,7 +304,7 @@ def test_partial_scan_does_not_mark_absences(tmp_path, monkeypatch):
 
     assert summary.status == "partial"
     assert summary.missing == 0
-    assert all(row["status"] == "present" for row in read_locations(root).values())
+    assert all(row["status"] == "present" for row in read_media_libraries(root).values())
 
 
 def test_unavailable_location_is_tolerated_without_touching_rows(tmp_path):
@@ -314,15 +314,15 @@ def test_unavailable_location_is_tolerated_without_touching_rows(tmp_path):
     try:
         summary = Indexer(
             catalog,
-            (Location("default", root, "fast"),),
+            (MediaLibrary("default", root, "fast"),),
             options=IndexingOptions(),
         ).run()
         assert summary.status == "ok"
-        assert summary.locations_scanned == ()
-        assert summary.locations_unavailable == ("default",)
+        assert summary.media_libraries_scanned == ()
+        assert summary.media_libraries_unavailable == ("default",)
         assert summary.added == 0
         assert catalog.counts().photos == 0
-        assert catalog.counts().locations == 0
+        assert catalog.counts().media_libraries_total == 0
     finally:
         catalog.close()
 
@@ -339,11 +339,11 @@ def test_hash_errors_do_not_abort_run_and_are_retried(tmp_path):
     first = run_index(root, hasher=FailingHasher())
     assert first.status == "partial"
     assert first.errors == 1
-    assert read_locations(root) == {}
+    assert read_media_libraries(root) == {}
 
     second = run_index(root, hasher=CountingHasher())
     assert second.status == "ok"
-    assert read_locations(root)["foto.jpg"]["status"] == "present"
+    assert read_media_libraries(root)["foto.jpg"]["status"] == "present"
     assert second.added == 1
     assert path.exists()
 
@@ -352,7 +352,7 @@ def test_move_library_preserves_relative_paths_and_photos(tmp_path):
     original = tmp_path / "biblioteca"
     write_image(original / "2024" / "foto.jpg", b"portable")
     run_index(original)
-    before = read_locations(original)
+    before = read_media_libraries(original)
 
     moved = tmp_path / "biblioteca-movida"
     original.rename(moved)
@@ -361,9 +361,9 @@ def test_move_library_preserves_relative_paths_and_photos(tmp_path):
     # ubicación (o reescanea): las filas siguen siendo válidas.
     summary = run_index(moved)
 
-    after = read_locations(moved)
+    after = read_media_libraries(moved)
     assert summary.photos_total == 1
-    assert summary.locations_total == 1
+    assert summary.media_libraries_total == 1
     assert set(after) == set(before) == {"2024/foto.jpg"}
     assert after["2024/foto.jpg"]["photo_hash"] == before["2024/foto.jpg"]["photo_hash"]
 
@@ -373,7 +373,7 @@ def test_deleting_catalog_rebuilds_it_from_disk(tmp_path):
     write_image(root / "a" / "una.jpg", b"una")
     write_image(root / "b" / "dos.jpg", b"dos")
     run_index(root)
-    before = read_locations(root)
+    before = read_media_libraries(root)
 
     for suffix in ("", "-wal", "-shm"):
         catalog_path = root / ".foto" / f"catalog.sqlite{suffix}"
@@ -381,10 +381,10 @@ def test_deleting_catalog_rebuilds_it_from_disk(tmp_path):
             catalog_path.unlink()
 
     summary = run_index(root)
-    after = read_locations(root)
+    after = read_media_libraries(root)
 
     assert summary.photos_total == 2
-    assert summary.locations_total == 2
+    assert summary.media_libraries_total == 2
     assert {key: row["photo_hash"] for key, row in after.items()} == {
         key: row["photo_hash"] for key, row in before.items()
     }
@@ -402,8 +402,8 @@ def test_symlinks_are_ignored(tmp_path):
 
     summary = run_index(root)
 
-    assert summary.locations_total == 2
-    assert set(read_locations(root)) == {"real.jpg", "sub/otra.jpg"}
+    assert summary.media_libraries_total == 2
+    assert set(read_media_libraries(root)) == {"real.jpg", "sub/otra.jpg"}
 
 
 def test_foto_directory_is_always_ignored(tmp_path):
@@ -413,8 +413,8 @@ def test_foto_directory_is_always_ignored(tmp_path):
 
     summary = run_index(root)
 
-    assert summary.locations_total == 1
-    assert set(read_locations(root)) == {"visible.jpg"}
+    assert summary.media_libraries_total == 1
+    assert set(read_media_libraries(root)) == {"visible.jpg"}
 
 
 def test_pending_metadata_is_retried_when_extractor_appears(tmp_path):
@@ -489,10 +489,10 @@ def test_rename_within_library_marks_old_missing_and_new_present(tmp_path):
     summary = run_index(root, hasher=hasher)
 
     assert summary.photos_total == 1
-    assert summary.locations_total == 2
+    assert summary.media_libraries_total == 2
     assert summary.missing == 1
-    locations = read_locations(root)
-    assert locations["vieja.jpg"]["status"] == "missing"
-    assert locations["nueva.jpg"]["status"] == "present"
-    assert locations["vieja.jpg"]["photo_hash"] == locations["nueva.jpg"]["photo_hash"]
+    media_libraries = read_media_libraries(root)
+    assert media_libraries["vieja.jpg"]["status"] == "missing"
+    assert media_libraries["nueva.jpg"]["status"] == "present"
+    assert media_libraries["vieja.jpg"]["photo_hash"] == media_libraries["nueva.jpg"]["photo_hash"]
     assert len(hasher.calls) == 1

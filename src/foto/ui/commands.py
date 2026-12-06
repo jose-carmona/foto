@@ -23,6 +23,6 @@ COMMANDS = (
     Command("sort location", "ordenar por ubicación"),
     Command("filter", "filtrar medios (:filter <expresión>)"),
     Command("filter off", "quitar el filtro"),
-    Command("locations", "estado de las ubicaciones de la biblioteca"),
+    Command("libraries", "bibliotecas de medios disponibles"),
     Command("help", "mostrar la ayuda"),
 )

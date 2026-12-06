@@ -43,12 +43,12 @@ LEGACY_LOCATIONS_KEY = "locations"
 
 #: Nombre de la entrada que equivale a ``[library].path`` en v1 (formato
 #: antiguo): la biblioteca preexistente es la principal.
-DEFAULT_LOCATION_NAME = "default"
+DEFAULT_MEDIA_LIBRARY_NAME = "default"
 #: Tier de compatibilidad de la entrada ``default`` de una config v1: gana
 #: los desempates canónicos si luego se declara una biblioteca ``archive``.
-DEFAULT_LOCATION_TIER = "fast"
+DEFAULT_MEDIA_LIBRARY_TIER = "fast"
 #: Únicos ``tier`` válidos en ``[[media_library]]`` (ADR 0010).
-LOCATION_TIERS = ("fast", "archive")
+MEDIA_LIBRARY_TIERS = ("fast", "archive")
 
 GEOCODING_SECTION = "geocoding"
 ENABLED_KEY = "enabled"
@@ -112,8 +112,8 @@ class ApplePhotosSettings:
 
 
 @dataclass(frozen=True)
-class Location:
-    """Una ubicación declarada de la biblioteca (ADR 0010).
+class MediaLibrary:
+    """Una biblioteca declarada en ``[[media_library]]`` (ADR 0010).
 
     ``name`` es su identidad estable (``path`` y ``tier`` pueden cambiar);
     ``path`` llega ya expandida y absoluta. ``tier`` (`fast`/`archive`) es la
@@ -122,7 +122,7 @@ class Location:
 
     name: str
     path: Path
-    tier: str = DEFAULT_LOCATION_TIER
+    tier: str = DEFAULT_MEDIA_LIBRARY_TIER
 
 
 @dataclass(frozen=True)
@@ -139,7 +139,7 @@ class AppConfig:
     version: int = 1
     geocoding: GeocodingSettings = field(default_factory=GeocodingSettings)
     apple_photos: ApplePhotosSettings = field(default_factory=ApplePhotosSettings)
-    locations: tuple[Location, ...] = ()
+    media_libraries: tuple[MediaLibrary, ...] = ()
     legacy_warning: str | None = None
 
 
@@ -198,8 +198,8 @@ def _validate_version(data: dict[str, object]) -> int:
 
 def _validate_media_library_entries(
     raw_entries: object, base_dir: Path
-) -> tuple[Location, ...]:
-    """Valida las entradas ``[[media_library]]`` y devuelve las ubicaciones.
+) -> tuple[MediaLibrary, ...]:
+    """Valida las entradas ``[[media_library]]`` y devuelve las bibliotecas.
 
     Un único validador para el formato vigente (v3) y para la conversión de
     la lista antigua de v2: ``name`` de texto no vacío y único, ``path`` de
@@ -215,7 +215,7 @@ def _validate_media_library_entries(
             f"'[[{MEDIA_LIBRARY_SECTION}]]' debe ser un array de tablas TOML"
         )
 
-    locations: list[Location] = []
+    media_libraries: list[MediaLibrary] = []
     seen_names: set[str] = set()
     seen_paths: set[Path] = set()
     for index, entry in enumerate(raw_entries, start=1):
@@ -237,10 +237,10 @@ def _validate_media_library_entries(
                 "todavía; declara una ruta local"
             )
         tier = entry.get(TIER_KEY)
-        if not isinstance(tier, str) or tier not in LOCATION_TIERS:
+        if not isinstance(tier, str) or tier not in MEDIA_LIBRARY_TIERS:
             raise ConfigError(
                 f"La biblioteca '{name}' debe tener un '{TIER_KEY}' de texto: "
-                f"{' o '.join(LOCATION_TIERS)}"
+                f"{' o '.join(MEDIA_LIBRARY_TIERS)}"
             )
         if name in seen_names:
             raise ConfigError(
@@ -255,14 +255,14 @@ def _validate_media_library_entries(
             )
         seen_names.add(name)
         seen_paths.add(path)
-        locations.append(Location(name=name, path=path, tier=tier))
+        media_libraries.append(MediaLibrary(name=name, path=path, tier=tier))
 
-    return tuple(locations)
+    return tuple(media_libraries)
 
 
 def _convert_legacy_library_section(
     data: dict[str, object], base_dir: Path, version: int
-) -> tuple[Location, ...]:
+) -> tuple[MediaLibrary, ...]:
     """Convierte la declaración antigua (v1/v2) a entradas ``[[media_library]]``.
 
     Formatos heredados (solo lectura, ADR 0001):
@@ -299,10 +299,10 @@ def _convert_legacy_library_section(
                 f"El campo '[{LEGACY_LIBRARY_SECTION}].{PATH_KEY}' debe ser texto"
             )
         return (
-            Location(
-                name=DEFAULT_LOCATION_NAME,
+            MediaLibrary(
+                name=DEFAULT_MEDIA_LIBRARY_NAME,
                 path=_expand_path(path_value, base_dir),
-                tier=DEFAULT_LOCATION_TIER,
+                tier=DEFAULT_MEDIA_LIBRARY_TIER,
             ),
         )
 
@@ -335,7 +335,7 @@ def _convert_legacy_library_section(
 
 def _validate_declaration(
     data: dict[str, object], base_dir: Path, version: int
-) -> tuple[tuple[Location, ...], str | None]:
+) -> tuple[tuple[MediaLibrary, ...], str | None]:
     """Valida la declaración según la versión y devuelve (entradas, aviso).
 
     - v3: ``[[media_library]]``; la sintaxis antigua en un fichero v3 es
@@ -359,8 +359,8 @@ def _validate_declaration(
             f"'[[{MEDIA_LIBRARY_SECTION}]]' solo es válida en "
             f"'{VERSION_KEY} = 3': sube la versión del fichero de configuración"
         )
-    locations = _convert_legacy_library_section(data, base_dir, version)
-    if not locations:
+    media_libraries = _convert_legacy_library_section(data, base_dir, version)
+    if not media_libraries:
         return (), None
     warning = (
         f"La configuración usa el formato antiguo ({VERSION_KEY} = {version}). "
@@ -368,7 +368,7 @@ def _validate_declaration(
         f"'{VERSION_KEY} = 3' ('[[{MEDIA_LIBRARY_SECTION}]]') en el próximo "
         "guardado."
     )
-    return locations, warning
+    return media_libraries, warning
 
 
 def _validate_metadata_section(data: dict[str, object], base_dir: Path) -> Path | None:
@@ -480,7 +480,7 @@ def load_config(config_path: Path | None = None) -> AppConfig:
 
     data = _read_toml_file(resolved)
     version = _validate_version(data)
-    locations, legacy_warning = _validate_declaration(data, resolved.parent, version)
+    media_libraries, legacy_warning = _validate_declaration(data, resolved.parent, version)
     metadata_path = _validate_metadata_section(data, resolved.parent)
     geocoding = _validate_geocoding_section(data)
     apple_photos = _validate_apple_photos_section(data)
@@ -491,7 +491,7 @@ def load_config(config_path: Path | None = None) -> AppConfig:
         version=version,
         geocoding=geocoding,
         apple_photos=apple_photos,
-        locations=locations,
+        media_libraries=media_libraries,
         legacy_warning=legacy_warning,
     )
 
@@ -574,22 +574,22 @@ def _declaration_header(line: str) -> str | None:
     return ""
 
 
-def _declaration_block_v3(locations: tuple[Location, ...]) -> list[str]:
+def _declaration_block_v3(media_libraries: tuple[MediaLibrary, ...]) -> list[str]:
     """Líneas del bloque ``[[media_library]]`` para las entradas dadas.
 
     Cada entrada va separada de la siguiente por una línea en blanco (la
     última no lleva separador: el contexto decide lo que sigue).
     """
     block: list[str] = []
-    for position, location in enumerate(locations):
+    for position, library in enumerate(media_libraries):
         if position > 0:
             block.append("\n")
         block.extend(
             (
                 f"[[{MEDIA_LIBRARY_SECTION}]]\n",
-                f"{NAME_KEY} = {_escape_toml_string(location.name)}\n",
-                f"{PATH_KEY} = {_escape_toml_string(str(location.path))}\n",
-                f"{TIER_KEY} = {_escape_toml_string(location.tier)}\n",
+                f"{NAME_KEY} = {_escape_toml_string(library.name)}\n",
+                f"{PATH_KEY} = {_escape_toml_string(str(library.path))}\n",
+                f"{TIER_KEY} = {_escape_toml_string(library.tier)}\n",
             )
         )
     return block
@@ -654,7 +654,7 @@ def _rewrite_declaration_v3(text: str, config: AppConfig) -> str:
 
     Sustituye el bloque de declaración —``[library]`` / ``[[library.locations]]``
     en los formatos antiguos o ``[[media_library]]`` en v3— por las entradas
-    de ``config.locations`` y actualiza la línea ``version`` a 3. El resto
+    de ``config.media_libraries`` y actualiza la línea ``version`` a 3. El resto
     del fichero se conserva byte a byte: comentarios, claves y secciones
     fuera del bloque no se tocan (C01). Si no hay bloque de declaración, se
     añade al final. Idempotente: dos aplicaciones seguidas dan el mismo
@@ -691,7 +691,7 @@ def _rewrite_declaration_v3(text: str, config: AppConfig) -> str:
                 break
             trailing.insert(0, chunk.pop())
         if not replaced:
-            result.extend(_declaration_block_v3(config.locations))
+            result.extend(_declaration_block_v3(config.media_libraries))
             replaced = True
         result.extend(trailing)
 
@@ -701,7 +701,7 @@ def _rewrite_declaration_v3(text: str, config: AppConfig) -> str:
         if result and not result[-1].endswith("\n"):
             result.append("\n")
         result.append("\n")
-        result.extend(_declaration_block_v3(config.locations))
+        result.extend(_declaration_block_v3(config.media_libraries))
 
     return "".join(result)
 
@@ -734,7 +734,7 @@ def save_config(config: AppConfig) -> None:
     antiguos v1/v2 se convierten en el mismo guardado— y la línea ``version``;
     comentarios, claves desconocidas, secciones desconocidas, ``[metadata]``,
     ``[geocoding]`` y ``[apple_photos]`` se conservan byte a byte (C01). Con
-    ``config.locations`` vacía y fichero existente, no se toca nada: queda
+    ``config.media_libraries`` vacía y fichero existente, no se toca nada: queda
     intacto, versión incluida. El contenido existente se valida antes de
     tocarlo (C02), el resultado se re-parsea (C06) y la escritura es atómica.
     """
@@ -750,11 +750,11 @@ def save_config(config: AppConfig) -> None:
     if text is None or not text.strip():
         # Fichero nuevo: con entradas que escribir, el bloque real; sin
         # ellas, la plantilla canónica entera comentada.
-        if config.locations:
+        if config.media_libraries:
             content = (
                 f"{VERSION_KEY} = {LATEST_CONFIG_VERSION}\n"
                 "\n"
-                + "".join(_declaration_block_v3(config.locations))
+                + "".join(_declaration_block_v3(config.media_libraries))
             )
         else:
             content = _render_canonical()
@@ -767,7 +767,7 @@ def save_config(config: AppConfig) -> None:
     _validate_declaration(data, path.parent, file_version)
     _validate_metadata_section(data, path.parent)
 
-    if not config.locations:
+    if not config.media_libraries:
         # Sin nada que escribir: intacto, versión incluida (conservador).
         return
 

@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QApplication
 
 from foto.core.library import LibraryLoadCancelled
 from foto.storage.catalog import CATALOG_FILE_NAME, Catalog
-from foto.storage.config import AppConfig, Location
+from foto.storage.config import AppConfig, MediaLibrary
 from foto.storage.tags import Tag, connect_read_write, toggle_favorite
 from foto.ui import app as app_module
 from foto.ui import presentation
@@ -55,16 +55,16 @@ def _hash(indice: int) -> str:
 def _seed(root: Path, count: int, favorites: tuple[int, ...]) -> Path:
     """Catálogo con ``count`` fotos y las favoritas indicadas."""
     (root / ".foto").mkdir(parents=True, exist_ok=True)
-    declared = (Location("default", root, "fast"),)
-    catalog = Catalog.open(root / ".foto" / CATALOG_FILE_NAME, declared_locations=declared)
+    declared = (MediaLibrary("default", root, "fast"),)
+    catalog = Catalog.open(root / ".foto" / CATALOG_FILE_NAME, declared_media_libraries=declared)
     try:
-        location_id = catalog.insert_named_location(
+        media_library_id = catalog.insert_named_media_library(
             name="default", path=root, tier="fast", now=NOW
         )
         for indice in range(count):
             catalog.insert_photo(_hash(indice), ".jpg", "JPEG", NOW)
             catalog.insert_file(
-                location_id=location_id,
+                media_library_id=media_library_id,
                 rel_path=f"2024/foto{indice:03d}.jpg",
                 photo_hash=_hash(indice),
                 size=5,
@@ -89,7 +89,7 @@ def _seed(root: Path, count: int, favorites: tuple[int, ...]) -> Path:
 def _config(root: Path) -> AppConfig:
     return AppConfig(
         config_path=root / "config.toml",
-        locations=(Location("default", root, "fast"),),
+        media_libraries=(MediaLibrary("default", root, "fast"),),
         version=3,
     )
 

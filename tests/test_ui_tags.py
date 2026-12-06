@@ -22,7 +22,7 @@ from PySide6.QtWidgets import QApplication
 
 from foto.core.filter_query import And, FilterSyntaxError, Or, parse_filter
 from foto.storage.catalog import Catalog
-from foto.storage.config import AppConfig, Location
+from foto.storage.config import AppConfig, MediaLibrary
 from foto.storage.tags import (
     assign_tag,
     connect_read_write,
@@ -91,18 +91,18 @@ def library(tmp_path):
     write_image(root / "2024" / "b.jpg", b"two")
     (root / ".foto").mkdir()
 
-    declared = (Location("default", root, "fast"),)
+    declared = (MediaLibrary("default", root, "fast"),)
     catalog = Catalog.open(
-        root / ".foto" / "catalog.sqlite", declared_locations=declared
+        root / ".foto" / "catalog.sqlite", declared_media_libraries=declared
     )
     try:
-        location_id = catalog.insert_named_location(
+        media_library_id = catalog.insert_named_media_library(
             name="default", path=root, tier="fast", now=NOW
         )
         for photo_hash, rel_path in ((HASH_A, "2024/a.jpg"), (HASH_B, "2024/b.jpg")):
             catalog.insert_photo(photo_hash, ".jpg", "JPEG", NOW)
             catalog.insert_file(
-                location_id=location_id,
+                media_library_id=media_library_id,
                 rel_path=rel_path,
                 photo_hash=photo_hash,
                 size=4,
@@ -181,7 +181,7 @@ def _main_window(qapp, root) -> MainWindow:
     """Ventana de la app real con el catálogo sembrado y ya cargada."""
     config = AppConfig(
         config_path=root / "config.toml",
-        locations=(Location("default", root, "fast"),),
+        media_libraries=(MediaLibrary("default", root, "fast"),),
         version=3,
     )
     window = MainWindow(root, config, root / ".foto")

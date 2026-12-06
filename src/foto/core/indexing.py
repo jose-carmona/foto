@@ -1,6 +1,6 @@
 """Orquestación del indexado de la biblioteca como pipeline de fases.
 
-Fases (ADR 0005): ``scan`` (recorrido, hashing, ubicaciones, metadatos y
+Fases (ADR 0005): ``scan`` (recorrido, hashing, bibliotecas, metadatos y
 reconciliación), ``geocode`` (geocodificación inversa de las fotos con GPS)
 y ``apple-import`` (importación mínima de favoritos y personas desde
 ``database/Photos.sqlite`` de un paquete Apple, ADR 0009). Cada fase
@@ -8,12 +8,12 @@ registra su estado, sus contadores y su motivo en el historial de la pasada
 y el resumen; el despacho es por nombre, y los servicios inyectables
 (``Geocoder``, lector de Apple, …) no conocen el pipeline desde aquí.
 
-Multi-ubicación (ADR 0010): al arrancar, y dentro del lock del indexador, la
+Multi-biblioteca (ADR 0010): al arrancar, y dentro del lock del indexador, la
 pasada sincroniza la declaración de ``[[media_library]]`` (config v3, ADR
-0001) con la tabla ``locations`` del catálogo (``storage/sync.py``) y después
-recorre **solo las ubicaciones declaradas y disponibles**. Una ubicación
-ausente (USB desmontado) avisa y se degrada: sus filas no se tocan y la
-pasada no falla.
+0001) con la tabla ``media_libraries`` del catálogo (``storage/sync.py``) y
+después recorre **solo las bibliotecas declaradas y disponibles**. Una
+biblioteca ausente (USB desmontado) avisa y se degrada: sus filas no se
+tocan y la pasada no falla.
 """
 
 from __future__ import annotations
@@ -50,9 +50,9 @@ from foto.storage.apple_photos import (
     apple_uuid_from_rel_path,
 )
 from foto.storage.availability import AVAILABLE, availability_state
-from foto.storage.catalog import Catalog, FileRow, NamedLocationRow
-from foto.storage.config import Location
-from foto.storage.sync import SyncReport, sync_locations
+from foto.storage.catalog import Catalog, FileRow, NamedMediaLibraryRow
+from foto.storage.config import MediaLibrary
+from foto.storage.sync import SyncReport, sync_media_libraries
 from foto.storage.tags import Tag, normalize_tag_name
 
 logger = logging.getLogger(__name__)
@@ -142,7 +142,7 @@ class IndexingSummary:
     modified: int = 0
     missing: int = 0
     photos_total: int = 0
-    locations_total: int = 0
+    media_libraries_total: int = 0
     duplicate_photos: int = 0
     hashed_bytes: int = 0
     hashed_files: int = 0
@@ -150,13 +150,13 @@ class IndexingSummary:
     errors: int = 0
     metadata_pending: int = 0
     place_pending: int = 0
-    pruned_locations: int = 0
+    pruned_media_libraries: int = 0
     pruned_photos: int = 0
     duration_seconds: float = 0.0
     partial_reason: str | None = None
-    locations_scanned: tuple[str, ...] = ()
-    locations_unavailable: tuple[str, ...] = ()
-    locations_sync: SyncReport = field(default_factory=SyncReport)
+    media_libraries_scanned: tuple[str, ...] = ()
+    media_libraries_unavailable: tuple[str, ...] = ()
+    media_libraries_sync: SyncReport = field(default_factory=SyncReport)
     scan_phase: PhaseResult = field(default_factory=PhaseResult)
     geocode: GeocodePhaseResult = field(default_factory=GeocodePhaseResult)
     apple_import: AppleImportPhaseResult = field(default_factory=AppleImportPhaseResult)
@@ -170,15 +170,15 @@ class IndexingSummary:
             "duration_seconds": self.duration_seconds,
             "totals": {
                 "photos": self.photos_total,
-                "locations": self.locations_total,
+                "media_libraries": self.media_libraries_total,
                 "duplicate_photos": self.duplicate_photos,
                 "metadata_pending": self.metadata_pending,
                 "place_pending": self.place_pending,
             },
-            "locations": {
-                **self.locations_sync.to_dict(),
-                "scanned": list(self.locations_scanned),
-                "unavailable": list(self.locations_unavailable),
+            "media_libraries": {
+                **self.media_libraries_sync.to_dict(),
+                "scanned": list(self.media_libraries_scanned),
+                "unavailable": list(self.media_libraries_unavailable),
             },
             "phases": {
                 "scan": {
@@ -194,7 +194,7 @@ class IndexingSummary:
                     "hashed_bytes": self.hashed_bytes,
                     "metadata_extracted": self.metadata_extracted,
                     "metadata_pending": self.metadata_pending,
-                    "pruned_locations": self.pruned_locations,
+                    "pruned_media_libraries": self.pruned_media_libraries,
                     "pruned_photos": self.pruned_photos,
                 },
                 "geocode": {
@@ -243,11 +243,11 @@ def _stat_signature(path) -> FileSignature:
 
 
 class Indexer:
-    """Ejecuta una pasada incremental o completa sobre las ubicaciones.
+    """Ejecuta una pasada incremental o completa sobre las bibliotecas.
 
     La pasada es un pipeline de fases: cada fase se ejecuta solo si la pasada
     llegó a ella sin error fatal, y todas comparten lock, catálogo y resumen.
-    ADR 0010: el ``Indexer`` recibe las ubicaciones **declaradas en la
+    ADR 0010: el ``Indexer`` recibe las bibliotecas **declaradas en la
     config**; al arrancar sincroniza la declaración con el catálogo y luego
     recorre solo las disponibles. El lock lo toma el llamador: la
     sincronización corre dentro de él, antes de las fases.
@@ -256,7 +256,7 @@ class Indexer:
     def __init__(
         self,
         catalog: Catalog,
-        locations: Sequence[Location],
+        media_libraries: Sequence[MediaLibrary],
         *,
         options: IndexingOptions,
         hasher: Hasher | None = None,
@@ -273,14 +273,14 @@ class Indexer:
             unknown = ", ".join(sorted(options.skip - set(INDEXING_PHASES)))
             raise IndexingError(f"Se desconoce la fase a omitir: {unknown}")
         self.catalog = catalog
-        self.locations = tuple(locations)
+        self.media_libraries = tuple(media_libraries)
         self.options = options
         self.hasher = hasher or Sha256Hasher()
         self.extractor = extractor
         self.geocoder = geocoder
         # Factoría de scanner inyectable (misma pieza que Hasher,
         # MetadataExtractor y Geocoder). Sin ella, el Indexer aplica la
-        # política por ubicación mirando la raíz (Apple Photos, ADR 0009).
+        # política por biblioteca mirando la raíz (Apple Photos, ADR 0009).
         self.scanner = scanner
         # Lector de Photos.sqlite inyectable (ADR 0009, § 7): la CLI lo
         # pasa solo con [apple_photos] enabled = true; sin él la fase se
@@ -291,16 +291,16 @@ class Indexer:
         self.metadata_batch_size = max(1, metadata_batch_size)
         self.geocode_batch_size = max(1, geocode_batch_size)
         self._incomplete_scans: list[str] = []
-        self._scanned_location_ids: list[int] = []
+        self._scanned_media_library_ids: list[int] = []
 
     # ------------------------------------------------------------------
     # Pasada
     # ------------------------------------------------------------------
     def run(self) -> IndexingSummary:
         """Ejecuta el pipeline de fases y devuelve su resumen."""
-        if not self.locations:
+        if not self.media_libraries:
             raise IndexingError(
-                "No hay ubicaciones declaradas: decláralas en "
+                "No hay bibliotecas declaradas: decláralas en "
                 "'[[media_library]]' de config.toml"
             )
         if self.options.prune_after_days < 0:
@@ -318,15 +318,15 @@ class Indexer:
         run_id = self.catalog.start_run(self.options.mode, started_at)
 
         self._incomplete_scans = []
-        self._scanned_location_ids = []
+        self._scanned_media_library_ids = []
         completed: set[str] = set()
         try:
             # Sincronización config ↔ catálogo (ADR 0010, Decisión 3):
             # dentro del lock del llamador y antes de las fases. Con
             # --dry-run corre sobre la copia en memoria del catálogo, así
             # que el diff se calcula sin escribir en disco.
-            summary.locations_sync = sync_locations(
-                self.catalog, self.locations, self._now()
+            summary.media_libraries_sync = sync_media_libraries(
+                self.catalog, self.media_libraries, self._now()
             )
             interrupted = False
             # Despacho por nombre (ADR 0009, § 7): el encadenamiento de
@@ -358,7 +358,7 @@ class Indexer:
 
             counts = self.catalog.counts()
             summary.photos_total = counts.photos
-            summary.locations_total = counts.locations
+            summary.media_libraries_total = counts.media_libraries_total
             summary.duplicate_photos = counts.duplicate_photos
             summary.metadata_pending = counts.metadata_pending
             summary.place_pending = counts.place_pending
@@ -423,30 +423,30 @@ class Indexer:
     def _run_scan_phase(self, summary: IndexingSummary, run_id: int) -> None:
         """Lanza la fase ``scan``: recorrido, metadatos y reconciliación.
 
-        Recorre **solo las ubicaciones declaradas y disponibles** (ADR 0010,
-        Decisión 5). Una ubicación ausente avisa y se degrada: sus filas no
+        Recorre **solo las bibliotecas declaradas y disponibles** (ADR 0010,
+        Decisión 5). Una biblioteca ausente avisa y se degrada: sus filas no
         se tocan y la pasada no falla. Un recorrido parcial o con errores de
         ficheros no es fatal: la fase queda ``partial`` y el pipeline
         continúa. Solo una excepción (catálogo, disco…) aborta la pasada.
         """
         self.catalog.prepare_seen()
-        for declared in self.locations:
-            record = self.catalog.get_named_location(declared.name)
+        for declared in self.media_libraries:
+            record = self.catalog.get_named_media_library(declared.name)
             if record is None:
                 raise IndexingError(
-                    f"La ubicación '{declared.name}' no está registrada en el "
+                    f"La biblioteca '{declared.name}' no está registrada en el "
                     "catálogo; ejecuta foto-index para sincronizarla"
                 )
             if record.state != "active":
                 raise IndexingError(
-                    f"La ubicación '{declared.name}' está dada de baja en el "
+                    f"La biblioteca '{declared.name}' está dada de baja en el "
                     "catálogo pero sigue declarada en la config; ejecuta "
                     "foto-index para sincronizarla"
                 )
             if availability_state(declared.path) != AVAILABLE:
-                summary.locations_unavailable += (declared.name,)
+                summary.media_libraries_unavailable += (declared.name,)
                 logger.warning(
-                    "La ubicación «%s» no está disponible (%s): sus fotos no "
+                    "La biblioteca «%s» no está disponible (%s): sus fotos no "
                     "se tocan y no se marcan ausencias",
                     declared.name,
                     declared.path,
@@ -454,12 +454,12 @@ class Indexer:
                 continue
             if is_apple_photos_library(declared.path):
                 logger.info(
-                    "Ubicación «%s»: política de escaneo de Apple Photos "
+                    "Biblioteca «%s»: política de escaneo de Apple Photos "
                     "aplicada (solo originals/; variantes editadas y "
                     "derivados quedan fuera)",
                     declared.name,
                 )
-            self._scan_location(summary, record)
+            self._scan_media_library(summary, record)
 
         if self.extractor is not None:
             self._extract_metadata(summary)
@@ -467,12 +467,12 @@ class Indexer:
         # prune: no es una fase propia, es trabajo opcional del scan.
         if self.options.prune:
             (
-                summary.pruned_locations,
+                summary.pruned_media_libraries,
                 summary.pruned_photos,
             ) = self.catalog.prune(
                 self._now(),
                 self.options.prune_after_days,
-                tuple(self._scanned_location_ids),
+                tuple(self._scanned_media_library_ids),
             )
         summary.scan_phase.status = "ok" if self._scan_phase_ok(summary) else "partial"
         self.catalog.record_phase(
@@ -486,12 +486,14 @@ class Indexer:
     def _scan_phase_ok(self, summary: IndexingSummary) -> bool:
         return not self._incomplete_scans and summary.errors == 0
 
-    def _scan_location(self, summary: IndexingSummary, record: NamedLocationRow) -> None:
-        """Recorre una ubicación disponible y reconcilia sus ausencias.
+    def _scan_media_library(
+        self, summary: IndexingSummary, record: NamedMediaLibraryRow
+    ) -> None:
+        """Recorre una biblioteca disponible y reconcilia sus ausencias.
 
         Devuelve sin marcar nada si el recorrido fue parcial: la
         reconciliación de ausencias solo se aplica a recorridos completos,
-        y solo de esta ubicación (el estado ``present`` es por ubicación).
+        y solo de esta biblioteca (el estado ``present`` es por biblioteca).
         """
         scanner = self._make_scanner(record.path)
         seen_buffer: list[str] = []
@@ -512,9 +514,9 @@ class Indexer:
 
         self._flush_seen(record.id, seen_buffer, force=True)
         self.catalog.commit()
-        self._scanned_location_ids.append(record.id)
-        summary.locations_scanned += (record.name,)
-        self.catalog.mark_location_scanned(record.id, _iso(self._now()))
+        self._scanned_media_library_ids.append(record.id)
+        summary.media_libraries_scanned += (record.name,)
+        self.catalog.mark_media_library_scanned(record.id, _iso(self._now()))
         self.catalog.commit()
 
         if scanner.complete:
@@ -539,21 +541,21 @@ class Indexer:
             )
 
     def _flush_seen(
-        self, location_id: int, buffer: list[str], *, force: bool = False
+        self, media_library_id: int, buffer: list[str], *, force: bool = False
     ) -> list[str]:
         if not buffer:
             return buffer
         if not force and len(buffer) < self.batch_size:
             return buffer
-        self.catalog.add_seen(location_id, buffer)
+        self.catalog.add_seen(media_library_id, buffer)
         self.catalog.commit()
         return []
 
     def _make_scanner(self, root: Path) -> LibraryScanner:
-        """El scanner de una ubicación: inyectado o el de siempre (ADR 0009).
+        """El scanner de una biblioteca: inyectado o el de siempre (ADR 0009).
 
-        La política Apple se aplica **por ubicación** mirando la raíz
-        (ADR 0010, Decisión 9): el resto de ubicaciones recorren su raíz
+        La política Apple se aplica **por biblioteca** mirando la raíz
+        (ADR 0010, Decisión 9): el resto de bibliotecas recorren su raíz
         entera. Si la política es incompatible con la raíz (raíz relativa
         incluida ausente), ``LibraryScanner.scan`` lo eleva como
         ``LibraryError`` antes de procesar ningún fichero.
@@ -568,7 +570,7 @@ class Indexer:
 
 
     def _process_file(
-        self, scanned, summary: IndexingSummary, record: NamedLocationRow
+        self, scanned, summary: IndexingSummary, record: NamedMediaLibraryRow
     ) -> None:
         now = _iso(self._now())
         signature = scanned.signature
@@ -600,7 +602,7 @@ class Indexer:
         summary.hashed_files += 1
         if photo_hash == existing.photo_hash:
             self.catalog.update_file_signature(
-                location_id=record.id,
+                media_library_id=record.id,
                 rel_path=scanned.rel_path,
                 photo_hash=photo_hash,
                 size=fresh.size,
@@ -619,7 +621,7 @@ class Indexer:
             now,
         )
         self.catalog.update_file_signature(
-            location_id=record.id,
+            media_library_id=record.id,
             rel_path=scanned.rel_path,
             photo_hash=photo_hash,
             size=fresh.size,
@@ -632,7 +634,7 @@ class Indexer:
         logger.info("Contenido modificado en %s", scanned.rel_path)
 
     def _index_new(
-        self, scanned, summary: IndexingSummary, record: NamedLocationRow, now: str
+        self, scanned, summary: IndexingSummary, record: NamedMediaLibraryRow, now: str
     ) -> None:
         try:
             photo_hash, fresh, hashed_bytes = self._stable_hash(scanned.path)
@@ -650,7 +652,7 @@ class Indexer:
             now,
         )
         self.catalog.insert_file(
-            location_id=record.id,
+            media_library_id=record.id,
             rel_path=scanned.rel_path,
             photo_hash=photo_hash,
             size=fresh.size,
@@ -693,7 +695,7 @@ class Indexer:
                 break
 
             paths = [
-                target.location_path / target.rel_path for target in targets
+                target.media_library_path / target.rel_path for target in targets
             ]
             logger.info(
                 "Extrayendo metadatos de %d ficheros (desde %s)",
@@ -905,20 +907,20 @@ class Indexer:
         )
 
     def _apple_import(self, summary: IndexingSummary) -> None:
-        """Importa el estado de cada ubicación Apple disponible."""
+        """Importa el estado de cada biblioteca Apple disponible."""
         apple = summary.apple_import
-        locations = self._apple_locations()
-        if not locations:
+        media_libraries = self._apple_media_libraries()
+        if not media_libraries:
             apple.status = "skipped"
             apple.reason = (
-                "Ninguna ubicación declarada es un paquete de Apple Photos"
+                "Ninguna biblioteca declarada es un paquete de Apple Photos"
             )
             return
         failures: list[str] = []
         succeeded = 0
-        for record, root in locations:
+        for record, root in media_libraries:
             try:
-                self._import_apple_location(record, root, summary)
+                self._import_apple_media_library(record, root, summary)
             except KeyboardInterrupt:
                 apple.status = "partial"
                 apple.reason = "Interrumpido con SIGINT"
@@ -927,7 +929,7 @@ class Indexer:
                 failures.append(f"«{record.name}»: {exc}")
                 apple.errors += 1
                 logger.error(
-                    "La fase apple-import falló para la ubicación «%s»: %s",
+                    "La fase apple-import falló para la biblioteca «%s»: %s",
                     record.name,
                     exc,
                 )
@@ -940,18 +942,18 @@ class Indexer:
         else:
             apple.status = "ok"
 
-    def _apple_locations(self) -> list[tuple[NamedLocationRow, Path]]:
-        """Las ubicaciones declaradas que son paquetes Apple disponibles."""
-        targets: list[tuple[NamedLocationRow, Path]] = []
-        for declared in self.locations:
-            record = self.catalog.get_named_location(declared.name)
+    def _apple_media_libraries(self) -> list[tuple[NamedMediaLibraryRow, Path]]:
+        """Las bibliotecas declaradas que son paquetes Apple disponibles."""
+        targets: list[tuple[NamedMediaLibraryRow, Path]] = []
+        for declared in self.media_libraries:
+            record = self.catalog.get_named_media_library(declared.name)
             if record is None or record.state != "active":
                 continue
             if not is_apple_photos_library(declared.path):
                 continue
             if availability_state(declared.path) != AVAILABLE:
                 logger.warning(
-                    "La ubicación «%s» no está disponible: la fase "
+                    "La biblioteca «%s» no está disponible: la fase "
                     "apple-import no la importa en esta pasada",
                     declared.name,
                 )
@@ -959,26 +961,26 @@ class Indexer:
             targets.append((record, declared.path))
         return targets
 
-    def _import_apple_location(
+    def _import_apple_media_library(
         self,
-        record: NamedLocationRow,
+        record: NamedMediaLibraryRow,
         root: Path,
         summary: IndexingSummary,
     ) -> None:
-        """Lee ``Photos.sqlite`` de una ubicación y aplica su estado."""
+        """Lee ``Photos.sqlite`` de una biblioteca y aplica su estado."""
         factory = self.apple_library_factory
         assert factory is not None  # la fase solo corre con lector
         library = factory(root)
         try:
             snapshot = library.read_snapshot()
-            self._apply_apple_location_state(record, snapshot, summary)
+            self._apply_apple_media_library_state(record, snapshot, summary)
             self.catalog.commit()
         finally:
             library.close()
 
-    def _apply_apple_location_state(
+    def _apply_apple_media_library_state(
         self,
-        record: NamedLocationRow,
+        record: NamedMediaLibraryRow,
         snapshot: AppleSnapshot,
         summary: IndexingSummary,
     ) -> None:

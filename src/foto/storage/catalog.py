@@ -1,11 +1,15 @@
 """Catálogo SQLite reconstruible de la biblioteca.
 
-Esquema v6 (ADR 0010): la tabla per-foto se renombra a ``files`` —
-apariciones de fichero con clave compuesta ``(location_id, rel_path)`` y
-estado ``present``/``missing``/``deleted`` — y ``locations`` queda
-reservada para las ubicaciones con nombre (``name``, ``path``, ``tier``,
-``state``). ``library.toml`` desaparece: esta tabla es la única referencia
-de ubicaciones del sistema.
+Esquema v8 (ADR 0010): la tabla de raíces pasa a llamarse ``media_libraries``
+— una biblioteca por raíz declarada, con ``name`` como identidad estable,
+``path``, ``tier`` y ``state`` — y la columna de aparición es
+``files.media_library_id``, con clave compuesta ``(media_library_id,
+rel_path)`` y estado ``present``/``missing``/``deleted``. La migración es in
+situ y en una sola transacción (``_migrate_to_v8``).
+
+Esquema v6 (ADR 0010, historia): la tabla per-ítem se renombró a ``files``
+(es lo que contiene: apariciones de fichero) y el nombre quedó reservado
+para la tabla de raíces con nombre.
 
 Esquema v7 (ADR 0009): única columna nueva ``photos.apple_uuid``, la clave
 de unión entre ``photos(hash)`` y el identificador del asset de Apple
@@ -27,7 +31,7 @@ from foto.core.errors import CatalogError, CatalogVersionError
 from foto.core.filter_query import FilterExpr
 from foto.core.geocoding import Place, PlaceRecord
 from foto.core.metadata import PhotoMetadata
-from foto.storage.config import Location
+from foto.storage.config import MediaLibrary
 from foto.storage.filter_sql import compile_filter
 from foto.storage.tags import (
     Tag,
@@ -40,7 +44,7 @@ from foto.storage.tags import (
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 CATALOG_FILE_NAME = "catalog.sqlite"
 
 #: Orden canónico por ``tier`` (ADR 0010, Decisión 4): ``fast`` gana a
@@ -56,13 +60,13 @@ TIER_RANK: dict[str, int] = {"fast": 0, "archive": 1}
 # consulta histórica de ``list_present_files``.
 _PRESENT_FILES_COLUMNS = """
             SELECT
-                f.location_id,
+                f.media_library_id,
                 f.rel_path,
                 f.photo_hash,
                 f.size,
-                loc.path AS location_path,
-                loc.name AS location_name,
-                loc.tier AS location_tier,
+                loc.path AS media_library_path,
+                loc.name AS media_library_name,
+                loc.tier AS media_library_tier,
                 p.file_type,
                 p.extension,
                 p.width,
@@ -89,10 +93,10 @@ _PRESENT_FILES_COLUMNS = """
             """
 
 # ``FROM`` y ``WHERE`` compartidos por la consulta de apariciones y por el
-# recuento de fotos: los mismos ``JOIN`` y el mismo filtro de presencia y de
-# ubicación activa, sin duplicar la lista de columnas.
+# recuento de ítems: los mismos ``JOIN`` y el mismo filtro de presencia y de
+# biblioteca activa, sin duplicar la lista de columnas.
 _PRESENT_FILES_FROM = """FROM files f
-            JOIN locations loc ON loc.id = f.location_id
+            JOIN media_libraries loc ON loc.id = f.media_library_id
             JOIN photos p ON p.hash = f.photo_hash
             WHERE f.status = 'present' AND loc.state = 'active'
             """
@@ -105,7 +109,8 @@ _PRESENT_FILES_ORDER = """ORDER BY f.rel_path
 _PRESENT_FILES_SQL = _PRESENT_FILES_SELECT + _PRESENT_FILES_ORDER
 
 # Recuento de fotos presentes: ``DISTINCT`` sobre el hash porque una foto
-# puede tener varias apariciones presentes (ADR 0010), que no son fotos nuevas.
+# puede tener varias apariciones presentes (una por biblioteca, ADR 0010), que
+# no son fotos nuevas.
 _PRESENT_COUNT_SQL = "SELECT COUNT(DISTINCT f.photo_hash) " + _PRESENT_FILES_FROM
 
 # Predicado de etiqueta de sistema (ADR 0006, Decisiones 4 y 6): el nombre
@@ -433,9 +438,9 @@ APPLE_UUID_COLUMN_V7 = (("apple_uuid", "TEXT"),)
 
 @dataclass(frozen=True)
 class FileRow:
-    """Fila de ``files``: una aparición de fichero en una ubicación (v6)."""
+    """Fila de ``files``: una aparición de fichero en una biblioteca (v8)."""
 
-    location_id: int
+    media_library_id: int
     rel_path: str
     photo_hash: str
     size: int
@@ -446,8 +451,8 @@ class FileRow:
 
 
 @dataclass(frozen=True)
-class NamedLocationRow:
-    """Fila de ``locations``: una ubicación con nombre del catálogo (v6)."""
+class NamedMediaLibraryRow:
+    """Fila de ``media_libraries``: una biblioteca con nombre del catálogo (v8)."""
 
     id: int
     name: str
@@ -465,7 +470,7 @@ class MetadataTarget:
 
     hash: str
     rel_path: str
-    location_path: Path
+    media_library_path: Path
 
 
 @dataclass(frozen=True)
@@ -473,7 +478,7 @@ class CatalogCounts:
     """Totales del catálogo para el resumen."""
 
     photos: int
-    locations: int
+    media_libraries_total: int
     duplicate_photos: int
     metadata_pending: int
     place_pending: int
@@ -513,13 +518,13 @@ class Catalog:
         path: Path,
         memory: bool = False,
         read_only: bool = False,
-        declared_locations: Sequence[Location] = (),
+        declared_media_libraries: Sequence[MediaLibrary] = (),
     ) -> None:
         self._conn = connection
         self.path = path
         self.memory = memory
         self.read_only = read_only
-        self._declared_locations = tuple(declared_locations)
+        self._declared_media_libraries = tuple(declared_media_libraries)
         try:
             self._configure()
             self._migrate()
@@ -537,13 +542,13 @@ class Catalog:
     def open(
         cls,
         path: Path,
-        declared_locations: Sequence[Location] = (),
+        declared_media_libraries: Sequence[MediaLibrary] = (),
     ) -> Catalog:
         """Abre o crea el catálogo en disco.
 
-        ``declared_locations`` alimenta la migración a v6 (ADR 0010): un
-        catálogo anterior con filas heredadas de raíz única exige la
-        ubicación declarada única —con su nombre real— a la que asignarlas;
+        ``declared_media_libraries`` alimenta la migración a v6 (ADR 0010):
+        un catálogo anterior con filas heredadas de raíz única exige la
+        biblioteca declarada única —con su nombre real— a la que asignarlas;
         si la config declara varias (o ninguna) y hay filas, el error es
         explícito antes de migrar nada.
         """
@@ -551,7 +556,9 @@ class Catalog:
             connection = sqlite3.connect(str(path), timeout=5.0)
         except sqlite3.Error as exc:
             raise CatalogError(f"No se pudo abrir el catálogo: {exc}") from exc
-        return cls(connection, path, declared_locations=tuple(declared_locations))
+        return cls(
+            connection, path, declared_media_libraries=tuple(declared_media_libraries)
+        )
 
     @classmethod
     def open_read_only(cls, path: Path) -> Catalog:
@@ -580,13 +587,13 @@ class Catalog:
     def open_dry_run(
         cls,
         path: Path,
-        declared_locations: Sequence[Location] = (),
+        declared_media_libraries: Sequence[MediaLibrary] = (),
     ) -> Catalog:
         """Simula sobre una copia en memoria del catálogo existente.
 
         Si el catálogo no existe, crea uno vacío en memoria con el mismo
-        esquema. Nunca escribe en disco. ``declared_locations`` alimenta la
-        migración simulada, igual que en ``open``.
+        esquema. Nunca escribe en disco. ``declared_media_libraries`` alimenta
+        la migración simulada, igual que en ``open``.
         """
         connection: sqlite3.Connection
         if path.exists():
@@ -606,7 +613,7 @@ class Catalog:
                 connection,
                 path,
                 memory=True,
-                declared_locations=tuple(declared_locations),
+                declared_media_libraries=tuple(declared_media_libraries),
             )
         return cls.open_in_memory()
 
@@ -661,9 +668,11 @@ class Catalog:
             if version < 5:
                 self._migrate_to_v5()
             if version < 6:
-                self._migrate_to_v6(self._declared_locations)
+                self._migrate_to_v6(self._declared_media_libraries)
             if version < 7:
                 self._migrate_to_v7()
+            if version < 8:
+                self._migrate_to_v8()
             self._conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             self._conn.commit()
         except sqlite3.Error as exc:
@@ -730,7 +739,7 @@ class Catalog:
         """
         self._conn.executescript(SCHEMA_V5_PHOTO_TAGS_REBUILD)
 
-    def _migrate_to_v6(self, declared_locations: Sequence[Location]) -> None:
+    def _migrate_to_v6(self, declared_media_libraries: Sequence[MediaLibrary]) -> None:
         """Aplica la migración a v6 (ADR 0010, Decisión 4).
 
         Renombra la tabla per-foto ``locations`` a ``files`` (reconstruida
@@ -744,7 +753,7 @@ class Catalog:
         """
         legacy_rows = self._scalar("SELECT COUNT(*) FROM locations")
         if legacy_rows:
-            if len(declared_locations) > 1:
+            if len(declared_media_libraries) > 1:
                 raise CatalogError(
                     f"El catálogo (esquema anterior) tiene {legacy_rows} "
                     "apariciones heredadas de una única raíz y la "
@@ -752,7 +761,7 @@ class Catalog:
                     "foto-index primero con solo la ubicación original "
                     "declarada en '[[media_library]]'"
                 )
-            if not declared_locations:
+            if not declared_media_libraries:
                 raise CatalogError(
                     f"El catálogo (esquema anterior) tiene {legacy_rows} "
                     "apariciones de fichero y la configuración no declara "
@@ -770,13 +779,18 @@ class Catalog:
 
         location_id: int | None = None
         if legacy_rows:
-            declared = declared_locations[0]
-            location_id = self.insert_named_location(
-                name=declared.name,
-                path=declared.path,
-                tier=declared.tier,
-                now=_utcnow_iso(),
+            # La tabla de raíces del esquema v6 se llama ``locations``: el
+            # INSERT histórico va inline (la API vigente escribe en la
+            # ``media_libraries`` del v8).
+            declared = declared_media_libraries[0]
+            cursor = self._conn.execute(
+                "INSERT INTO locations (name, path, tier, state, created_at) "
+                "VALUES (?, ?, ?, 'active', ?)",
+                (declared.name, str(declared.path), declared.tier, _utcnow_iso()),
             )
+            if cursor.lastrowid is None:
+                raise CatalogError("No se pudo registrar la ubicación en el catálogo")
+            location_id = int(cursor.lastrowid)
         self._conn.execute(
             "INSERT INTO files "
             "(location_id, rel_path, photo_hash, size, mtime_ns, inode, "
@@ -810,6 +824,27 @@ class Catalog:
         self._conn.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS photos_apple_uuid_idx "
             "ON photos(apple_uuid) WHERE apple_uuid IS NOT NULL"
+        )
+
+    def _migrate_to_v8(self) -> None:
+        """Aplica la migración a v8 (ADR 0010, modelo invertido).
+
+        Cada raíz declarada es una biblioteca: la tabla de raíces pasa a
+        llamarse ``media_libraries`` y la columna de aparición,
+        ``files.media_library_id``. Sin datos que convertir: el renombre
+        conserva filas, marcas de tiempo y etiquetas tal cual. El índice se
+        recrea (SQLite no tiene ``ALTER INDEX RENAME``). Todo dentro de la
+        transacción de ``_migrate``; ``PRAGMA foreign_keys`` está activo y
+        SQLite reescribe la referencia ``REFERENCES`` al renombrar tabla y
+        columna, de modo que ``PRAGMA foreign_key_check`` queda vacío.
+        """
+        self._conn.execute("ALTER TABLE locations RENAME TO media_libraries")
+        self._conn.execute(
+            "ALTER TABLE files RENAME COLUMN location_id TO media_library_id"
+        )
+        self._conn.execute("DROP INDEX IF EXISTS files_location_idx")
+        self._conn.execute(
+            "CREATE INDEX files_media_library_idx ON files(media_library_id)"
         )
 
     # ------------------------------------------------------------------
@@ -905,16 +940,16 @@ class Catalog:
         self.commit()
 
     # ------------------------------------------------------------------
-    # Ubicaciones con nombre (tabla ``locations``, v6)
+    # Bibliotecas con nombre (tabla ``media_libraries``, v8)
     # ------------------------------------------------------------------
-    def list_named_locations(self) -> list[NamedLocationRow]:
-        """Todas las ubicaciones con nombre, activas y dadas de baja."""
+    def list_named_media_libraries(self) -> list[NamedMediaLibraryRow]:
+        """Todas las bibliotecas con nombre, activas y dadas de baja."""
         rows = self._conn.execute(
             "SELECT id, name, path, tier, state, created_at, deleted_at, "
-            "last_scanned_at FROM locations ORDER BY name"
+            "last_scanned_at FROM media_libraries ORDER BY name"
         ).fetchall()
         return [
-            NamedLocationRow(
+            NamedMediaLibraryRow(
                 id=int(row["id"]),
                 name=str(row["name"]),
                 path=Path(str(row["path"])),
@@ -933,16 +968,16 @@ class Catalog:
             for row in rows
         ]
 
-    def get_named_location(self, name: str) -> NamedLocationRow | None:
-        """La ubicación con ese nombre, o ``None`` si no existe."""
+    def get_named_media_library(self, name: str) -> NamedMediaLibraryRow | None:
+        """La biblioteca con ese nombre, o ``None`` si no existe."""
         row = self._conn.execute(
             "SELECT id, name, path, tier, state, created_at, deleted_at, "
-            "last_scanned_at FROM locations WHERE name = ?",
+            "last_scanned_at FROM media_libraries WHERE name = ?",
             (name,),
         ).fetchone()
         if row is None:
             return None
-        return NamedLocationRow(
+        return NamedMediaLibraryRow(
             id=int(row["id"]),
             name=str(row["name"]),
             path=Path(str(row["path"])),
@@ -957,97 +992,99 @@ class Catalog:
             ),
         )
 
-    def insert_named_location(
+    def insert_named_media_library(
         self, *, name: str, path: Path, tier: str, now: str
     ) -> int:
-        """Da de alta una ubicación con nombre y devuelve su ``id``."""
+        """Da de alta una biblioteca con nombre y devuelve su ``id``."""
         cursor = self._conn.execute(
-            "INSERT INTO locations (name, path, tier, state, created_at) "
+            "INSERT INTO media_libraries (name, path, tier, state, created_at) "
             "VALUES (?, ?, ?, 'active', ?)",
             (name, str(path), tier, now),
         )
         if cursor.lastrowid is None:
-            raise CatalogError("No se pudo registrar la ubicación en el catálogo")
+            raise CatalogError("No se pudo registrar la biblioteca en el catálogo")
         return int(cursor.lastrowid)
 
-    def update_named_location(
-        self, *, location_id: int, path: Path, tier: str
+    def update_named_media_library(
+        self, *, media_library_id: int, path: Path, tier: str
     ) -> None:
-        """Actualiza ``path`` y ``tier`` de una ubicación activa (cambio).
+        """Actualiza ``path`` y ``tier`` de una biblioteca activa (cambio).
 
         Las filas de fotos siguen siendo válidas: son ``rel_path`` +
-        ``location_id``; el escaneo reconciliará lo que haya en la ruta
+        ``media_library_id``; el escaneo reconciliará lo que haya en la ruta
         nueva (ADR 0010, Decisión 3).
         """
         self._conn.execute(
-            "UPDATE locations SET path = ?, tier = ? WHERE id = ?",
-            (str(path), tier, location_id),
+            "UPDATE media_libraries SET path = ?, tier = ? WHERE id = ?",
+            (str(path), tier, media_library_id),
         )
 
-    def deactivate_named_location(self, *, location_id: int, now: str) -> int:
-        """Da de baja una ubicación y marca sus filas ``deleted``.
+    def deactivate_named_media_library(self, *, media_library_id: int, now: str) -> int:
+        """Da de baja una biblioteca y marca sus filas ``deleted``.
 
-        La baja solo la provoca quitar la ubicación de la config (jamás una
+        La baja solo la provoca quitar la biblioteca de la config (jamás una
         desmontada). No se borra nada: ni filas ni ficheros; la limpieza es
         de ``--prune``. Devuelve cuántas filas de fichero se marcaron.
         """
         self._conn.execute(
-            "UPDATE locations SET state = 'deleted', deleted_at = ? WHERE id = ?",
-            (now, location_id),
+            "UPDATE media_libraries SET state = 'deleted', deleted_at = ? WHERE id = ?",
+            (now, media_library_id),
         )
         cursor = self._conn.execute(
             "UPDATE files SET status = 'deleted' "
-            "WHERE location_id = ? AND status != 'deleted'",
-            (location_id,),
+            "WHERE media_library_id = ? AND status != 'deleted'",
+            (media_library_id,),
         )
         return max(cursor.rowcount, 0)
 
-    def reactivate_named_location(self, *, location_id: int) -> None:
-        """Reactiva una ubicación dada de baja (vuelve a ``active``).
+    def reactivate_named_media_library(self, *, media_library_id: int) -> None:
+        """Reactiva una biblioteca dada de baja (vuelve a ``active``).
 
         No restaura filas por sí sola: las restaura el escaneo de esa
-        ubicación (ficheros vistos → ``present``). Las filas que aún siguen
+        biblioteca (ficheros vistos → ``present``). Las filas que aún siguen
         ``deleted`` quedan a la espera de ese escaneo.
         """
         self._conn.execute(
-            "UPDATE locations SET state = 'active', deleted_at = NULL WHERE id = ?",
-            (location_id,),
+            "UPDATE media_libraries SET state = 'active', deleted_at = NULL "
+            "WHERE id = ?",
+            (media_library_id,),
         )
 
-    def mark_location_scanned(self, location_id: int, now: str) -> None:
-        """Registra la última vez que se escaneó la ubicación."""
+    def mark_media_library_scanned(self, media_library_id: int, now: str) -> None:
+        """Registra la última vez que se escaneó la biblioteca."""
         self._conn.execute(
-            "UPDATE locations SET last_scanned_at = ? WHERE id = ?", (now, location_id)
+            "UPDATE media_libraries SET last_scanned_at = ? WHERE id = ?",
+            (now, media_library_id),
         )
 
-    def present_counts_by_location(self) -> dict[int, int]:
-        """Nº de filas ``present`` por ubicación (fuente de verdad, ADR 0010).
+    def present_counts_by_media_library(self) -> dict[int, int]:
+        """Nº de filas ``present`` por biblioteca (fuente de verdad, ADR 0010).
 
-        Lo consume la UI para el panel de ubicaciones: el recuento sale de la
+        Lo consume la UI para el panel de bibliotecas: el recuento sale de la
         BD, no del disco. Las filas ``missing`` y ``deleted`` no cuentan.
         """
         rows = self._conn.execute(
-            "SELECT location_id, COUNT(*) AS total FROM files "
-            "WHERE status = 'present' GROUP BY location_id"
+            "SELECT media_library_id, COUNT(*) AS total FROM files "
+            "WHERE status = 'present' GROUP BY media_library_id"
         ).fetchall()
-        return {int(row["location_id"]): int(row["total"]) for row in rows}
+        return {int(row["media_library_id"]): int(row["total"]) for row in rows}
 
     # ------------------------------------------------------------------
     # Apariciones de fichero (tabla ``files``, v6)
     # ------------------------------------------------------------------
     def prepare_seen(self) -> None:
-        """Tabla temporal de ficheros vistos, con la ubicación como parte."""
+        """Tabla temporal de ficheros vistos, con la biblioteca como parte."""
         self._conn.execute(
             "CREATE TEMP TABLE IF NOT EXISTS seen "
-            "(location_id INTEGER NOT NULL, rel_path TEXT NOT NULL, "
-            "PRIMARY KEY (location_id, rel_path))"
+            "(media_library_id INTEGER NOT NULL, rel_path TEXT NOT NULL, "
+            "PRIMARY KEY (media_library_id, rel_path))"
         )
         self._conn.execute("DELETE FROM seen")
 
-    def add_seen(self, location_id: int, rel_paths: Iterable[str]) -> None:
+    def add_seen(self, media_library_id: int, rel_paths: Iterable[str]) -> None:
         self._conn.executemany(
-            "INSERT OR IGNORE INTO seen (location_id, rel_path) VALUES (?, ?)",
-            ((location_id, rel_path) for rel_path in rel_paths),
+            "INSERT OR IGNORE INTO seen (media_library_id, rel_path) VALUES (?, ?)",
+            ((media_library_id, rel_path) for rel_path in rel_paths),
         )
 
     def drop_seen(self) -> None:
@@ -1056,17 +1093,17 @@ class Catalog:
         except sqlite3.Error:
             logger.debug("No se pudo eliminar la tabla temporal seen", exc_info=True)
 
-    def get_file(self, location_id: int, rel_path: str) -> FileRow | None:
-        """La fila ``(location_id, rel_path)``, o ``None`` si no existe."""
+    def get_file(self, media_library_id: int, rel_path: str) -> FileRow | None:
+        """La fila ``(media_library_id, rel_path)``, o ``None`` si no existe."""
         row = self._conn.execute(
-            "SELECT location_id, rel_path, photo_hash, size, mtime_ns, inode, "
-            "device, status FROM files WHERE location_id = ? AND rel_path = ?",
-            (location_id, rel_path),
+            "SELECT media_library_id, rel_path, photo_hash, size, mtime_ns, inode, "
+            "device, status FROM files WHERE media_library_id = ? AND rel_path = ?",
+            (media_library_id, rel_path),
         ).fetchone()
         if row is None:
             return None
         return FileRow(
-            location_id=int(row["location_id"]),
+            media_library_id=int(row["media_library_id"]),
             rel_path=str(row["rel_path"]),
             photo_hash=str(row["photo_hash"]),
             size=int(row["size"]),
@@ -1095,7 +1132,7 @@ class Catalog:
     def insert_file(
         self,
         *,
-        location_id: int,
+        media_library_id: int,
         rel_path: str,
         photo_hash: str,
         size: int,
@@ -1104,19 +1141,19 @@ class Catalog:
         device: int | None,
         now: str,
     ) -> None:
-        """Registra una aparición nueva ``(location_id, rel_path)``."""
+        """Registra una aparición nueva ``(media_library_id, rel_path)``."""
         self._conn.execute(
             "INSERT INTO files "
-            "(location_id, rel_path, photo_hash, size, mtime_ns, inode, device, "
+            "(media_library_id, rel_path, photo_hash, size, mtime_ns, inode, device, "
             "status, first_seen_at, last_indexed_at, missing_since) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, 'present', ?, ?, NULL)",
-            (location_id, rel_path, photo_hash, size, mtime_ns, inode, device, now, now),
+            (media_library_id, rel_path, photo_hash, size, mtime_ns, inode, device, now, now),
         )
 
     def update_file_signature(
         self,
         *,
-        location_id: int,
+        media_library_id: int,
         rel_path: str,
         photo_hash: str,
         size: int,
@@ -1129,18 +1166,18 @@ class Catalog:
         self._conn.execute(
             "UPDATE files SET photo_hash = ?, size = ?, mtime_ns = ?, inode = ?, "
             "device = ?, status = 'present', missing_since = NULL, "
-            "last_indexed_at = ? WHERE location_id = ? AND rel_path = ?",
-            (photo_hash, size, mtime_ns, inode, device, now, location_id, rel_path),
+            "last_indexed_at = ? WHERE media_library_id = ? AND rel_path = ?",
+            (photo_hash, size, mtime_ns, inode, device, now, media_library_id, rel_path),
         )
 
-    def mark_file_present(self, location_id: int, rel_path: str, now: str) -> None:
+    def mark_file_present(self, media_library_id: int, rel_path: str, now: str) -> None:
         self._conn.execute(
             "UPDATE files SET status = 'present', missing_since = NULL, "
-            "last_indexed_at = ? WHERE location_id = ? AND rel_path = ?",
-            (now, location_id, rel_path),
+            "last_indexed_at = ? WHERE media_library_id = ? AND rel_path = ?",
+            (now, media_library_id, rel_path),
         )
 
-    def mark_missing_files(self, location_id: int, now: str) -> int:
+    def mark_missing_files(self, media_library_id: int, now: str) -> int:
         """Marca ``missing`` las apariciones presentes no vistas en el escaneo.
 
         El estado ``deleted`` no se toca: lo gobierna la sincronización
@@ -1148,9 +1185,9 @@ class Catalog:
         """
         cursor = self._conn.execute(
             "UPDATE files SET status = 'missing', missing_since = ? "
-            "WHERE location_id = ? AND status = 'present' AND rel_path NOT IN "
-            "(SELECT rel_path FROM seen WHERE location_id = ?)",
-            (now, location_id, location_id),
+            "WHERE media_library_id = ? AND status = 'present' AND rel_path NOT IN "
+            "(SELECT rel_path FROM seen WHERE media_library_id = ?)",
+            (now, media_library_id, media_library_id),
         )
         return max(cursor.rowcount, 0)
 
@@ -1172,17 +1209,18 @@ class Catalog:
         mismo ``tier`` (ADR 0010, Decisión 4).
         """
         rows = self._conn.execute(
-            "SELECT hash, rel_path, location_path FROM ("
-            "SELECT p.hash AS hash, f.rel_path AS rel_path, loc.path AS location_path, "
+            "SELECT hash, rel_path, media_library_path FROM ("
+            "SELECT p.hash AS hash, f.rel_path AS rel_path, "
+            "loc.path AS media_library_path, "
             "ROW_NUMBER() OVER ("
             "  PARTITION BY p.hash "
             "  ORDER BY (CASE loc.tier WHEN 'fast' THEN 0 ELSE 1 END), f.rel_path"
             ") AS rn "
             "FROM photos p "
             "JOIN files f ON f.photo_hash = p.hash "
-            "JOIN locations loc ON loc.id = f.location_id "
-            "WHERE (f.location_id, f.rel_path) IN "
-            "  (SELECT location_id, rel_path FROM seen) "
+            "JOIN media_libraries loc ON loc.id = f.media_library_id "
+            "WHERE (f.media_library_id, f.rel_path) IN "
+            "  (SELECT media_library_id, rel_path FROM seen) "
             "AND (p.metadata_status = 'pending' OR ? = 1) "
             "AND (? IS NULL OR p.hash > ?)"
             ") WHERE rn = 1 ORDER BY hash LIMIT ?",
@@ -1192,7 +1230,7 @@ class Catalog:
             MetadataTarget(
                 hash=str(row["hash"]),
                 rel_path=str(row["rel_path"]),
-                location_path=Path(str(row["location_path"])),
+                media_library_path=Path(str(row["media_library_path"])),
             )
             for row in rows
         ]
@@ -1364,16 +1402,16 @@ class Catalog:
     # ------------------------------------------------------------------
     # Importación de Apple (fase apple-import, ADR 0009)
     # ------------------------------------------------------------------
-    def present_rel_paths(self, location_id: int) -> list[tuple[str, str]]:
-        """Pares ``(rel_path, photo_hash)`` presentes de una ubicación.
+    def present_rel_paths(self, media_library_id: int) -> list[tuple[str, str]]:
+        """Pares ``(rel_path, photo_hash)`` presentes de una biblioteca.
 
         Lo consume la fase ``apple-import`` para resolver el vínculo con
         los assets de Apple a partir del ``rel_path`` (originals/…).
         """
         rows = self._conn.execute(
             "SELECT rel_path, photo_hash FROM files "
-            "WHERE location_id = ? AND status = 'present'",
-            (location_id,),
+            "WHERE media_library_id = ? AND status = 'present'",
+            (media_library_id,),
         ).fetchall()
         return [(str(row["rel_path"]), str(row["photo_hash"])) for row in rows]
 
@@ -1571,53 +1609,53 @@ class Catalog:
         self,
         now: datetime,
         older_than_days: int,
-        scanned_location_ids: Sequence[int] = (),
+        scanned_media_library_ids: Sequence[int] = (),
     ) -> tuple[int, int]:
         """Limpieza de filas del catálogo (ADR 0010, Decisión 5).
 
         Solo borra filas —nunca ficheros— y solo de:
 
-        a. ubicaciones **verificadas presentes** en esa ejecución
-           (``scanned_location_ids``): filas ``missing`` antiguas según la
-           ventana ``--prune-after``;
-        b. ubicaciones **``deleted``** (dadas de baja por la config): sus
+        a. bibliotecas **verificadas presentes** en esa ejecución
+           (``scanned_media_library_ids``): filas ``missing`` antiguas según
+           la ventana ``--prune-after``;
+        b. bibliotecas **``deleted``** (dadas de baja por la config): sus
            filas ``deleted``, con la ventana medida desde el ``deleted_at``
-           de la ubicación — la misma gracia que las ``missing``.
+           de la biblioteca — la misma gracia que las ``missing``.
 
-        Nunca toca filas de ubicaciones declaradas pero no escaneadas por
+        Nunca toca filas de bibliotecas declaradas pero no escaneadas por
         estar ausentes: el prune de un USB desmontado no destruye nada.
         Después limpia las fotos huérfanas (cero filas en ``files``).
         """
         cutoff = (now - timedelta(days=older_than_days)).isoformat()
-        pruned_locations = 0
-        if scanned_location_ids:
-            placeholders = ", ".join("?" for _ in scanned_location_ids)
+        pruned_media_libraries = 0
+        if scanned_media_library_ids:
+            placeholders = ", ".join("?" for _ in scanned_media_library_ids)
             cursor = self._conn.execute(
                 "DELETE FROM files WHERE status = 'missing' "
                 "AND missing_since IS NOT NULL "
                 "AND datetime(missing_since) <= datetime(?) "
-                f"AND location_id IN ({placeholders})",
-                (cutoff, *scanned_location_ids),
+                f"AND media_library_id IN ({placeholders})",
+                (cutoff, *scanned_media_library_ids),
             )
-            pruned_locations = max(cursor.rowcount, 0)
+            pruned_media_libraries = max(cursor.rowcount, 0)
         cursor = self._conn.execute(
-            "DELETE FROM files WHERE status = 'deleted' AND location_id IN ("
-            "SELECT id FROM locations WHERE state = 'deleted' "
+            "DELETE FROM files WHERE status = 'deleted' AND media_library_id IN ("
+            "SELECT id FROM media_libraries WHERE state = 'deleted' "
             "AND deleted_at IS NOT NULL AND datetime(deleted_at) <= datetime(?))",
             (cutoff,),
         )
-        pruned_locations += max(cursor.rowcount, 0)
+        pruned_media_libraries += max(cursor.rowcount, 0)
         cursor = self._conn.execute(
             "DELETE FROM photos WHERE hash NOT IN "
             "(SELECT DISTINCT photo_hash FROM files)"
         )
         pruned_photos = max(cursor.rowcount, 0)
         self.commit()
-        return pruned_locations, pruned_photos
+        return pruned_media_libraries, pruned_photos
 
     def counts(self) -> CatalogCounts:
         photos = self._scalar("SELECT COUNT(*) FROM photos")
-        locations = self._scalar("SELECT COUNT(*) FROM files")
+        media_libraries_total = self._scalar("SELECT COUNT(*) FROM files")
         duplicates = self._scalar(
             "SELECT COUNT(*) FROM ("
             "SELECT photo_hash FROM files GROUP BY photo_hash HAVING COUNT(*) > 1"
@@ -1631,7 +1669,7 @@ class Catalog:
         )
         return CatalogCounts(
             photos=photos,
-            locations=locations,
+            media_libraries_total=media_libraries_total,
             duplicate_photos=duplicates,
             metadata_pending=pending,
             place_pending=place_pending,
@@ -1652,12 +1690,12 @@ class Catalog:
         *,
         tag_kind: str | None = None,
     ) -> list[sqlite3.Row]:
-        """Apariciones presentes de ubicaciones activas, con su contexto.
+        """Apariciones presentes de bibliotecas activas, con su contexto.
 
         Devuelve cada fila de ``files`` con los metadatos de su foto y la
-        ubicación unida (``location_id`` → ``locations``): ``path``,
-        ``name`` y ``tier`` salen de la BD, que es la única verdad de
-        rutas para la UI (ADR 0010, Decisión 7). Las filas de ubicaciones
+        biblioteca unida (``media_library_id`` → ``media_libraries``):
+        ``path``, ``name`` y ``tier`` salen de la BD, que es la única verdad
+        de rutas para la UI (ADR 0010, Decisión 7). Las filas de bibliotecas
         ``deleted`` no se muestran: están pendientes de ``--prune``.
 
         ``system_tag`` es el nombre de una etiqueta de sistema (ADR 0006).
@@ -1667,7 +1705,7 @@ class Catalog:
         ``confirmed``/``suggested`` de esa etiqueta. El predicado corre sobre
         el **hash de la foto**, no sobre la aparición: todas las apariciones
         presentes de una foto etiquetada siguen viajando, de modo que la
-        elección canónica por ``tier`` y el ``other_locations`` no cambian.
+        elección canónica por ``tier`` y el ``other_libraries`` no cambian.
         Las mismas columnas y el mismo orden en ambos casos.
 
         ``filter_expr`` (Fase B) es el AST de ``core.filter_query``. Se
@@ -1706,11 +1744,11 @@ class Catalog:
         *,
         tag_kind: str | None = None,
     ) -> int:
-        """Número de fotos con apariciones presentes en ubicaciones activas.
+        """Número de fotos con apariciones presentes en bibliotecas activas.
 
         Cuenta fotos, no apariciones: ``COUNT(DISTINCT f.photo_hash)`` sobre
         los mismos ``JOIN`` y ``WHERE`` de ``list_present_files`` (una foto
-        puede tener varias copias en ubicaciones distintas, ADR 0010). Es el
+        puede tener varias copias en bibliotecas distintas, ADR 0010). Es el
         total que la barra de estado muestra desde la fase 1 del arranque en
         dos fases (A.3): sin argumentos sigue siendo el total **sin filtrar**
         (D8, M = total del catálogo), con ``filter_expr`` aplica el mismo
