@@ -110,7 +110,7 @@ forma de publicación o compartición.
 - [ ] **Fase 2 — Organización**
   - Álbumes manuales e inteligentes
   - Búsqueda y filtros por fecha, cámara, etiquetas y ubicación (el filtro
-    básico ya existe: `:filter #<etiqueta>`, `%<lugar>` y `/<texto>/`)
+    básico ya existe: `:filter #<etiqueta>`, `@<lugar>` y `/<texto>/`)
     - [x] Buscar por lugar y ordenar con `:sort location` en el visor
     - [x] Buscador por texto libre sobre fecha, cámara, metadatos y lugar
 - [ ] **Fase 3 — Protección de datos**

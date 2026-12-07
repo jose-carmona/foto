@@ -85,13 +85,13 @@ historial, `Enter` ejecuta y `Esc` cancela.
 | `:libraries` | Bibliotecas de medios disponibles |
 | `:help` | Abrir esta ayuda |
 
-**Lenguaje de consulta.** El argumento de `:filter` admite `#etiqueta`, `%lugar` y `/texto/`. Un espacio
+**Lenguaje de consulta.** El argumento de `:filter` admite `#etiqueta`, `@lugar` y `/texto/`. Un espacio
 significa AND, una coma OR y los paréntesis mandan (AND enlaza más fuerte que
 OR). Los nombres con espacios van entre comillas dobles. `:filter off` y
 `:filter` sin argumento quitan el filtro; solo afectan a la sesión.
 
 - `:filter #david, #eva #fav` — David, o Eva entre favoritas.
-- `:filter #playa %madrid` — etiqueta `playa` y lugar con «Madrid».
+- `:filter #playa @madrid` — etiqueta `playa` y lugar con «Madrid».
 - `:filter /cumpleaños/` — texto en nombre, ruta, cámara, fecha, lugar o
   etiquetas, con los acentos plegados.
 

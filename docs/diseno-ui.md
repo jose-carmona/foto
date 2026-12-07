@@ -342,7 +342,7 @@ separa las celdas por `,` y `/` y no entiende expresiones con términos.
 
 - `#etiqueta` (o `#"nombre con espacios"`) filtra por etiqueta del vocabulario;
   el filtro nunca crea etiquetas.
-- `%lugar` filtra por el lugar resuelto del catálogo, sin red.
+- `@lugar` filtra por el lugar resuelto del catálogo, sin red.
 - `/texto/` filtra por nombre, ruta, cámara, fecha, lugar y etiquetas, con los
   acentos plegados.
 - Un espacio es AND, una coma es OR, los paréntesis mandan y AND enlaza más
