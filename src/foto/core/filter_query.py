@@ -23,7 +23,7 @@ class TagTerm:
 
 @dataclass(frozen=True)
 class LocationTerm:
-    """Lugar ``%lugar``: nombre normalizado y plegado para el filtro."""
+    """Lugar ``@lugar``: nombre normalizado y plegado para el filtro."""
 
     name: str
 
@@ -107,7 +107,7 @@ def _tokenize(text: str) -> list[_Token]:
             content = text[index + 1 : closing]
             tokens.append(_Token("TERM", start, TextTerm(fold_accents(content))))
             index = closing + 1
-        elif char in "#%":
+        elif char in "#@":
             start = index
             index += 1
             if index >= length or _is_separator(text[index]):

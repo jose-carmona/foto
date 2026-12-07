@@ -322,15 +322,15 @@ def test_filter_expr_and_or_over_tags(three_photos):
 
 
 def test_filter_expr_location_with_accent_in_database(three_photos):
-    """`%malaga` encuentra `Málaga` en `place_city` con cualquiera de las tres formas."""
+    """`@malaga` encuentra `Málaga` en `place_city` con cualquiera de las tres formas."""
     catalog, hashes = three_photos
     catalog._conn.execute(
         "UPDATE media SET place_city = ? WHERE hash = ?", ("Málaga", hashes[0])
     )
     catalog.commit()
-    for query in ("%malaga", "%Málaga", "%MALAGA"):
+    for query in ("@malaga", "@Málaga", "@MALAGA"):
         assert _hashes_for(catalog, parse_filter(query)) == {hashes[0]}
-    assert catalog.count_present_photos(filter_expr=parse_filter("%malaga")) == 1
+    assert catalog.count_present_photos(filter_expr=parse_filter("@malaga")) == 1
 
 
 def test_filter_expr_text_searches_name_path_metadata_and_tag(three_photos):

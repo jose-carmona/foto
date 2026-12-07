@@ -6,6 +6,8 @@ Tests puros, sin ``QApplication`` y sin importar PySide6: solo el AST de
 
 from __future__ import annotations
 
+import hashlib
+
 from foto.core.filter_query import And, Or, TagTerm, parse_filter
 from foto.storage.filter_sql import compile_filter, fold_sql
 from foto.storage.tags import ACCENT_FOLD_TABLE
@@ -37,10 +39,10 @@ def test_compile_and_or_keeps_parser_precedence() -> None:
 
 
 def test_compile_location_folds_accents() -> None:
-    """``%malaga`` genera los ``REPLACE`` sobre ``place_*``, sin red (D5/D6)."""
-    fragment, parameters = compile_filter(parse_filter("%malaga"))
-    upper_fragment, upper_parameters = compile_filter(parse_filter("%Málaga"))
-    caps_fragment, caps_parameters = compile_filter(parse_filter("%MALAGA"))
+    """``@malaga`` genera los ``REPLACE`` sobre ``place_*``, sin red (D5/D6)."""
+    fragment, parameters = compile_filter(parse_filter("@malaga"))
+    upper_fragment, upper_parameters = compile_filter(parse_filter("@Málaga"))
+    caps_fragment, caps_parameters = compile_filter(parse_filter("@MALAGA"))
     assert fragment == upper_fragment == caps_fragment
     assert parameters == upper_parameters == caps_parameters
 
@@ -58,6 +60,17 @@ def test_compile_location_folds_accents() -> None:
     assert set(parameters) == {"%malaga%"}
     assert "http" not in fragment
     assert "nominatim" not in fragment.lower()
+
+
+def test_compile_location_matches_percent_baseline() -> None:
+    """La SQL de `@madrid` es byte a byte la del baseline congelado con `%`."""
+    fragment, parameters = compile_filter(parse_filter("@madrid"))
+    assert len(fragment) == 2828
+    assert (
+        hashlib.sha256(fragment.encode()).hexdigest()
+        == "83789ea78e78cd2f0ffa5b48e461621152bd07567c6558b70064afc12a1979b8"
+    )
+    assert parameters == ["%madrid%"] * 6
 
 
 def test_compile_text_escapes_like_wildcards() -> None:
@@ -97,7 +110,7 @@ def test_compile_tag_kind_system_is_restricted() -> None:
 
 def test_compile_markers_match_parameters() -> None:
     """Un término compuesto liga exactamente un ``?`` por parámetro."""
-    fragment, parameters = compile_filter(parse_filter("%madrid /100%/"))
+    fragment, parameters = compile_filter(parse_filter("@madrid /100%/"))
     assert fragment.startswith("AND (")
     assert fragment.endswith(")")
     assert fragment.count("?") == len(parameters)

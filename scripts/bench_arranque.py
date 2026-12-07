@@ -519,7 +519,7 @@ def _filter_sql(raiz: Path, metadata: Path, args) -> None:
     """Modo ``--filter-sql``: latencia de la consulta y objetos materializados.
 
     Mide la consulta compilada con ``#fav`` (con y sin ``load_from_catalog``
-    posterior), el acierto de ``%malaga`` contra una ciudad con acento inyectada
+    posterior), el acierto de ``@malaga`` contra una ciudad con acento inyectada
     en el banco sintético y la línea base sin filtro, todo en la misma
     ejecución. No construye Qt ni toca los modos existentes del bench.
     """
@@ -540,7 +540,7 @@ def _filter_sql(raiz: Path, metadata: Path, args) -> None:
         connection.close()
 
     fav = parse_filter("#fav")
-    malaga = parse_filter("%malaga")
+    malaga = parse_filter("@malaga")
     esperado_fav = args.fotos // 20
     catalog = Catalog.open_read_only(catalog_path)
     try:
@@ -584,13 +584,13 @@ def _filter_sql(raiz: Path, metadata: Path, args) -> None:
         f"  línea base sin filtro: {_linea_sql(base)} · "
         f"objetos materializados: {objetos_base} (esperado {args.fotos})"
     )
-    print(f"  %malaga con acento en la BD: {len(aciertos)} foto(s) {sorted(aciertos)}")
+    print(f"  @malaga con acento en la BD: {len(aciertos)} foto(s) {sorted(aciertos)}")
     print(
         f"  veredicto latencia < 100 ms (mediana consulta): "
         f"{'OK' if latencia_ok else 'FALLA'}"
     )
     print(f"  veredicto objetos = {esperado_fav}: {'OK' if objetos_ok else 'FALLA'}")
-    print(f"  veredicto %malaga: {'OK' if malaga_ok else 'FALLA'}")
+    print(f"  veredicto @malaga: {'OK' if malaga_ok else 'FALLA'}")
     print(
         f"  veredicto --filter-sql: "
         f"{'OK' if (latencia_ok and objetos_ok and malaga_ok) else 'FALLA'}"
@@ -618,7 +618,7 @@ def main() -> None:
                              "el worker y tiempo de _apply_filter")
     parser.add_argument("--filter-sql", action="store_true",
                         help="mide la consulta compilada del filtro (#fav, "
-                             "%%malaga) y la materialización; omite (a), (b), "
+                             "@malaga) y la materialización; omite (a), (b), "
                              "(d) y los modos --fase-b/--favoritas-primero")
     args = parser.parse_args()
 

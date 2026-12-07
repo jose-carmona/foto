@@ -42,7 +42,7 @@ def test_parse_filter_parentheses_override_and_nest():
 
 
 def test_parse_filter_locations_and_text():
-    assert parse_filter("%madrid") == LocationTerm("madrid")
+    assert parse_filter("@madrid") == LocationTerm("madrid")
     assert parse_filter("/texto/") == TextTerm("texto")
     assert parse_filter("/dos palabras, (literal)/") == TextTerm(
         "dos palabras, (literal)"
@@ -51,7 +51,7 @@ def test_parse_filter_locations_and_text():
 
 def test_parse_filter_folds_accents_in_every_term():
     assert parse_filter("#ANIO") == TagTerm("anio")
-    assert parse_filter("%Málaga") == LocationTerm("malaga")
+    assert parse_filter("@Málaga") == LocationTerm("malaga")
     assert parse_filter("/Málaga/") == TextTerm("malaga")
     # El plegado es solo del filtro: la identidad de la Decisión 5 no cambia.
     assert normalize_tag_name("año 2024") == "año 2024"
@@ -60,8 +60,22 @@ def test_parse_filter_folds_accents_in_every_term():
 
 def test_parse_filter_quoted_names():
     assert parse_filter('#"cumpleaños 2024"') == TagTerm("cumpleanos 2024")
-    assert parse_filter('%"nueva york"') == LocationTerm("nueva york")
+    assert parse_filter('@"nueva york"') == LocationTerm("nueva york")
     assert parse_filter('#"  cumpleaños   2024 "') == TagTerm("cumpleanos 2024")
+
+
+def test_parse_filter_location_prefix_is_at_and_at_only():
+    """`@` es el único prefijo de lugar; `%` quedó retirado sin alias (D1)."""
+    assert parse_filter("@madrid") == LocationTerm("madrid")
+    assert parse_filter("@Málaga") == LocationTerm("malaga")
+    assert parse_filter('@"nueva york"') == LocationTerm("nueva york")
+    for text in ("%madrid", "%", "@"):
+        with pytest.raises(FilterSyntaxError) as excinfo:
+            parse_filter(text)
+        assert str(excinfo.value) == "término vacío en la posición 0"
+        assert excinfo.value.offset == 0
+    # `@` dentro de `/texto/` es literal: la rama `"/"` se tokeniza antes.
+    assert parse_filter("/correo@dominio.com/") == TextTerm("correo@dominio.com")
 
 
 def test_parse_filter_off_and_empty_are_none():
@@ -80,6 +94,7 @@ def test_parse_filter_syntax_errors_are_exact():
         ('#"ana', "nombre sin cerrar en la posición 1", 1),
         (", #fav", "término vacío en la posición 0", 0),
         ("#", "término vacío en la posición 0", 0),
+        ("%madrid", "término vacío en la posición 0", 0),
     )
     for text, message, offset in cases:
         with pytest.raises(FilterSyntaxError) as excinfo:
