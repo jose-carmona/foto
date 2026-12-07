@@ -129,7 +129,7 @@ def test_cached_paths_keep_every_field_for_all_shapes(tmp_path):
         catalog.close()
 
 
-def test_cached_paths_keep_two_locations_and_tier_choice(tmp_path):
+def test_cached_paths_keep_two_media_libraries_and_tier_choice(tmp_path):
     catalog, ssd, usb = _catalog(tmp_path)
     try:
         _add_photo(

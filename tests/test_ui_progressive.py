@@ -1258,7 +1258,7 @@ def test_image_task_discards_the_result_when_the_source_is_gone(qapp, tmp_path):
 # ----------------------------------------------------------------------
 # T2.3 — el banner de bibliotecas se recompongo con ``set_media_library``
 # ----------------------------------------------------------------------
-def test_set_library_rebuilds_the_unavailable_locations_banner(qapp):
+def test_set_media_library_rebuilds_the_unavailable_libraries_banner(qapp):
     """Ubicación no disponible en la señal: banner y panel al entrar los datos."""
     window = _ventana(qapp, [])
     try:

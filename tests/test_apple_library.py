@@ -65,7 +65,7 @@ def _run_index(
         catalog.close()
 
 
-def _location_rel_paths(metadata: Path) -> set[str]:
+def _indexed_rel_paths(metadata: Path) -> set[str]:
     catalog = Catalog.open(metadata / "catalog.sqlite")
     try:
         rows = catalog._conn.execute("SELECT rel_path FROM files").fetchall()
@@ -98,7 +98,7 @@ class CountingHasher:
 # ----------------------------------------------------------------------
 # T2.2 — Inyección del scanner en el Indexer
 # ----------------------------------------------------------------------
-def test_indexer_indexes_only_originals_with_the_per_location_policy(tmp_path):
+def test_indexer_indexes_only_originals_with_the_per_media_library_policy(tmp_path):
     """Sin scanner inyectado, la política Apple se aplica mirando la raíz."""
     root = _build_synthetic_package(tmp_path)
     hasher = CountingHasher()
@@ -110,7 +110,7 @@ def test_indexer_indexes_only_originals_with_the_per_location_policy(tmp_path):
     assert summary.media_libraries_total == 2
     assert summary.duplicate_media == 0
     assert len(hasher.calls) == 2
-    assert _location_rel_paths(root.parent / "metainfo") == {
+    assert _indexed_rel_paths(root.parent / "metainfo") == {
         ORIGINAL_JPEG,
         ORIGINAL_PNG,
     }
@@ -245,7 +245,7 @@ def test_cli_indexes_the_synthetic_apple_library_without_duplicates(
     assert (metadata / "catalog.sqlite").is_file()
     # Ni resources/ ni database/ ni la variante editada entran al catálogo;
     # y no aparece ningún .foto/ dentro del paquete.
-    assert _location_rel_paths(metadata) == {ORIGINAL_JPEG, ORIGINAL_PNG}
+    assert _indexed_rel_paths(metadata) == {ORIGINAL_JPEG, ORIGINAL_PNG}
     assert not (FIXTURE_PACKAGE / ".foto").exists()
 
 

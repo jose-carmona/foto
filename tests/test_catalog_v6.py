@@ -294,12 +294,12 @@ def test_files_status_accepts_deleted_and_rejects_unknown(tmp_path):
     """El estado de ``files`` gana ``deleted``; lo demás lo rechaza el CHECK."""
     catalog = Catalog.open_in_memory()
     try:
-        library = catalog.insert_named_media_library(
+        media_library = catalog.insert_named_media_library(
             name="ssd", path=tmp_path / "ssd", tier="fast", now=NOW
         )
         catalog.insert_photo(HASH_A, ".jpg", None, NOW)
         catalog.insert_file(
-            media_library_id=library, rel_path="a.jpg", media_hash=HASH_A,
+            media_library_id=media_library, rel_path="a.jpg", media_hash=HASH_A,
             size=5, mtime_ns=1, inode=1, device=1, now=NOW,
         )
         catalog._conn.execute(
@@ -317,20 +317,20 @@ def test_named_media_library_state_is_closed(tmp_path):
     """``state`` solo admite ``active``/``deleted``; ``tier`` fast/archive."""
     catalog = Catalog.open_in_memory()
     try:
-        library = catalog.insert_named_media_library(
+        media_library = catalog.insert_named_media_library(
             name="ssd", path=tmp_path / "ssd", tier="fast", now=NOW
         )
-        catalog.deactivate_named_media_library(media_library_id=library, now=NOW)
+        catalog.deactivate_named_media_library(media_library_id=media_library, now=NOW)
         row = catalog.get_named_media_library("ssd")
         assert row.state == "deleted" and row.deleted_at is not None
 
         with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
             catalog._conn.execute(
-                "UPDATE media_libraries SET state = 'gone' WHERE id = ?", (library,)
+                "UPDATE media_libraries SET state = 'gone' WHERE id = ?", (media_library,)
             )
         with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
             catalog._conn.execute(
-                "UPDATE media_libraries SET tier = 'ssd' WHERE id = ?", (library,)
+                "UPDATE media_libraries SET tier = 'ssd' WHERE id = ?", (media_library,)
             )
         # El nombre es único y estable: identidad de la ubicación.
         with pytest.raises(sqlite3.IntegrityError):

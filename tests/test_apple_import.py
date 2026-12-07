@@ -139,8 +139,8 @@ def _apple_uuids(root: Path) -> dict[str, str]:
 # ----------------------------------------------------------------------
 def test_extractor_maps_favorites_faces_and_counts_unnamed(tmp_path):
     root = _build_package(tmp_path)
-    with ApplePhotosLibrary(root) as library:
-        snapshot = library.read_snapshot()
+    with ApplePhotosLibrary(root) as apple_library:
+        snapshot = apple_library.read_snapshot()
 
     assert snapshot.unnamed_faces == 1
     assert set(snapshot.assets) == {UUID_JPEG, UUID_PNG, UUID_VIDEO}
@@ -161,8 +161,8 @@ def test_extractor_maps_favorites_faces_and_counts_unnamed(tmp_path):
 def test_extractor_ignores_albums_titles_and_descriptions(tmp_path):
     """La fixture trae álbum, títulos y descripciones; nada se mapea."""
     root = _build_package(tmp_path)
-    with ApplePhotosLibrary(root) as library:
-        snapshot = library.read_snapshot()
+    with ApplePhotosLibrary(root) as apple_library:
+        snapshot = apple_library.read_snapshot()
 
     serialized = repr(snapshot)
     assert "Familia" not in serialized
@@ -176,8 +176,8 @@ def test_extractor_is_strictly_read_only(tmp_path):
     database = root / "database" / "Photos.sqlite"
     before = database.stat()
 
-    with ApplePhotosLibrary(root) as library:
-        library.read_snapshot()
+    with ApplePhotosLibrary(root) as apple_library:
+        apple_library.read_snapshot()
 
     after = database.stat()
     assert (before.st_mtime_ns, before.st_size) == (after.st_mtime_ns, after.st_size)
@@ -188,8 +188,8 @@ def test_extractor_is_strictly_read_only(tmp_path):
 
 def test_extractor_fails_without_the_database(tmp_path):
     root = _build_package(tmp_path, with_database=False)
-    with ApplePhotosLibrary(root) as library, pytest.raises(ApplePhotosError):
-        library.read_snapshot()
+    with ApplePhotosLibrary(root) as apple_library, pytest.raises(ApplePhotosError):
+        apple_library.read_snapshot()
 
 
 def test_extractor_fails_with_an_unexpected_model(tmp_path):
@@ -206,8 +206,8 @@ def test_extractor_fails_with_an_unexpected_model(tmp_path):
     finally:
         connection.close()
 
-    with ApplePhotosLibrary(root) as library, pytest.raises(ApplePhotosError):
-        library.read_snapshot()
+    with ApplePhotosLibrary(root) as apple_library, pytest.raises(ApplePhotosError):
+        apple_library.read_snapshot()
 
 
 def test_asset_uuid_from_rel_path():
@@ -283,7 +283,7 @@ def test_phase_without_factory_is_skipped_with_reason(tmp_path):
     assert _tags_state(root) == []
 
 
-def test_phase_without_apple_locations_is_skipped(tmp_path):
+def test_phase_without_apple_media_libraries_is_skipped(tmp_path):
     root = tmp_path / "biblioteca-normal"
     write_image(root / "a.jpg", b"a")
     summary = _run_index(root, scanner=lambda path: MediaLibraryScanner(path))

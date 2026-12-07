@@ -163,7 +163,7 @@ def _resolve_media_libraries(args: argparse.Namespace) -> list:
         # Aviso único de la variable heredada (ADR 0008): stderr, sin cambiar
         # el código de salida.
         print(resolution.warning, file=sys.stderr)
-    return list(resolution.libraries)
+    return list(resolution.media_libraries)
 
 
 def _check_apple_package(root: Path) -> None:

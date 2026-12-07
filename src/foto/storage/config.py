@@ -554,10 +554,10 @@ def _render_canonical() -> str:
 def _declaration_header(line: str) -> str | None:
     """Clave del bloque de declaración en ``line``, o ``None``.
 
-    Devuelve ``'library'``, ``'library.locations'`` o ``'media_library'``
-    cuando la línea es la cabecera del bloque de declaración (v1, v2 o v3);
-    cadena vacía para cualquier otra cabecera de tabla y ``None`` para
-    líneas que no son cabeceras.
+    Devuelve la clave del bloque de declaración antiguo —la sección v1 y la
+    lista v2— o ``'media_library'`` cuando la línea es la cabecera del
+    bloque (v1, v2 o v3); cadena vacía para cualquier otra cabecera de
+    tabla y ``None`` para líneas que no son cabeceras.
     """
     head = line.strip().partition("#")[0].strip()
     if not (head.startswith("[") and head.endswith("]")):

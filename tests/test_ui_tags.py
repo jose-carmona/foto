@@ -84,7 +84,7 @@ def _fav(status: str = "confirmed") -> MediaTag:
 
 
 @pytest.fixture()
-def library(tmp_path):
+def media_library(tmp_path):
     """Biblioteca con dos fotos; a.jpg lleva fav, playa, montaña y ciudad."""
     root = tmp_path / "biblioteca"
     write_image(root / "2024" / "a.jpg", b"one")
@@ -325,8 +325,8 @@ def test_prototype_photos_still_carry_the_favorite_tag():
 # ----------------------------------------------------------------------
 # Carga: asignaciones del catálogo → modelo de UI
 # ----------------------------------------------------------------------
-def test_load_photos_maps_the_assignments(library):
-    by_name = {photo.name: photo for photo in load_photos(library)}
+def test_load_photos_maps_the_assignments(media_library):
+    by_name = {photo.name: photo for photo in load_photos(media_library)}
 
     a = by_name["a.jpg"]
     assert {tag.name for tag in a.tags} == {"fav", "Playa", "Montaña", "Ciudad"}
@@ -338,8 +338,8 @@ def test_load_photos_maps_the_assignments(library):
     assert by_name["b.jpg"].favorite is False
 
 
-def test_load_tags_returns_the_whole_vocabulary(library):
-    tags = load_tags(library)
+def test_load_tags_returns_the_whole_vocabulary(media_library):
+    tags = load_tags(media_library)
 
     assert [tag.name for tag in tags] == ["fav", "Playa", "Montaña", "Ciudad"]
 
@@ -347,8 +347,8 @@ def test_load_tags_returns_the_whole_vocabulary(library):
 # ----------------------------------------------------------------------
 # `f`: escritura en el catálogo con la conexión RW del visor
 # ----------------------------------------------------------------------
-def test_favorite_toggle_persists_in_the_catalog(qapp, library):
-    window = _window(qapp, library)
+def test_favorite_toggle_persists_in_the_catalog(qapp, media_library):
+    window = _window(qapp, media_library)
     _select(window, 0)  # a.jpg, favorita de partida
     assert window._current_photo().favorite is True
 
@@ -357,11 +357,11 @@ def test_favorite_toggle_persists_in_the_catalog(qapp, library):
     assert window._current_photo().favorite is False
     assert window.status.message_label.text() == "sin favorito"
 
-    reloaded = {photo.name: photo for photo in load_photos(library)}
+    reloaded = {photo.name: photo for photo in load_photos(media_library)}
     assert reloaded["a.jpg"].favorite is False
 
     window._toggle_favorite()
-    reloaded = {photo.name: photo for photo in load_photos(library)}
+    reloaded = {photo.name: photo for photo in load_photos(media_library)}
     assert reloaded["a.jpg"].favorite is True
 
     window.close()
@@ -369,8 +369,8 @@ def test_favorite_toggle_persists_in_the_catalog(qapp, library):
     assert window.tag_connection is None
 
 
-def test_favorite_write_failure_reverts_and_reports(qapp, library):
-    window = _window(qapp, library)
+def test_favorite_write_failure_reverts_and_reports(qapp, media_library):
+    window = _window(qapp, media_library)
     _select(window, 0)
     window._commit_search("fav")
     assert window._current_photo().favorite is True
@@ -380,7 +380,7 @@ def test_favorite_write_failure_reverts_and_reports(qapp, library):
     # busy_timeout 0 el DELETE falla al instante.
     window.tag_connection.execute("PRAGMA busy_timeout = 0")
     blocker = sqlite3.connect(
-        library / ".foto" / "catalog.sqlite", isolation_level=None
+        media_library / ".foto" / "catalog.sqlite", isolation_level=None
     )
     try:
         blocker.execute("BEGIN EXCLUSIVE")
@@ -405,15 +405,15 @@ def test_favorite_write_failure_reverts_and_reports(qapp, library):
     assert window._visible_keys_cache == [photo.key]
 
     # Y el catálogo queda como estaba.
-    reloaded = {p.name: p for p in load_photos(library)}
+    reloaded = {p.name: p for p in load_photos(media_library)}
     assert reloaded["a.jpg"].favorite is True
 
     window.close()
 
 
-def test_favorite_updates_all_projections(qapp, library):
+def test_favorite_updates_all_projections(qapp, media_library):
     """El conmutado pasa por una sola ruta y actualiza todas las vistas."""
-    window = _window(qapp, library)
+    window = _window(qapp, media_library)
     try:
         window.show()
         _select(window, 0)
@@ -452,9 +452,9 @@ def test_favorite_updates_all_projections(qapp, library):
         window.close()
 
 
-def test_favorite_follows_persisted_state(qapp, library):
+def test_favorite_follows_persisted_state(qapp, media_library):
     """Si la BD y la UI divergen, gana el estado que devuelve el catálogo."""
-    window = _window(qapp, library)
+    window = _window(qapp, media_library)
     try:
         _select(window, 0)
         assert window._current_photo().favorite is True
@@ -480,12 +480,12 @@ def test_favorite_follows_persisted_state(qapp, library):
         window.close()
 
 
-def test_favorite_with_hidden_panel_refreshes_on_open(qapp, library):
+def test_favorite_with_hidden_panel_refreshes_on_open(qapp, media_library):
     """El panel oculto se rellena al abrirlo, no al cambiar la foto."""
     window = MediaWindow(
-        load_photos(library),
-        tag_connection=connect_read_write(library / ".foto" / "catalog.sqlite"),
-        tag_catalog=load_tags(library),
+        load_photos(media_library),
+        tag_connection=connect_read_write(media_library / ".foto" / "catalog.sqlite"),
+        tag_catalog=load_tags(media_library),
         initial_panel_visible=False,
     )
     try:
@@ -503,8 +503,8 @@ def test_favorite_with_hidden_panel_refreshes_on_open(qapp, library):
         window.close()
 
 
-def test_favorite_toggle_without_connection_stays_in_memory(qapp, library):
-    window = MediaWindow(load_photos(library))
+def test_favorite_toggle_without_connection_stays_in_memory(qapp, media_library):
+    window = MediaWindow(load_photos(media_library))
     _select(window, 0)
     assert window._current_photo().favorite is True
 
@@ -512,15 +512,15 @@ def test_favorite_toggle_without_connection_stays_in_memory(qapp, library):
 
     assert window._current_photo().favorite is False
     # Sin conexión no hay escritura: el catálogo no cambia.
-    reloaded = {p.name: p for p in load_photos(library)}
+    reloaded = {p.name: p for p in load_photos(media_library)}
     assert reloaded["a.jpg"].favorite is True
 
 
 # ----------------------------------------------------------------------
 # `:filter`: consulta en SQL, validación y sustitución sin apilamiento
 # ----------------------------------------------------------------------
-def test_filter_command_filters_by_tag(qapp, library):
-    window = _main_window(qapp, library)
+def test_filter_command_filters_by_tag(qapp, media_library):
+    window = _main_window(qapp, media_library)
     try:
         _filter(qapp, window, "#playa")
 
@@ -534,8 +534,8 @@ def test_filter_command_filters_by_tag(qapp, library):
         window.close()
 
 
-def test_filter_command_counts_suggested_and_ignores_rejected(qapp, library):
-    window = _main_window(qapp, library)
+def test_filter_command_counts_suggested_and_ignores_rejected(qapp, media_library):
+    window = _main_window(qapp, media_library)
     try:
         _filter(qapp, window, "#montaña")
         assert [photo.name for photo in window.photos.values()] == ["a.jpg"]
@@ -547,8 +547,8 @@ def test_filter_command_counts_suggested_and_ignores_rejected(qapp, library):
         window.close()
 
 
-def test_filter_command_normalizes_case_and_substitutes(qapp, library):
-    window = _main_window(qapp, library)
+def test_filter_command_normalizes_case_and_substitutes(qapp, media_library):
+    window = _main_window(qapp, media_library)
     try:
         _filter(qapp, window, "#PLAYA")
         assert window._filter_expr == parse_filter("#playa")
@@ -567,8 +567,8 @@ def test_filter_command_normalizes_case_and_substitutes(qapp, library):
         window.close()
 
 
-def test_filter_command_without_argument_restores_everything(qapp, library):
-    window = _main_window(qapp, library)
+def test_filter_command_without_argument_restores_everything(qapp, media_library):
+    window = _main_window(qapp, media_library)
     try:
         window._run_command("filter")
         assert _bombear(qapp, lambda: not window._filter_pending)
@@ -580,8 +580,8 @@ def test_filter_command_without_argument_restores_everything(qapp, library):
         window.close()
 
 
-def test_filter_command_rejects_unknown_names_without_changes(qapp, library):
-    window = _main_window(qapp, library)
+def test_filter_command_rejects_unknown_names_without_changes(qapp, media_library):
+    window = _main_window(qapp, media_library)
     try:
         anterior = window._filter_expr
         _filter(qapp, window, "#rio")
@@ -594,8 +594,8 @@ def test_filter_command_rejects_unknown_names_without_changes(qapp, library):
         window.close()
 
 
-def test_filter_command_rejects_unknown_tag_in_compound_expression(qapp, library):
-    window = _main_window(qapp, library)
+def test_filter_command_rejects_unknown_tag_in_compound_expression(qapp, media_library):
+    window = _main_window(qapp, media_library)
     try:
         vocabulario = [tag.name for tag in window.tag_catalog]
         _filter(qapp, window, "#playa, #rio")
@@ -608,8 +608,8 @@ def test_filter_command_rejects_unknown_tag_in_compound_expression(qapp, library
         window.close()
 
 
-def test_filter_command_reports_syntax_error_verbatim(qapp, library):
-    window = _main_window(qapp, library)
+def test_filter_command_reports_syntax_error_verbatim(qapp, media_library):
+    window = _main_window(qapp, media_library)
     try:
         with pytest.raises(FilterSyntaxError) as captured:
             parse_filter("#")
@@ -624,8 +624,8 @@ def test_filter_command_reports_syntax_error_verbatim(qapp, library):
         window.close()
 
 
-def test_filter_command_respects_precedence(qapp, library):
-    window = _main_window(qapp, library)
+def test_filter_command_respects_precedence(qapp, media_library):
+    window = _main_window(qapp, media_library)
     try:
         _filter(qapp, window, "#playa, #ciudad #fav")
 
@@ -637,8 +637,8 @@ def test_filter_command_respects_precedence(qapp, library):
         window.close()
 
 
-def test_retired_tag_command_is_unknown(qapp, library):
-    window = _window(qapp, library)
+def test_retired_tag_command_is_unknown(qapp, media_library):
+    window = _window(qapp, media_library)
 
     window._run_command("tag playa")
 
@@ -647,8 +647,8 @@ def test_retired_tag_command_is_unknown(qapp, library):
     assert not window._filter_pending
 
 
-def test_filter_composes_with_search_in_and(qapp, library):
-    window = _main_window(qapp, library)
+def test_filter_composes_with_search_in_and(qapp, media_library):
+    window = _main_window(qapp, media_library)
     try:
         _filter(qapp, window, "#playa")
 
@@ -661,31 +661,31 @@ def test_filter_composes_with_search_in_and(qapp, library):
         window.close()
 
 
-def test_set_photos_clears_the_filter(qapp, library):
-    window = _window(qapp, library)
+def test_set_photos_clears_the_filter(qapp, media_library):
+    window = _window(qapp, media_library)
     a = _photo_by_name(window, "a.jpg")
     window.set_photos(
-        load_photos(library),
+        load_photos(media_library),
         filter_expr=parse_filter("#fav"),
         filter_keys=frozenset({a.key}),
         filter_input="#fav",
     )
     assert window._filter_expr == parse_filter("#fav")
 
-    window.set_photos(load_photos(library))
+    window.set_photos(load_photos(media_library))
 
     assert window._filter_expr is None
     assert window.status._pinned == ""
     assert len(window._visible_keys_cache) == 2
 
 
-def test_set_photos_can_start_with_a_sql_filter(qapp, library):
+def test_set_photos_can_start_with_a_sql_filter(qapp, media_library):
     """El resultado SQL rige el populate; no se comprueban etiquetas en la UI."""
-    window = _window(qapp, library)
+    window = _window(qapp, media_library)
     a = _photo_by_name(window, "a.jpg")
 
     window.set_photos(
-        load_photos(library),
+        load_photos(media_library),
         filter_expr=parse_filter("#fav"),
         filter_keys=frozenset({a.key}),
         filter_input="#fav",
@@ -699,8 +699,8 @@ def test_set_photos_can_start_with_a_sql_filter(qapp, library):
     assert len(window._grid_items) == 2
 
 
-def test_empty_result_of_filter_explains_itself(qapp, library):
-    window = _main_window(qapp, library)
+def test_empty_result_of_filter_explains_itself(qapp, media_library):
+    window = _main_window(qapp, media_library)
     try:
         _filter(qapp, window, "#ciudad")
 
@@ -713,8 +713,8 @@ def test_empty_result_of_filter_explains_itself(qapp, library):
 # ----------------------------------------------------------------------
 # Búsqueda `/` por nombre de etiqueta (incluido fav)
 # ----------------------------------------------------------------------
-def test_search_finds_photos_by_tag_name(qapp, library):
-    window = _window(qapp, library)
+def test_search_finds_photos_by_tag_name(qapp, media_library):
+    window = _window(qapp, media_library)
 
     window._commit_search("fav")
     assert window._visible_keys_cache == [_photo_by_name(window, "a.jpg").key]
@@ -726,8 +726,8 @@ def test_search_finds_photos_by_tag_name(qapp, library):
 # ----------------------------------------------------------------------
 # Panel de metadatos: sección «Etiquetas» con chips
 # ----------------------------------------------------------------------
-def test_metadata_panel_shows_the_tag_chips(qapp, library):
-    window = _window(qapp, library)
+def test_metadata_panel_shows_the_tag_chips(qapp, media_library):
+    window = _window(qapp, media_library)
     window.panel.set_photo(_photo_by_name(window, "a.jpg"))
 
     flows = window.panel.findChildren(TagChipFlow)
@@ -739,8 +739,8 @@ def test_metadata_panel_shows_the_tag_chips(qapp, library):
     assert flow._chips[1] == ("Montaña", "Montaña · sugerida · machine learning", False)
 
 
-def test_metadata_panel_without_tags_has_no_tags_section(qapp, library):
-    window = _window(qapp, library)
+def test_metadata_panel_without_tags_has_no_tags_section(qapp, media_library):
+    window = _window(qapp, media_library)
     window.panel.set_photo(_photo_by_name(window, "b.jpg"))
 
     assert window.panel.findChildren(TagChipFlow) == []
@@ -809,8 +809,8 @@ def test_canvas_paints_the_favorite_chip(qapp):
 # ----------------------------------------------------------------------
 # Fase C — recarga en segundo plano, feedback y `/` acotado
 # ----------------------------------------------------------------------
-def test_filter_replaces_the_in_memory_library_with_the_sql_result(qapp, library):
-    window = _main_window(qapp, library)
+def test_filter_replaces_the_in_memory_library_with_the_sql_result(qapp, media_library):
+    window = _main_window(qapp, media_library)
     try:
         b = _photo_by_name(window, "b.jpg")
 
@@ -826,8 +826,8 @@ def test_filter_replaces_the_in_memory_library_with_the_sql_result(qapp, library
         window.close()
 
 
-def test_pinned_and_indicator_during_and_after_the_query(qapp, library, monkeypatch):
-    window = _main_window(qapp, library)
+def test_pinned_and_indicator_during_and_after_the_query(qapp, media_library, monkeypatch):
+    window = _main_window(qapp, media_library)
     compuerta = threading.Event()
     real = app_module.load_media_library_phases
 
@@ -868,8 +868,8 @@ def test_pinned_and_indicator_during_and_after_the_query(qapp, library, monkeypa
         window.close()
 
 
-def test_filter_failure_reports_and_releases_the_indicator(qapp, library, monkeypatch):
-    window = _main_window(qapp, library)
+def test_filter_failure_reports_and_releases_the_indicator(qapp, media_library, monkeypatch):
+    window = _main_window(qapp, media_library)
 
     def falla(*args, **kwargs):
         raise RuntimeError("consulta rota")
@@ -889,8 +889,8 @@ def test_filter_failure_reports_and_releases_the_indicator(qapp, library, monkey
         window.close()
 
 
-def test_escape_cancels_the_query_without_partial_results(qapp, library, monkeypatch):
-    window = _main_window(qapp, library)
+def test_escape_cancels_the_query_without_partial_results(qapp, media_library, monkeypatch):
+    window = _main_window(qapp, media_library)
     compuerta = threading.Event()
     real = app_module.load_media_library_phases
 
@@ -927,8 +927,8 @@ def test_escape_cancels_the_query_without_partial_results(qapp, library, monkeyp
         window.close()
 
 
-def test_search_is_bounded_by_the_filter_and_escape_keeps_it(qapp, library):
-    window = _main_window(qapp, library)
+def test_search_is_bounded_by_the_filter_and_escape_keeps_it(qapp, media_library):
+    window = _main_window(qapp, media_library)
     try:
         a = _photo_by_name(window, "a.jpg")
         b = _photo_by_name(window, "b.jpg")
@@ -954,8 +954,8 @@ def test_search_is_bounded_by_the_filter_and_escape_keeps_it(qapp, library):
         window.close()
 
 
-def test_off_is_session_only_and_restores_canonical_order(qapp, library):
-    window = _main_window(qapp, library)
+def test_off_is_session_only_and_restores_canonical_order(qapp, media_library):
+    window = _main_window(qapp, media_library)
     try:
         _filter(qapp, window, "off")
 
@@ -969,7 +969,7 @@ def test_off_is_session_only_and_restores_canonical_order(qapp, library):
         window.close()
 
     # Un arranque nuevo vuelve a aplicar `#fav`: nada se persistió.
-    otro = _main_window(qapp, library)
+    otro = _main_window(qapp, media_library)
     try:
         assert otro._filter_expr == parse_filter("#fav")
         assert [photo.name for photo in otro.photos.values() if photo.favorite] == [
@@ -981,8 +981,8 @@ def test_off_is_session_only_and_restores_canonical_order(qapp, library):
         otro.close()
 
 
-def test_unfavorite_under_the_filter_reloads_immediately(qapp, library):
-    window = _main_window(qapp, library)
+def test_unfavorite_under_the_filter_reloads_immediately(qapp, media_library):
+    window = _main_window(qapp, media_library)
     try:
         a = _photo_by_name(window, "a.jpg")
         window._select_key(a.key)
@@ -998,8 +998,8 @@ def test_unfavorite_under_the_filter_reloads_immediately(qapp, library):
         window.close()
 
 
-def test_favorite_outside_the_filter_does_not_reload(qapp, library):
-    window = _main_window(qapp, library)
+def test_favorite_outside_the_filter_does_not_reload(qapp, media_library):
+    window = _main_window(qapp, media_library)
     try:
         _filter(qapp, window, "off")
         b = _photo_by_name(window, "b.jpg")

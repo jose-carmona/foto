@@ -43,7 +43,7 @@ def test_v1_config_declares_the_default_location(tmp_path, monkeypatch):
 
     resolution = resolve_media_libraries(config_path=config)
 
-    assert resolution.libraries == (
+    assert resolution.media_libraries == (
         MediaLibrary(
             name=DEFAULT_MEDIA_LIBRARY_NAME,
             path=from_config.resolve(),
@@ -67,7 +67,7 @@ def test_resolution_without_declaration_returns_empty(tmp_path, monkeypatch):
     monkeypatch.delenv("FOTO_MEDIA_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_LIBRARY", raising=False)
     resolution = resolve_media_libraries(config_path=tmp_path / "ausente.toml")
-    assert resolution.libraries == ()
+    assert resolution.media_libraries == ()
 
 
 def test_foto_library_environment_is_read_with_a_warning(tmp_path, monkeypatch):
@@ -83,7 +83,7 @@ def test_foto_library_environment_is_read_with_a_warning(tmp_path, monkeypatch):
 
     assert resolution.warning is not None
     assert "FOTO_LIBRARY" in resolution.warning
-    assert [library.name for library in resolution.libraries] == ["default", "env"]
+    assert [media_library.name for media_library in resolution.media_libraries] == ["default", "env"]
 
 
 # ----------------------------------------------------------------------
@@ -156,7 +156,7 @@ def test_second_run_is_idempotent_for_the_declaration(tmp_path):
 
 
 @pytest.fixture()
-def indexed_library(tmp_path):
+def indexed_media_library(tmp_path):
     """Biblioteca v1 con dos imágenes indexadas y su catálogo abierto."""
     root = tmp_path / "biblioteca"
     root.mkdir()
@@ -177,9 +177,9 @@ def indexed_library(tmp_path):
     return root, catalog, summary
 
 
-def test_single_root_scan_records_relative_locations(indexed_library):
+def test_single_root_scan_records_relative_paths(indexed_media_library):
     """La primera pasada da de alta una fila por fichero con ``rel_path``."""
-    _root, catalog, summary = indexed_library
+    _root, catalog, summary = indexed_media_library
     try:
         assert summary.status == "ok"
         assert summary.added == 2
@@ -198,10 +198,10 @@ def test_single_root_scan_records_relative_locations(indexed_library):
 
 
 def test_single_root_rescan_marks_missing_without_touching_others(
-    indexed_library,
+    indexed_media_library,
 ):
     """Quitar un fichero marca su fila ``missing``; la otra queda intacta."""
-    root, catalog, _ = indexed_library
+    root, catalog, _ = indexed_media_library
     (root / "2024" / "una.jpg").unlink()
 
     indexer = Indexer(
@@ -221,10 +221,10 @@ def test_single_root_rescan_marks_missing_without_touching_others(
 
 
 def test_single_root_prune_removes_old_missing_rows_and_orphans(
-    indexed_library,
+    indexed_media_library,
 ):
     """``--prune-after 0`` limpia filas ausentes y la foto huérfana."""
-    root, catalog, _ = indexed_library
+    root, catalog, _ = indexed_media_library
     (root / "2024" / "una.jpg").unlink()
 
     indexer = Indexer(
@@ -243,9 +243,9 @@ def test_single_root_prune_removes_old_missing_rows_and_orphans(
         catalog.close()
 
 
-def test_prune_never_touches_present_rows(indexed_library):
+def test_prune_never_touches_present_rows(indexed_media_library):
     """``--prune`` no borra filas ni fotos con ubicaciones presentes."""
-    root, catalog, _ = indexed_library
+    root, catalog, _ = indexed_media_library
 
     indexer = Indexer(
         catalog,
@@ -269,10 +269,10 @@ def test_prune_never_touches_present_rows(indexed_library):
 
 
 def test_ui_loads_from_catalog_with_absolute_paths_from_single_root(
-    indexed_library,
+    indexed_media_library,
 ):
     """``load_photos`` deriva las rutas absolutas del catálogo (join media_libraries)."""
-    root, catalog, _ = indexed_library
+    root, catalog, _ = indexed_media_library
     catalog.close()
 
     photos = load_photos(root)
@@ -294,9 +294,9 @@ def test_ui_requires_the_catalog(tmp_path):
         load_photos(root)
 
 
-def test_run_summary_counts_survive_json_round_trip(indexed_library):
+def test_run_summary_counts_survive_json_round_trip(indexed_media_library):
     """El resumen de la pasada v1 es serializable (``--json``)."""
-    _, _, summary = indexed_library
+    _, _, summary = indexed_media_library
     payload = summary.to_dict()
     assert payload["totals"]["media"] == 2
     assert payload["totals"]["media_libraries"] == 2

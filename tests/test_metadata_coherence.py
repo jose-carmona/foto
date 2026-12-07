@@ -1,7 +1,7 @@
 """Coherencia de las rutas de metainformación entre los cuatro puntos de entrada.
 
 Paso 1 del ADR 0008 (estado actual): ``foto-index``, ``foto-export``,
-``foto-import`` y la UI (vía los helpers de ``storage/library.py``) derivan
+``foto-import`` y la UI (vía los helpers de ``storage/media_library.py``) derivan
 la misma ``.foto/`` a partir de la misma raíz de biblioteca. El paso 2 solo
 tendrá que cambiar el directorio derivado por el resuelto.
 """

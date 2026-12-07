@@ -155,18 +155,18 @@ def _build_v9_catalog(
     try:
         connection.executescript(SCHEMA_V9_MINIMAL)
         ids: dict[str, int] = {}
-        for library in libraries:
+        for media_library in libraries:
             cursor = connection.execute(
                 "INSERT INTO media_libraries (name, path, tier, state, "
                 "created_at) VALUES (?, ?, ?, 'active', ?)",
                 (
-                    library["name"],
-                    library["path"],
-                    library["tier"],
-                    library["created_at"],
+                    media_library["name"],
+                    media_library["path"],
+                    media_library["tier"],
+                    media_library["created_at"],
                 ),
             )
-            ids[str(library["name"])] = int(cursor.lastrowid)
+            ids[str(media_library["name"])] = int(cursor.lastrowid)
         for index, photo_hash in enumerate((HASH_A, HASH_B, HASH_C), start=1):
             connection.execute(
                 "INSERT INTO media (hash, extension, created_at, updated_at) "

@@ -23,7 +23,7 @@ from tests.conftest import (
 )
 
 
-def test_same_bytes_in_two_paths_is_one_photo_with_two_locations(tmp_path):
+def test_same_bytes_in_two_paths_is_one_photo_with_two_media_libraries(tmp_path):
     root = tmp_path / "biblioteca"
     write_image(root / "a" / "una.jpg", b"mismos-bytes")
     write_image(root / "b" / "dos.jpeg", b"mismos-bytes")
@@ -92,7 +92,7 @@ def test_new_file_is_hashed_and_metadata_extracted(tmp_path):
     assert sum(len(batch) for batch in extractor.calls) == 1
 
 
-def test_copy_of_known_hash_adds_location_without_metadata(tmp_path):
+def test_copy_of_known_hash_adds_an_appearance_without_metadata(tmp_path):
     root = tmp_path / "biblioteca"
     original = write_image(root / "original.jpg", b"duplicada")
     run_index(root, extractor=FakeExtractor())
@@ -131,7 +131,7 @@ def test_touch_rehashes_but_does_not_reextract_metadata(tmp_path):
     assert read_media_libraries(root)["foto.jpg"]["media_hash"] == hash_bytes(b"estable")
 
 
-def test_modified_content_gets_new_hash_and_location_is_reassigned(tmp_path):
+def test_modified_content_gets_new_hash_and_is_reassigned(tmp_path):
     root = tmp_path / "biblioteca"
     path = write_image(root / "foto.jpg", b"version-1")
     run_index(root)
@@ -180,7 +180,7 @@ def test_reappearing_file_clears_missing_and_stays_present(tmp_path):
     assert row["missing_since"] is None
 
 
-def test_prune_removes_old_missing_locations_and_orphan_photos(tmp_path):
+def test_prune_removes_old_missing_media_libraries_and_orphan_photos(tmp_path):
     root = tmp_path / "biblioteca"
     path = write_image(root / "foto.jpg", b"a-limpiar")
     run_index(root)
@@ -307,7 +307,7 @@ def test_partial_scan_does_not_mark_absences(tmp_path, monkeypatch):
     assert all(row["status"] == "present" for row in read_media_libraries(root).values())
 
 
-def test_unavailable_location_is_tolerated_without_touching_rows(tmp_path):
+def test_unavailable_media_library_is_tolerated_without_touching_rows(tmp_path):
     """Una ubicación declarada ausente avisa y degrada: no es error (ADR 0010)."""
     root = tmp_path / "no-existe"
     catalog = Catalog.open_in_memory()

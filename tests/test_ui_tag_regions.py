@@ -519,7 +519,7 @@ def test_photo_without_regions_keeps_the_switch_on_and_explains(qapp):
         window.close()
 
 
-def _region_library(tmp_path, *, source="import", stored_region=REGION):
+def _region_media_library(tmp_path, *, source="import", stored_region=REGION):
     root = tmp_path / "biblioteca"
     write_image(root / "2024" / "a.jpg", b"one")
     (root / ".foto").mkdir()
@@ -561,7 +561,7 @@ def _region_library(tmp_path, *, source="import", stored_region=REGION):
 
 
 def test_t_paints_a_real_catalog_region_without_writing_to_it(qapp, tmp_path):
-    root = _region_library(tmp_path, source="manual")
+    root = _region_media_library(tmp_path, source="manual")
     path = root / ".foto" / "catalog.sqlite"
     photos = load_photos(root)
     before = path.read_bytes()
@@ -586,7 +586,7 @@ def test_t_paints_a_real_catalog_region_without_writing_to_it(qapp, tmp_path):
 
 
 def test_t_flips_an_imported_real_catalog_region_without_writing_to_it(qapp, tmp_path):
-    root = _region_library(tmp_path)
+    root = _region_media_library(tmp_path)
     path = root / ".foto" / "catalog.sqlite"
     before = path.read_bytes()
     window = _window(qapp, load_photos(root))
@@ -613,7 +613,7 @@ def test_t_flips_an_imported_real_catalog_region_without_writing_to_it(qapp, tmp
 
 
 def test_indexer_dry_run_leaves_the_overlay_and_the_catalog_untouched(qapp, tmp_path, capsys):
-    root = _region_library(tmp_path, source="manual")
+    root = _region_media_library(tmp_path, source="manual")
     config = write_v1_config(tmp_path / "config.toml", root)
     path = root / ".foto" / "catalog.sqlite"
     window = _window(qapp, load_photos(root))

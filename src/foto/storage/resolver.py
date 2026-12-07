@@ -70,14 +70,15 @@ __all__ = [
 class MediaLibraryResolution:
     """Resultado de la lectura de la declaración de bibliotecas (ADR 0008).
 
-    ``libraries`` es la lista resultante: las declaradas en ``config.toml``
-    más la que aporta el entorno (``FOTO_MEDIA_LIBRARY``, o la heredada
-    ``FOTO_LIBRARY``), si procede. ``warning`` lleva el texto del aviso único
-    (variable heredada leída o ignorada): ``None`` si no hay aviso; cada
-    binario lo muestra una vez, al estilo del ``legacy_warning`` de config.
+    ``media_libraries`` es la lista resultante: las declaradas en
+    ``config.toml`` más la que aporta el entorno (``FOTO_MEDIA_LIBRARY``, o la
+    heredada ``FOTO_LIBRARY``), si procede. ``warning`` lleva el texto del
+    aviso único (variable heredada leída o ignorada): ``None`` si no hay
+    aviso; cada binario lo muestra una vez, al estilo del ``legacy_warning``
+    de config.
     """
 
-    libraries: tuple[MediaLibrary, ...]
+    media_libraries: tuple[MediaLibrary, ...]
     warning: str | None = None
 
 
@@ -104,7 +105,7 @@ def _validated_metadata_dir(path: Path, origin: str) -> Path:
     return path
 
 
-def _library_from_environment(
+def _media_library_from_environment(
     path_value: str, declared: tuple[MediaLibrary, ...]
 ) -> MediaLibrary:
     """Construye la biblioteca que declara el entorno (enmienda del ADR 0008).
@@ -162,7 +163,7 @@ def resolve_media_libraries(
     if env_value:
         if _path_already_declared(env_value, declared):
             return MediaLibraryResolution(declared, None)
-        candidate = _library_from_environment(env_value, declared)
+        candidate = _media_library_from_environment(env_value, declared)
         if legacy_value:
             warning = (
                 f"La variable {ENVIRONMENT_MEDIA_LIBRARY} tiene prioridad y la "
@@ -176,7 +177,7 @@ def resolve_media_libraries(
     if legacy_value:
         if _path_already_declared(legacy_value, declared):
             return MediaLibraryResolution(declared, None)
-        candidate = _library_from_environment(legacy_value, declared)
+        candidate = _media_library_from_environment(legacy_value, declared)
         warning = (
             f"La variable {LEGACY_ENVIRONMENT_LIBRARY} es un formato heredado "
             f"y se lee como la vigente: usa {ENVIRONMENT_MEDIA_LIBRARY} "

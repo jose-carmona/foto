@@ -37,7 +37,7 @@ def qapp():
 
 
 @pytest.fixture()
-def library(tmp_path) -> Path:
+def media_library(tmp_path) -> Path:
     """Dos discos (SSD + USB «desmontado») con metainformación externa.
 
     Devuelve la raíz del SSD; el directorio de metainformación vive en
@@ -56,13 +56,13 @@ def library(tmp_path) -> Path:
     catalog = Catalog.open(metadata / "catalog.sqlite", declared_media_libraries=declared)
     try:
         ids = {
-            library.name: catalog.insert_named_media_library(
-                name=library.name,
-                path=library.path,
-                tier=library.tier,
+            media_library.name: catalog.insert_named_media_library(
+                name=media_library.name,
+                path=media_library.path,
+                tier=media_library.tier,
                 now=NOW,
             )
-            for library in declared
+            for media_library in declared
         }
         for media_library_name, rel_path, data in (
             ("ssd", "2024/una.jpg", SSD_DATA),
@@ -92,9 +92,9 @@ def library(tmp_path) -> Path:
     return tmp_path
 
 
-def _window(qapp, library) -> MediaWindow:
-    ssd = library / "ssd"
-    metadata = library / "foto-meta"
+def _window(qapp, media_library) -> MediaWindow:
+    ssd = media_library / "ssd"
+    metadata = media_library / "foto-meta"
     return MediaWindow(
         load_photos(ssd, metadata),
         tag_connection=connect_read_write(metadata / "catalog.sqlite"),
@@ -117,8 +117,8 @@ def _select(window: MediaWindow, name: str) -> None:
 # ----------------------------------------------------------------------
 # T4.2 — banner de estado y panel de bibliotecas
 # ----------------------------------------------------------------------
-def test_banner_lists_the_unavailable_location_and_opens_the_panel(qapp, library):
-    window = _window(qapp, library)
+def test_banner_lists_the_unavailable_library_and_opens_the_panel(qapp, media_library):
+    window = _window(qapp, media_library)
     window.show()
 
     assert window.banner.isVisible()
@@ -136,13 +136,13 @@ def test_banner_lists_the_unavailable_location_and_opens_the_panel(qapp, library
     window.close()
 
 
-def test_banner_is_hidden_when_every_location_is_available(qapp, library):
-    ssd = library / "ssd"
-    metadata = library / "foto-meta"
+def test_banner_is_hidden_when_every_library_is_available(qapp, media_library):
+    ssd = media_library / "ssd"
+    metadata = media_library / "foto-meta"
     # Vuelve a montar el USB: las dos ubicaciones quedan disponibles.
-    (library / "desmontado").rename(library / "usb")
+    (media_library / "desmontado").rename(media_library / "usb")
     media_libraries = load_libraries(metadata)
-    assert all(library.available for library in media_libraries)
+    assert all(media_library.available for media_library in media_libraries)
 
     window = MediaWindow(
         load_photos(ssd, metadata),
@@ -154,8 +154,8 @@ def test_banner_is_hidden_when_every_location_is_available(qapp, library):
     window.close()
 
 
-def test_banner_has_no_mouse_only_actions_and_keeps_the_adr_text(qapp, library):
-    window = _window(qapp, library)
+def test_banner_has_no_mouse_only_actions_and_keeps_the_adr_text(qapp, media_library):
+    window = _window(qapp, media_library)
     window.show()
 
     # La app es teclado primero: sin botones que exijan el ratón para
@@ -174,8 +174,8 @@ def test_banner_has_no_mouse_only_actions_and_keeps_the_adr_text(qapp, library):
     window.close()
 
 
-def test_escape_dismisses_the_banner(qapp, library):
-    window = _window(qapp, library)
+def test_escape_dismisses_the_banner(qapp, media_library):
+    window = _window(qapp, media_library)
     window.show()
 
     assert window.banner.isVisible()
@@ -185,8 +185,8 @@ def test_escape_dismisses_the_banner(qapp, library):
     window.close()
 
 
-def test_banner_auto_hides_after_30_seconds(qapp, library):
-    window = _window(qapp, library)
+def test_banner_auto_hides_after_30_seconds(qapp, media_library):
+    window = _window(qapp, media_library)
     window.show()
 
     # El autocierre usa el temporizador interno: lo disparamos directamente
@@ -197,8 +197,8 @@ def test_banner_auto_hides_after_30_seconds(qapp, library):
     window.close()
 
 
-def test_close_button_dismisses_the_banner(qapp, library):
-    window = _window(qapp, library)
+def test_close_button_dismisses_the_banner(qapp, media_library):
+    window = _window(qapp, media_library)
     window.show()
 
     window.banner.close_button.clicked.emit()
@@ -208,11 +208,11 @@ def test_close_button_dismisses_the_banner(qapp, library):
 
 
 def test_dismissed_banner_does_not_reappear_after_a_filter_reload(
-    qapp, library, monkeypatch
+    qapp, media_library, monkeypatch
 ):
     """Un `:filter` no resucita el aviso ya cerrado (ni lo deja colgado)."""
-    ssd = library / "ssd"
-    metadata = library / "foto-meta"
+    ssd = media_library / "ssd"
+    metadata = media_library / "foto-meta"
     # Sin worker de arranque: entregamos los datos como lo haría la señal.
     monkeypatch.setattr(
         app_module.MainWindow, "_start_media_library_load", lambda *args, **kwargs: None
@@ -220,7 +220,7 @@ def test_dismissed_banner_does_not_reappear_after_a_filter_reload(
     window = app_module.MainWindow(
         ssd,
         AppConfig(
-            config_path=library / "config.toml",
+            config_path=media_library / "config.toml",
             media_libraries=(MediaLibrary("default", ssd, "fast"),),
             version=3,
         ),
@@ -263,12 +263,12 @@ def test_dismissed_banner_does_not_reappear_after_a_filter_reload(
         window.close()
 
 
-def test_ghost_cells_carry_the_unavailable_role(qapp, library):
+def test_ghost_cells_carry_the_unavailable_role(qapp, media_library):
     from PySide6.QtCore import Qt
 
     from foto.ui.grid import UNAVAILABLE_ROLE
 
-    window = _window(qapp, library)
+    window = _window(qapp, media_library)
     window.show()
 
     ghosts = [photo for photo in window.photos.values() if not photo.available]
@@ -284,8 +284,8 @@ def test_ghost_cells_carry_the_unavailable_role(qapp, library):
     window.close()
 
 
-def test_locations_command_toggles_the_panel(qapp, library):
-    window = _window(qapp, library)
+def test_libraries_command_toggles_the_panel(qapp, media_library):
+    window = _window(qapp, media_library)
     window.show()
 
     window._run_command("libraries")
@@ -299,9 +299,9 @@ def test_locations_command_toggles_the_panel(qapp, library):
     window.close()
 
 
-def test_help_opens_over_locations(qapp, library):
+def test_help_opens_over_libraries(qapp, media_library):
     """Con ubicaciones abierto, ``?`` lo cierra y abre la ayuda (A4)."""
-    window = _window(qapp, library)
+    window = _window(qapp, media_library)
     window.show()
     try:
         window._run_command("libraries")
@@ -315,9 +315,9 @@ def test_help_opens_over_locations(qapp, library):
         window.close()
 
 
-def test_escape_closes_locations_without_opening_help(qapp, library):
+def test_escape_closes_libraries_without_opening_help(qapp, media_library):
     """Esc solo cierra bibliotecas: no abre la ayuda por accidente (A4)."""
-    window = _window(qapp, library)
+    window = _window(qapp, media_library)
     window.show()
     try:
         window._run_command("libraries")
@@ -334,8 +334,8 @@ def test_escape_closes_locations_without_opening_help(qapp, library):
 # ----------------------------------------------------------------------
 # T4.3 — placeholders fantasma: visor desactivado con mensaje claro
 # ----------------------------------------------------------------------
-def test_ghost_photo_cannot_open_the_viewer(qapp, library):
-    window = _window(qapp, library)
+def test_ghost_photo_cannot_open_the_viewer(qapp, media_library):
+    window = _window(qapp, media_library)
     window.show()
     _select(window, "tres.jpg")
     assert window._current_photo().available is False
@@ -354,8 +354,8 @@ def test_ghost_photo_cannot_open_the_viewer(qapp, library):
     window.close()
 
 
-def test_moving_the_cursor_to_a_ghost_closes_the_viewer(qapp, library):
-    window = _window(qapp, library)
+def test_moving_the_cursor_to_a_ghost_closes_the_viewer(qapp, media_library):
+    window = _window(qapp, media_library)
     window.show()
     _select(window, "una.jpg")
     window._open_viewer()
@@ -371,8 +371,8 @@ def test_moving_the_cursor_to_a_ghost_closes_the_viewer(qapp, library):
 # ----------------------------------------------------------------------
 # T4.4 — favoritas y etiquetas offline (todo son metadatos, ADR 0006)
 # ----------------------------------------------------------------------
-def test_favorite_persists_while_the_volume_is_unmounted(qapp, library):
-    window = _window(qapp, library)
+def test_favorite_persists_while_the_volume_is_unmounted(qapp, media_library):
+    window = _window(qapp, media_library)
     window.show()
     _select(window, "tres.jpg")
     assert window._current_photo().favorite is True
@@ -383,22 +383,22 @@ def test_favorite_persists_while_the_volume_is_unmounted(qapp, library):
 
     reloaded = {
         photo.name: photo
-        for photo in load_photos(library / "ssd", library / "foto-meta")
+        for photo in load_photos(media_library / "ssd", media_library / "foto-meta")
     }
     assert reloaded["tres.jpg"].favorite is False
 
     window._dispatch("favorite")
     reloaded = {
         photo.name: photo
-        for photo in load_photos(library / "ssd", library / "foto-meta")
+        for photo in load_photos(media_library / "ssd", media_library / "foto-meta")
     }
     assert reloaded["tres.jpg"].favorite is True
     window.close()
 
 
-def test_sql_filter_includes_ghost_photos(qapp, library):
+def test_sql_filter_includes_ghost_photos(qapp, media_library):
     """El resultado SQL incluye fotos fantasma: el filtro no depende del disco."""
-    window = _window(qapp, library)
+    window = _window(qapp, media_library)
     window.show()
     favorita = next(photo for photo in window.photos.values() if photo.favorite)
 

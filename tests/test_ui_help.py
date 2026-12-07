@@ -722,7 +722,7 @@ def test_help_overlay_shrinks_on_small_windows(qapp):
     assert window.help_overlay.width() == 576
 
 
-def test_locations_overlay_keeps_its_760_maximum(qapp):
+def test_libraries_overlay_keeps_its_760_maximum(qapp):
     """T2.6: el panel de bibliotecas conserva su máximo de 760 px."""
     window = _make_window(qapp)
     window.resize(1280, 800)
@@ -740,7 +740,7 @@ def test_locations_overlay_keeps_its_760_maximum(qapp):
 # ----------------------------------------------------------------------
 # Fase B (B.5b): overlays construidos bajo demanda
 # ----------------------------------------------------------------------
-def _location_status() -> MediaLibraryStatus:
+def _media_library_status() -> MediaLibraryStatus:
     return MediaLibraryStatus(
         name="usb",
         tier="archive",
@@ -754,7 +754,7 @@ def _location_status() -> MediaLibraryStatus:
 def test_overlays_are_not_built_during_startup(qapp):
     """B.5b: ningún overlay se construye al arrancar; cada uno nace al abrirse."""
     window = _make_window(qapp)
-    estado = _location_status()
+    estado = _media_library_status()
     window._media_libraries = (estado,)
     try:
         assert window._help_overlay is None
@@ -798,7 +798,7 @@ def test_retheme_before_opening_overlay_does_not_build_it(qapp):
         window.close()
 
 
-def test_help_and_locations_close_behaviour_is_unchanged(qapp):
+def test_help_and_libraries_close_behaviour_is_unchanged(qapp):
     """B.5b: un solo overlay abierto, con blocker y foco como siempre."""
     window = _make_window(qapp)
     try:

@@ -160,6 +160,15 @@ RETIRED_IDENTIFIERS: tuple[str, ...] = (
     "fake_load_libr" + "ary_phases",
     "slow_load_libr" + "ary_phases",
     "_seeded_li" + "brary",
+    # Cierre (2026-12-06): auxiliares de tests y el helper privado del
+    # resolver que el barrido N4 de la fase ADR 0011 (solo ``src/``) no
+    # alcanzó. El fixture ``library`` de tests y las variables locales
+    # ``library`` restantes pasan a ``media_library``/``apple_library`` y el
+    # atributo ``MediaLibraryResolution.libraries`` a ``media_libraries``
+    # (definición operativa final del criterio 2 de § 5, abajo).
+    "indexed_li" + "brary",
+    "_region_li" + "brary",
+    "_library_" + "from_environment",
 )
 
 #: Patrón regex adicional retirado (fase ADR 0008): el atributo y parámetro
@@ -301,7 +310,7 @@ def _watched_python_files() -> list[Path]:
 
 
 def test_retired_identifiers_are_absent_from_source_and_tests() -> None:
-    """Los identificadores retirados (N3) no reaparecen en src/ ni tests/.
+    r"""Los identificadores retirados (N3) no reaparecen en src/ ni tests/.
 
     Excepciones documentadas:
 
@@ -338,8 +347,33 @@ def test_retired_identifiers_are_absent_from_source_and_tests() -> None:
       heredada legítima y quedan fuera de este test (la definición
       operativa completa la fija el Cierre, § 8 paso 6 del plan). Tampoco
       está en la lista la familia «librar» del panel de bibliotecas
-      (``library_banner_text``, ``library_rows``, …) de ADR 0010 ni los
-      nombres de producto de Apple.
+      (``library_banner_text``, ``library_rows``, ``canonical_library``,
+      ``other_libraries``, …) de ADR 0010 ni los nombres de producto de
+      Apple.
+    - **Cierre (2026-12-06), definición operativa final del criterio 2 de
+      § 5 del plan.** Tras el barrido del cierre (que completa el de la
+      fase ADR 0011, limitado a ``src/``) el identificador desnudo
+      ``library`` ya no existe como fixture, atributo, helper ni variable
+      local de ``tests/``: los fixtures y auxiliares pasan a
+      ``media_library``/``indexed_media_library``/``_region_media_library``
+      (y a ``apple_library`` junto a los nombres de producto de Apple), el
+      atributo ``MediaLibraryResolution.libraries`` pasa a
+      ``media_libraries`` y el helper ``_library_from_environment`` a
+      ``_media_library_from_environment``. El verificador del barrido es
+
+      .. code-block:: sh
+
+         grep -rnE '\blibrary\b' src tests scripts --include='*.py' \
+           --exclude-dir=__pycache__ \
+           | grep -vE '\[library\]|\[\[library|library\.toml|--library|LEGACY_|FOTO_LIBRARY'
+
+      y devuelve 0: solo quedan literales y docstrings de los lectores de
+      formatos antiguos (ADR 0001), los patrones ``(?<!library)``, el
+      ``LEGACY_ENVIRONMENT_LIBRARY`` de ``storage/resolver.py`` (ADR 0008)
+      y este propio fichero, que cita los términos construidos por
+      concatenación. Un ``library`` nuevo en código o tests debe
+      convertirse en ``media_library`` (regla de familia N4) o quedar
+      documentado aquí como excepción fechada.
     - Los identificadores geográficos (``:sort location``, ``LocationTerm``,
       ``photo_location_display``, ``_format_location``, las columnas
       ``place_*`` y el campo ``location`` del ítem) no están en la lista.

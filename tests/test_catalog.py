@@ -19,7 +19,7 @@ def _open_catalog(tmp_path, *, declared=()):
     return root, Catalog.open(root / ".foto" / "catalog.sqlite", declared_media_libraries=declared)
 
 
-def _seed_named_location(catalog, root, *, name="default", tier="fast") -> int:
+def _seed_named_media_library(catalog, root, *, name="default", tier="fast") -> int:
     """Crea una ubicación con nombre y devuelve su ``id``."""
     return catalog.insert_named_media_library(
         name=name, path=root, tier=tier, now=NOW
@@ -74,7 +74,7 @@ def test_dry_run_copies_existing_catalog_without_writing(tmp_path):
         catalog.insert_photo("sha256:" + "a" * 64, ".jpg", "JPEG", NOW)
         _insert_file(
             catalog,
-            _seed_named_location(catalog, root),
+            _seed_named_media_library(catalog, root),
             "2024/una.jpg",
             "sha256:" + "a" * 64,
             size=10,
@@ -121,7 +121,7 @@ def test_load_from_catalog_exposes_content_hash(tmp_path):
     (root / "2024" / "una.jpg").write_bytes(b"datos")
     try:
         catalog.insert_photo(media_hash, ".jpg", "JPEG", NOW)
-        _insert_file(catalog, _seed_named_location(catalog, root), "2024/una.jpg", media_hash)
+        _insert_file(catalog, _seed_named_media_library(catalog, root), "2024/una.jpg", media_hash)
         catalog.commit()
         photos = load_from_catalog(catalog)
     finally:
@@ -139,7 +139,7 @@ def test_open_read_only_reads_data_without_changing_the_file(tmp_path):
     media_hash = "sha256:" + "d" * 64
     try:
         catalog.insert_photo(media_hash, ".jpg", "JPEG", NOW)
-        _insert_file(catalog, _seed_named_location(catalog, root), "2024/una.jpg", media_hash)
+        _insert_file(catalog, _seed_named_media_library(catalog, root), "2024/una.jpg", media_hash)
         catalog.commit()
     finally:
         catalog.close()
@@ -170,7 +170,7 @@ def test_open_read_only_rejects_writes(tmp_path):
     media_hash = "sha256:" + "e" * 64
     try:
         catalog.insert_photo(media_hash, ".jpg", "JPEG", NOW)
-        _insert_file(catalog, _seed_named_location(catalog, root), "2024/una.jpg", media_hash)
+        _insert_file(catalog, _seed_named_media_library(catalog, root), "2024/una.jpg", media_hash)
         catalog.commit()
     finally:
         catalog.close()

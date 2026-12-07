@@ -160,7 +160,7 @@ def test_no_assignments_returns_empty_and_has_system_tag_is_false(three_photos):
     assert catalog.has_system_tag(FAVORITE_TAG) is False
 
 
-def test_filter_keeps_canonical_choice_and_other_locations(tmp_path):
+def test_filter_keeps_canonical_choice_and_other_libraries(tmp_path):
     """Filtrar no altera la ruta canónica ni ``other_libraries`` (ADR 0010)."""
     ssd = tmp_path / "ssd"
     usb = tmp_path / "usb"

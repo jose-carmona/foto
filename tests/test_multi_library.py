@@ -37,7 +37,7 @@ def _declared(tmp_path, *, with_usb: bool = True) -> tuple[MediaLibrary, ...]:
 
 
 @pytest.fixture()
-def library(tmp_path):
+def media_library(tmp_path):
     """Dos raíces con contenido y su catálogo de metainformación externa."""
     ssd = tmp_path / "ssd"
     usb = tmp_path / "usb"
@@ -66,8 +66,8 @@ def _index(catalog, declared, **kwargs) -> object:
 # ----------------------------------------------------------------------
 # T3.3 — Scanner e Indexer por ubicación
 # ----------------------------------------------------------------------
-def test_each_location_is_scanned_and_rows_carry_location_id(library):
-    catalog, declared, _ssd, _usb = library
+def test_each_media_library_is_scanned_and_rows_carry_media_library_id(media_library):
+    catalog, declared, _ssd, _usb = media_library
     summary = _index(catalog, declared)
 
     assert summary.status == "ok"
@@ -84,7 +84,7 @@ def test_each_location_is_scanned_and_rows_carry_location_id(library):
     ]
 
 
-def test_same_content_in_two_locations_is_one_photo_with_two_rows(tmp_path):
+def test_same_content_in_two_media_libraries_is_one_photo_with_two_rows(tmp_path):
     """Deduplicación por hash intacta con la clave compuesta (T3.9)."""
     ssd = tmp_path / "ssd"
     usb = tmp_path / "usb"
@@ -118,11 +118,11 @@ def test_metadata_is_extracted_from_the_canonical_fast_copy(tmp_path):
         catalog.close()
 
 
-def test_unavailable_location_warns_and_leaves_its_rows_untouched(
-    library, tmp_path
+def test_unavailable_media_library_warns_and_leaves_its_rows_untouched(
+    media_library, tmp_path
 ):
     """USB «desmontado»: aviso, salida correcta, nada marcado ni borrado."""
-    catalog, declared, _ssd, usb = library
+    catalog, declared, _ssd, usb = media_library
     _index(catalog, declared)
 
     usb.rename(tmp_path / "desmontado")  # simula el desmontado
@@ -175,11 +175,11 @@ def test_media_library_path_change_reconciles_its_rows(tmp_path):
 # ----------------------------------------------------------------------
 # T3.4 — Reglas de prune multi-ubicación
 # ----------------------------------------------------------------------
-def test_prune_never_touches_a_declared_but_unscanned_location(
-    library, tmp_path
+def test_prune_never_touches_a_declared_but_unscanned_media_library(
+    media_library, tmp_path
 ):
     """USB «desmontada» durante el prune: sus filas no se limpian jamás."""
-    catalog, declared, ssd, usb = library
+    catalog, declared, ssd, usb = media_library
     _index(catalog, declared)
     # El SSD pierde un fichero (fila missing en la siguiente pasada)...
     (ssd / "2025" / "dos.jpg").unlink()
@@ -210,7 +210,7 @@ def test_prune_never_touches_a_declared_but_unscanned_location(
     assert rows["archivos/tres.jpg"] == "present"
 
 
-def test_prune_cleans_deleted_location_rows_after_the_window(tmp_path):
+def test_prune_cleans_deleted_media_library_rows_after_the_window(tmp_path):
     """Las filas ``deleted`` usan la ventana ``--prune-after`` desde ``deleted_at``."""
     ssd = tmp_path / "ssd"
     usb = tmp_path / "usb"
@@ -302,7 +302,7 @@ def test_load_from_catalog_prefers_fast_tier_over_smaller_rel_path(tmp_path):
         catalog.close()
 
 
-def test_load_from_catalog_skips_deleted_locations(tmp_path):
+def test_load_from_catalog_skips_deleted_media_libraries(tmp_path):
     """Las filas de ubicaciones ``deleted`` no se muestran (pendientes de prune)."""
     ssd = tmp_path / "ssd"
     usb = tmp_path / "usb"

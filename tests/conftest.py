@@ -155,15 +155,15 @@ def write_photos_sqlite(
     return path
 
 
-def write_v1_config(path: Path, library: Path) -> Path:
-    """Escribe un ``config.toml`` v1 que declara ``library`` como biblioteca.
+def write_v1_config(path: Path, media_library: Path) -> Path:
+    """Escribe un ``config.toml`` v1 que declara ``media_library`` como biblioteca.
 
     Con el ADR 0010 la biblioteca se declara solo en la configuración (sin
     ``--library`` ni ``FOTO_LIBRARY``): los tests de CLI usan este helper y
     pasan ``--config``.
     """
     path.write_text(
-        f'version = 1\n\n[library]\npath = "{library.as_posix()}"\n',
+        f'version = 1\n\n[library]\npath = "{media_library.as_posix()}"\n',
         encoding="utf-8",
     )
     return path

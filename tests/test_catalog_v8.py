@@ -106,7 +106,7 @@ def _build_v7_catalog(
 
     ``libraries``: dicts con ``name``, ``path``, ``tier``, ``state``,
     ``created_at``, ``deleted_at`` y ``last_scanned_at``. ``files``: tuplas
-    ``(library_name, rel_path, photo_hash, status, missing_since)``.
+    ``(media_library_name, rel_path, photo_hash, status, missing_since)``.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)
@@ -119,34 +119,34 @@ def _build_v7_catalog(
     try:
         connection.executescript(SCHEMA_V7_MINIMAL)
         ids: dict[str, int] = {}
-        for library in libraries:
+        for media_library in libraries:
             cursor = connection.execute(
                 "INSERT INTO locations (name, path, tier, state, created_at, "
                 "deleted_at, last_scanned_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
-                    library["name"],
-                    library["path"],
-                    library["tier"],
-                    library["state"],
-                    library["created_at"],
-                    library["deleted_at"],
-                    library["last_scanned_at"],
+                    media_library["name"],
+                    media_library["path"],
+                    media_library["tier"],
+                    media_library["state"],
+                    media_library["created_at"],
+                    media_library["deleted_at"],
+                    media_library["last_scanned_at"],
                 ),
             )
             assert cursor.lastrowid is not None
-            ids[str(library["name"])] = int(cursor.lastrowid)
-            expected["libraries"][str(library["name"])] = dict(library)
+            ids[str(media_library["name"])] = int(cursor.lastrowid)
+            expected["libraries"][str(media_library["name"])] = dict(media_library)
         for photo_hash in sorted({row[2] for row in files}):
             connection.execute(
                 "INSERT INTO photos (hash, extension, created_at, updated_at) "
                 "VALUES (?, '.jpg', ?, ?)",
                 (photo_hash, NOW, NOW),
             )
-        for library_name, rel_path, photo_hash, status, missing_since in files:
+        for media_library_name, rel_path, photo_hash, status, missing_since in files:
             connection.execute(
                 legacy_files_insert,
                 (
-                    ids[library_name],
+                    ids[media_library_name],
                     rel_path,
                     photo_hash,
                     status,
@@ -156,7 +156,7 @@ def _build_v7_catalog(
                 ),
             )
             expected["files"][rel_path] = {
-                "library": library_name,
+                "media_library": media_library_name,
                 "media_hash": photo_hash,
                 "status": status,
             }
@@ -285,19 +285,19 @@ def test_v7_migrates_to_v8_preserving_counts_and_timestamps(tmp_path):
             after = files_after[rel_path]
             assert after["status"] == before["status"], rel_path
             assert after["media_hash"] == before["media_hash"], rel_path
-            assert int(after["media_library_id"]) == by_name[before["library"]]
+            assert int(after["media_library_id"]) == by_name[before["media_library"]]
             if before["status"] == "missing":
                 assert after["missing_since"] == "2026-10-01T00:00:00+00:00"
 
         # Por biblioteca: ssd lleva las tres apariciones; usb, la dada de baja.
-        per_library = {
+        per_media_library = {
             int(row["media_library_id"]): int(row["total"])
             for row in connection.execute(
                 "SELECT media_library_id, COUNT(*) AS total FROM files "
                 "GROUP BY media_library_id"
             ).fetchall()
         }
-        assert per_library == {by_name["ssd"]: 3, by_name["usb"]: 1}
+        assert per_media_library == {by_name["ssd"]: 3, by_name["usb"]: 1}
 
         # Etiquetas y favorito intactos.
         fav = connection.execute(

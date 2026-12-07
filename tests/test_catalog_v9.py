@@ -137,7 +137,7 @@ def _build_v8_catalog(
     """Fabrica un catálogo v8 real y devuelve su estado para comparar.
 
     ``libraries``: dicts con ``name``, ``path``, ``tier`` y ``created_at``.
-    ``files``: tuplas ``(library_name, rel_path, photo_hash, status,
+    ``files``: tuplas ``(media_library_name, rel_path, photo_hash, status,
     missing_since)``. ``assignments``: ``(media_hash, tag_id, status,
     region_x)`` sobre el hash indicado (las etiquetas son la ``fav`` del
     sembrado y, si ``tag_id`` es 2, una segunda etiqueta creada al vuelo).
@@ -148,33 +148,33 @@ def _build_v8_catalog(
     try:
         connection.executescript(SCHEMA_V8_MINIMAL)
         ids: dict[str, int] = {}
-        for library in libraries:
+        for media_library in libraries:
             cursor = connection.execute(
                 "INSERT INTO media_libraries (name, path, tier, state, "
                 "created_at) VALUES (?, ?, ?, 'active', ?)",
                 (
-                    library["name"],
-                    library["path"],
-                    library["tier"],
-                    library["created_at"],
+                    media_library["name"],
+                    media_library["path"],
+                    media_library["tier"],
+                    media_library["created_at"],
                 ),
             )
             assert cursor.lastrowid is not None
-            ids[str(library["name"])] = int(cursor.lastrowid)
-            expected["libraries"][str(library["name"])] = dict(library)
+            ids[str(media_library["name"])] = int(cursor.lastrowid)
+            expected["libraries"][str(media_library["name"])] = dict(media_library)
         for photo_hash in sorted({row[2] for row in files}):
             connection.execute(
                 "INSERT INTO photos (hash, extension, created_at, updated_at) "
                 "VALUES (?, '.jpg', ?, ?)",
                 (photo_hash, NOW, NOW),
             )
-        for library_name, rel_path, photo_hash, status, missing_since in files:
+        for media_library_name, rel_path, photo_hash, status, missing_since in files:
             connection.execute(
                 "INSERT INTO files (media_library_id, rel_path, photo_hash, "
                 "size, mtime_ns, status, first_seen_at, last_indexed_at, "
                 "missing_since) VALUES (?, ?, ?, 5, 1, ?, ?, ?, ?)",
                 (
-                    ids[library_name],
+                    ids[media_library_name],
                     rel_path,
                     photo_hash,
                     status,
@@ -184,7 +184,7 @@ def _build_v8_catalog(
                 ),
             )
             expected["files"][rel_path] = {
-                "library": library_name,
+                "media_library": media_library_name,
                 "media_hash": photo_hash,
                 "status": status,
                 "missing_since": missing_since,
@@ -303,24 +303,24 @@ def test_v8_migrates_to_v9_preserving_counts_and_timestamps(tmp_path):
         ).fetchall()
         assert len(files_after) == len(expected["files"])
         per_status: dict[str, int] = {}
-        per_library: dict[int, int] = {}
+        per_media_library: dict[int, int] = {}
         for row in files_after:
             before = expected["files"][str(row["rel_path"])]
             assert str(row["status"]) == before["status"]
             assert str(row["media_hash"]) == before["media_hash"]
             assert int(row["media_library_id"]) == (
-                1 if before["library"] == "ssd" else 2
+                1 if before["media_library"] == "ssd" else 2
             )
             assert str(row["first_seen_at"]) == NOW
             assert str(row["last_indexed_at"]) == NOW
             if before["missing_since"] is not None:
                 assert str(row["missing_since"]) == before["missing_since"]
             per_status[str(row["status"])] = per_status.get(str(row["status"]), 0) + 1
-            per_library[int(row["media_library_id"])] = (
-                per_library.get(int(row["media_library_id"]), 0) + 1
+            per_media_library[int(row["media_library_id"])] = (
+                per_media_library.get(int(row["media_library_id"]), 0) + 1
             )
         assert per_status == {"present": 3, "missing": 1}
-        assert per_library == {1: 3, 2: 1}
+        assert per_media_library == {1: 3, 2: 1}
         assert conn.execute("SELECT COUNT(*) FROM media").fetchone()[0] == 3
 
         # Marcas de tiempo del ítem conservadas.

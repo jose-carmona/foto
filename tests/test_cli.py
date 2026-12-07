@@ -90,7 +90,7 @@ def test_cli_emits_the_legacy_warning_once(tmp_path, capsys):
     assert "[[media_library]]" in captured.err
 
 
-def test_cli_multi_location_indexes_available_and_reports_unavailable(
+def test_cli_multi_library_indexes_available_and_reports_unavailable(
     tmp_path, capsys
 ):
     """Dos bibliotecas: se indexa la disponible y la ausente se avisa (T3.3)."""
@@ -118,7 +118,7 @@ def test_cli_multi_location_indexes_available_and_reports_unavailable(
     assert summary["totals"]["media"] == 1
 
 
-def _multi_location_config(tmp_path: Path, *, with_usb: bool = True) -> tuple[Path, Path]:
+def _multi_library_config(tmp_path: Path, *, with_usb: bool = True) -> tuple[Path, Path]:
     """Config v3 de dos bibliotecas (el USB apunta a un punto ausente)."""
     ssd = tmp_path / "ssd"
     write_image(ssd / "una.jpg", b"ssd")
@@ -137,7 +137,7 @@ def _multi_location_config(tmp_path: Path, *, with_usb: bool = True) -> tuple[Pa
 
 def test_cli_sync_reports_a_removal_and_never_deletes_files(tmp_path, capsys):
     """Quitar una ubicación de la config: baja en el catálogo, ficheros intactos."""
-    config, usb = _multi_location_config(tmp_path)
+    config, usb = _multi_library_config(tmp_path)
     main(["--config", str(config), "--metadata", str(tmp_path / "meta"), "--json"])
     capsys.readouterr()
 
@@ -178,7 +178,7 @@ def test_cli_sync_reports_a_removal_and_never_deletes_files(tmp_path, capsys):
 
 def test_cli_dry_run_reports_the_sync_diff_without_writing_it(tmp_path, capsys):
     """--dry-run calcula el diff de sincronización sin tocar el catálogo real."""
-    config, _usb = _multi_location_config(tmp_path)
+    config, _usb = _multi_library_config(tmp_path)
     main(["--config", str(config), "--metadata", str(tmp_path / "meta"), "--json"])
     capsys.readouterr()
 
@@ -232,7 +232,7 @@ def test_cli_missing_root_exits_2_and_creates_nothing(tmp_path, capsys):
     assert "no está disponible" in capsys.readouterr().err
 
 
-def test_cli_without_declared_locations_exits_2(tmp_path, monkeypatch, capsys):
+def test_cli_without_declared_media_libraries_exits_2(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("FOTO_MEDIA_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_CONFIG", raising=False)
@@ -718,7 +718,7 @@ def test_cli_metadata_existing_file_exits_2_with_explicit_error(tmp_path, capsys
     assert not (root / ".foto").exists()
 
 
-def test_cli_help_documents_the_location_chains(capsys):
+def test_cli_help_documents_the_media_library_chains(capsys):
     with pytest.raises(SystemExit) as raised:
         main(["--help"])
 

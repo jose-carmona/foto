@@ -41,7 +41,7 @@ def test_v1_config_declares_a_single_default_location(tmp_path, monkeypatch):
 
     resolution = resolve_media_libraries(config_path=config)
 
-    assert resolution.libraries == _single(
+    assert resolution.media_libraries == _single(
         DEFAULT_MEDIA_LIBRARY_NAME, from_config.resolve(), DEFAULT_MEDIA_LIBRARY_TIER
     )
     assert resolution.warning is None
@@ -71,7 +71,7 @@ def test_v2_config_declares_the_list_in_order(tmp_path, monkeypatch):
 
     resolution = resolve_media_libraries(config_path=config)
 
-    assert resolution.libraries == (
+    assert resolution.media_libraries == (
         MediaLibrary(name="ssd", path=ssd.resolve(), tier="fast"),
         MediaLibrary(name="usb", path=usb.resolve(), tier="archive"),
     )
@@ -83,7 +83,7 @@ def test_missing_config_declares_nothing(tmp_path, monkeypatch):
 
     resolution = resolve_media_libraries(config_path=tmp_path / "ausente.toml")
 
-    assert resolution.libraries == ()
+    assert resolution.media_libraries == ()
     assert resolution.warning is None
 
 
@@ -102,7 +102,7 @@ def test_v3_config_declares_the_entries_in_order(tmp_path, monkeypatch):
 
     resolution = resolve_media_libraries(config_path=config)
 
-    assert resolution.libraries == (
+    assert resolution.media_libraries == (
         MediaLibrary(name="ssd", path=ssd.resolve(), tier="fast"),
         MediaLibrary(name="usb", path=usb.resolve(), tier="archive"),
     )
@@ -116,7 +116,7 @@ def test_v2_without_locations_or_path_is_valid_and_empty(tmp_path, monkeypatch):
 
     resolution = resolve_media_libraries(config_path=config)
 
-    assert resolution.libraries == ()
+    assert resolution.media_libraries == ()
 
 
 def test_relative_v1_path_resolves_against_the_config_dir(tmp_path, monkeypatch):
@@ -132,7 +132,7 @@ def test_relative_v1_path_resolves_against_the_config_dir(tmp_path, monkeypatch)
 
     resolution = resolve_media_libraries(config_path=fichero)
 
-    assert resolution.libraries == _single(
+    assert resolution.media_libraries == _single(
         DEFAULT_MEDIA_LIBRARY_NAME, tmp_path / "configs" / "biblioteca-relativa"
     )
 
@@ -161,7 +161,7 @@ def test_environment_declares_a_library_added_to_the_config_ones(tmp_path):
         environment={"FOTO_MEDIA_LIBRARY": str(del_entorno)},
     )
 
-    assert resolution.libraries == (
+    assert resolution.media_libraries == (
         MediaLibrary(name="ssd", path=ssd.resolve(), tier="fast"),
         MediaLibrary(name="usb", path=usb.resolve(), tier="archive"),
         MediaLibrary(
@@ -184,7 +184,7 @@ def test_environment_library_with_already_declared_path_adds_nothing(tmp_path):
         environment={"FOTO_MEDIA_LIBRARY": str(ssd)},
     )
 
-    assert resolution.libraries == _single("ssd", ssd.resolve())
+    assert resolution.media_libraries == _single("ssd", ssd.resolve())
     assert resolution.warning is None
 
 
@@ -218,7 +218,7 @@ def test_legacy_environment_library_is_read_with_a_warning(tmp_path):
         environment={"FOTO_LIBRARY": str(del_entorno)},
     )
 
-    assert resolution.libraries == _single(
+    assert resolution.media_libraries == _single(
         "entorno", del_entorno.resolve(), DEFAULT_MEDIA_LIBRARY_TIER
     )
     assert resolution.warning is not None
@@ -242,7 +242,7 @@ def test_new_environment_wins_over_the_legacy_one_with_a_warning(tmp_path):
         },
     )
 
-    assert resolution.libraries == _single("nueva", nueva.resolve())
+    assert resolution.media_libraries == _single("nueva", nueva.resolve())
     assert resolution.warning is not None
     assert LEGACY_ENVIRONMENT_LIBRARY in resolution.warning
     assert "ignora" in resolution.warning
@@ -273,7 +273,7 @@ def test_legacy_library_environment_with_declared_path_adds_nothing(tmp_path):
         environment={"FOTO_LIBRARY": str(ssd)},
     )
 
-    assert resolution.libraries == _single("ssd", ssd.resolve())
+    assert resolution.media_libraries == _single("ssd", ssd.resolve())
     assert resolution.warning is None
 
 

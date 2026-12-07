@@ -195,7 +195,7 @@ def test_ui_help_documents_the_declaration_and_chains(capsys):
     assert "--config" in output
 
 
-def test_ui_resolves_the_locations_like_the_clis(tmp_path, monkeypatch):
+def test_ui_resolves_the_media_libraries_like_the_clis(tmp_path, monkeypatch):
     monkeypatch.delenv("FOTO_MEDIA_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_LIBRARY", raising=False)
     from_config = tmp_path / "biblioteca-config"
@@ -237,7 +237,7 @@ def test_ui_legacy_environment_library_is_read_with_a_warning(tmp_path, monkeypa
 
     _, media_libraries, warning = _resolve_before_dialog(args)
 
-    assert [library.name for library in media_libraries] == ["entorno"]
+    assert [media_library.name for media_library in media_libraries] == ["entorno"]
     assert warning is not None
     assert "FOTO_LIBRARY" in warning
 
@@ -276,7 +276,7 @@ def test_ui_metadata_option_beats_the_environment(tmp_path, monkeypatch):
     assert metadata_dir == from_option.resolve()
 
 
-def test_ui_metadata_default_is_derived_from_the_location(tmp_path, monkeypatch):
+def test_ui_metadata_default_is_derived_from_the_media_library(tmp_path, monkeypatch):
     monkeypatch.delenv("FOTO_METADATA", raising=False)
     root = tmp_path / "biblioteca"
     root.mkdir()

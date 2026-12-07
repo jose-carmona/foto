@@ -140,7 +140,13 @@ crea ADR 0012.
   tabla de renombrado única; las decisiones de los 11 ADR quedan intactas.
 - Negativas: tres contratos versionados (config v3, esquema v8, formato v2)
   exigen lectura retrocompatible; el renombrado tiene coste en código y tests.
-- Pendientes: la ejecución sigue el plan por ADR de
-  `prompts/media-library-terminologia-por-adr.md` (§ 8): una fase por ADR,
-  con prompts `prompts/ejecutar-media-library-adr-NNNN.md`; este ADR ya no
-  describe fases por tipo de fichero.
+- Ejecutado: el plan por ADR de
+  `prompts/media-library-terminologia-por-adr.md` (§ 8) se aplicó completo
+  entre el 2026-12-05 y el 2026-12-06 — las fases ADR 0000 a 0011 con los
+  prompts `prompts/ejecutar-media-library-adr-*.md` y el cierre con
+  [`prompts/ejecutar-media-library-cierre.md`](../prompts/ejecutar-media-library-cierre.md).
+  Verificación final: 0 apariciones del término prohibido fuera de este ADR,
+  0 identificadores con `library` fuera de las excepciones que fija el test
+  de regresión (`tests/test_media_library_terminology.py`), configuración
+  v3, esquema v10 y formato de export/import v2; suite completa (1358 tests)
+  y `ruff` en verde. Sin pendientes.

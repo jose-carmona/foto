@@ -107,7 +107,7 @@ def _resolve_before_dialog(
     """
     config = load_config(args.config)
     resolution = resolve_media_libraries(config_path=args.config)
-    return config, resolution.libraries, resolution.warning
+    return config, resolution.media_libraries, resolution.warning
 
 
 def _resolve_metadata_dir(

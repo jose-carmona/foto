@@ -5,7 +5,7 @@ función pura de ``storage/`` (por ubicación, no por fichero); la foto
 fantasma conserva fecha, tamaño y etiquetas del catálogo; el error duro
 queda reservado a la metainformación. Las interacciones de ventana
 (banner, panel de bibliotecas, visor, favoritos offline) están en
-``tests/test_ui_locations.py``.
+``tests/test_ui_libraries.py``.
 """
 
 from __future__ import annotations
@@ -45,14 +45,14 @@ def two_disks(tmp_path) -> tuple[Path, Path, Path]:
     )
     try:
         ids = {}
-        for library in declared:
-            ids[library.name] = catalog.insert_named_media_library(
-                name=library.name,
-                path=library.path,
-                tier=library.tier,
+        for media_library in declared:
+            ids[media_library.name] = catalog.insert_named_media_library(
+                name=media_library.name,
+                path=media_library.path,
+                tier=media_library.tier,
                 now=NOW,
             )
-            catalog.mark_media_library_scanned(ids[library.name], NOW)
+            catalog.mark_media_library_scanned(ids[media_library.name], NOW)
         for media_library_name, rel_path, data in (
             ("ssd", "2024/una.jpg", b"ssd-una"),
             ("usb", "archivos/tres.jpg", b"usb-tres"),
@@ -85,7 +85,7 @@ def two_disks(tmp_path) -> tuple[Path, Path, Path]:
 # ----------------------------------------------------------------------
 # T4.1 / T4.2 — el estado de las ubicaciones sale del catálogo
 # ----------------------------------------------------------------------
-def test_load_locations_reads_the_catalog_and_evaluates_availability(two_disks):
+def test_load_libraries_reads_the_catalog_and_evaluates_availability(two_disks):
     _ssd, usb, metadata = two_disks
     usb.rename(usb.with_name("desmontado"))
 
@@ -100,7 +100,7 @@ def test_load_locations_reads_the_catalog_and_evaluates_availability(two_disks):
     assert not usb.exists()
 
 
-def test_load_locations_lists_deleted_locations_last(two_disks):
+def test_load_libraries_lists_deleted_libraries_last(two_disks):
     ssd, _usb, metadata = two_disks
     declared = (MediaLibrary("ssd", ssd, "fast"),)
     from datetime import datetime
@@ -162,13 +162,13 @@ def test_ghost_is_served_from_the_other_disk_when_it_exists(tmp_path):
     catalog = Catalog.open(metadata / "catalog.sqlite", declared_media_libraries=declared)
     try:
         ids = {
-            library.name: catalog.insert_named_media_library(
-                name=library.name,
-                path=library.path,
-                tier=library.tier,
+            media_library.name: catalog.insert_named_media_library(
+                name=media_library.name,
+                path=media_library.path,
+                tier=media_library.tier,
                 now=NOW,
             )
-            for library in declared
+            for media_library in declared
         }
         media_hash = f"sha256:{hash_bytes(b'mismos-bytes')}"
         catalog.insert_photo(media_hash, ".jpg", "JPEG", NOW)
@@ -243,7 +243,7 @@ def test_missing_metadata_is_the_only_hard_error(tmp_path):
         load_libraries(empty)
 
 
-def test_an_unavailable_location_is_never_a_hard_error(two_disks):
+def test_an_unavailable_media_library_is_never_a_hard_error(two_disks):
     """Ubicación ausente: carga normal con degradación; jamás bloquea."""
     _ssd, usb, metadata = two_disks
     usb.rename(usb.with_name("desmontado"))
@@ -253,13 +253,13 @@ def test_an_unavailable_location_is_never_a_hard_error(two_disks):
 
     assert len(photos) == 2
     assert any(not photo.available for photo in photos)
-    assert any(not library.available for library in media_libraries)
+    assert any(not media_library.available for media_library in media_libraries)
 
 
 # ----------------------------------------------------------------------
 # T4.7 — ubicación reactivada cuyo escaneo aún no ha corrido
 # ----------------------------------------------------------------------
-def test_reactivated_location_shows_empty_until_its_scan_runs(tmp_path):
+def test_reactivated_media_library_shows_empty_until_its_scan_runs(tmp_path):
     """Filas ``deleted`` de una reactivada: sin fotos; «pendiente de escaneo»."""
     ssd = tmp_path / "ssd"
     usb = tmp_path / "usb"
@@ -278,13 +278,13 @@ def test_reactivated_location_shows_empty_until_its_scan_runs(tmp_path):
     try:
         # Alta sin escaneo: sin ``last_scanned_at`` (nunca ha corrido).
         ids = {
-            library.name: catalog.insert_named_media_library(
-                name=library.name,
-                path=library.path,
-                tier=library.tier,
+            media_library.name: catalog.insert_named_media_library(
+                name=media_library.name,
+                path=media_library.path,
+                tier=media_library.tier,
                 now=NOW,
             )
-            for library in both
+            for media_library in both
         }
         for media_library_name, rel_path, data in (
             ("ssd", "una.jpg", b"ssd-una"),

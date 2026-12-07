@@ -191,7 +191,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         config = load_config(args.config)
         resolution = resolve_media_libraries(config_path=args.config)
-        media_libraries = list(resolution.libraries)
+        media_libraries = list(resolution.media_libraries)
     except ConfigError as exc:
         logger.error("Configuración inválida: %s", exc)
         return 2

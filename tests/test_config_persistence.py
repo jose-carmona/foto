@@ -305,20 +305,20 @@ def test_write_path_round_trip(tmp_path):
         tmp_path / "control\x01carácter",
     ]
 
-    for library in cases:
+    for media_library in cases:
         config = _with_entries(
             _config(tmp_path, "roundtrip.toml"),
-            MediaLibrary("default", library, "fast"),
+            MediaLibrary("default", media_library, "fast"),
         )
         save_config(config)
         loaded = load_config(config.config_path)
-        assert loaded.media_libraries[0].path == library.resolve()
+        assert loaded.media_libraries[0].path == media_library.resolve()
 
 
 def test_control_characters_are_escaped_in_output(tmp_path):
-    library = tmp_path / "con\tsalto"
+    media_library = tmp_path / "con\tsalto"
     config = _with_entries(
-        _config(tmp_path, "escapes.toml"), MediaLibrary("default", library, "fast")
+        _config(tmp_path, "escapes.toml"), MediaLibrary("default", media_library, "fast")
     )
 
     save_config(config)

@@ -17,8 +17,13 @@
   medido: commit `6dca037` más la Fase A del informe anterior aplicada en el
   árbol de trabajo **sin commit** (ADR-0000 creado, nota de adopción en los 11
   ADR, ADR 0010 renombrado, fila de ADR-0000 en el índice de README).
-- **Estado:** informe / propuesta. Este documento no ha modificado ningún
-  fichero del árbol.
+- **Estado:** ejecutado. Las doce fases y el cierre (§ 8) se aplicaron entre
+  el 2026-12-05 y el 2026-12-06 mediante los prompts
+  `ejecutar-media-library-adr-*.md` y
+  [`ejecutar-media-library-cierre.md`](ejecutar-media-library-cierre.md); el
+  registro de tareas de cada fase está en su prompt. Este fichero queda como
+  registro de la investigación y del plan y no se modifica más allá de esta
+  línea (§ 9).
 - **Objetivo:** el del informe anterior: adoptar **`biblioteca`** (es) y
   **`media library`** (en) como nombre canónico del directorio con contenido a
   indexar, eliminar «fototeca» y «fotovideoteca» y renombrar identificadores,

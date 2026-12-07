@@ -33,7 +33,7 @@ def _file_rows(catalog: Catalog) -> dict[str, str]:
     return {str(row["rel_path"]): str(row["status"]) for row in rows}
 
 
-def test_first_sync_registers_declared_locations_in_config_order():
+def test_first_sync_registers_declared_media_libraries_in_config_order():
     catalog = Catalog.open_in_memory()
     report = sync_media_libraries(
         catalog,
@@ -83,7 +83,7 @@ def test_path_or_tier_change_is_reported_and_updated(tmp_path):
     assert _file_rows(catalog) == {"a.jpg": "present"}
 
 
-def test_removal_deactivates_location_and_marks_its_rows_deleted(tmp_path):
+def test_removal_deactivates_media_library_and_marks_its_rows_deleted(tmp_path):
     """Baja por config: la ubicación y sus filas pasan a ``deleted``, nada se borra."""
     declared = (MediaLibrary("ssd", tmp_path / "ssd", "fast"),)
     catalog = _catalog_with_declared(tmp_path, declared)
@@ -103,7 +103,7 @@ def test_removal_deactivates_location_and_marks_its_rows_deleted(tmp_path):
     assert _file_rows(catalog) == {"a.jpg": "deleted"}
 
 
-def test_already_deleted_location_not_in_config_is_not_reported_again(tmp_path):
+def test_already_deleted_media_library_not_in_config_is_not_reported_again(tmp_path):
     """La baja es un evento del diff: idempotente, sin re-informes."""
     declared = (MediaLibrary("ssd", tmp_path / "ssd", "fast"),)
     catalog = _catalog_with_declared(tmp_path, declared)
