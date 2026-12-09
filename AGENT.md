@@ -321,6 +321,41 @@ Resumen operativo:
   los nombres de la caché de miniaturas, así como la lógica de presentación de
   la UI (`tests/test_presentation.py`), se prueban sin Qt.
 - Todo bug corregido lleva su test de regresión.
+- **Gate rápido:** `QT_QPA_PLATFORM=offscreen uv run pytest -m "not ui"` ejecuta
+  los 861 tests puros. Es el comando que se ejecuta en cada cambio; **no** se
+  presenta como «suite completa».
+- **UI habitual:**
+  `QT_QPA_PLATFORM=offscreen uv run pytest -m "ui and not quarantine"` ejecuta
+  458 tests. Los 1362 tests son la unión del gate rápido, esta selección y el
+  job separado de la cuarentena.
+- **Cuarentena temporal:** los 43 tests de `tests/test_ui_tags.py` están marcados
+  `quarantine` a causa del `SIGSEGV` pendiente descrito en
+  `prompts/segfault-tests-informe-preliminar.md`. Se mantienen en el
+  repositorio, no son `skip`/`xfail` y se elevan al cerrar la Fase D. La
+  cuarentena es visible: están aislados temporalmente, no eliminados ni
+  omitidos.
+- **Job separado con reintento:** los tests en cuarentena se ejecutan aparte,
+  hasta 5 intentos, registrando el código de salida de cada uno. Un reintento
+  verde no borra los volcados previos, y un código 139 es el fallo preexistente
+  de la Fase D, no una regresión de la cuarentena. Resultado del job:
+
+  ```sh
+  ok=0
+  for intento in 1 2 3 4 5; do
+    QT_QPA_PLATFORM=offscreen PYTHONFAULTHANDLER=1 uv run pytest -q -m quarantine
+    status=$?
+    echo "intento $intento: exit=$status"
+    if [ "$status" -eq 0 ]; then ok=1; break; fi
+  done
+  test "$ok" -eq 1
+  ```
+
+  `test "$ok" -eq 1` es el resultado del job: si los 5 intentos fallan, el job
+  falla y se reporta `FALLA`, sin maquillarlo. El «job separado» es este par de
+  comandos, ejecutable por CI o a mano; no hay scripts ni configuración de CI
+  nuevos.
+- `uv run pytest` sin filtros recoge los 1362 tests y puede terminar en 139
+  mientras la Fase D no se arregle; por eso **no es el gate**.
 
 ## Flujo de trabajo
 

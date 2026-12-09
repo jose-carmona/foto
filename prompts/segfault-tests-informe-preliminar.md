@@ -9,13 +9,17 @@
 - **Estado:** informe **preliminar de evidencias**. La investigación sigue en
   curso: la causa que aquí se propone está sustentada por las evidencias pero
   **aún no se ha verificado con un experimento controlado** (§ 5). No se ha
-  modificado código de la aplicación; este fichero es el único cambio del árbol.
+  modificado código de la aplicación; la anotación del 10-dic (§ 9) documenta la
+  situación provisional tras la cuarentena de `test_ui_tags.py`.
 - **Objetivo:** explicar por qué la suite de tests termina de forma intermitente
   con `Fatal Python error: Segmentation fault` (código de salida 139) desde
   finales de noviembre, en qué momento se produce y por qué, y dejarlo por
   escrito antes de proponer el arreglo.
 - **Relacionado:** `prompts/ejecutar-actualizar-pyside6-6.12.1.md` (intento
-  previo, que no resolvió el fallo; su diagnóstico se contrasta en § 4).
+  previo, que no resolvió el fallo; su diagnóstico se contrasta en § 4),
+  `prompts/auditoria-suite-tests.md` (estrategia de tiers) y
+  `prompts/ejecutar-auditoria-tests-fase-a-2.md` (cuarentena documentada; su
+  ejecución se registra en § 9).
 
 > **Convención de este informe.** Cada afirmación lleva una marca:
 > **[medido]** observado en esta máquina, con el comando para repetirlo;
@@ -447,6 +451,11 @@ Válida solo hasta que exista el aviso formal y el arreglo:
 4. **No apliques mitigaciones** en la aplicación ni en los tests, ni cambies
    dependencias, sin autorización expresa. Es el criterio que ya fijó el
    prompt anterior.
+5. **Con la cuarentena vigente** (commit `74e221a`): el gate es
+   `-m "not ui"` (861 tests) y la UI habitual
+   `-m "ui and not quarantine"` (458); los 43 tests aislados se ejecutan con
+   `-m quarantine` en un job separado con reintento, documentado en `AGENT.md`
+   § Tests. `uv run pytest` sin filtros no es el gate (§ 9).
 
 ---
 
@@ -468,3 +477,38 @@ un directorio temporal que el sistema puede borrar:
 - `src/`: fuentes de Qt, PySide6 y Shiboken consultados.
 
 Las partes relevantes están reproducidas en este informe.
+
+---
+
+## 9. Situación provisional (2026-12-10)
+
+El fallo **sigue sin arreglarse**: no se han ejecutado V1–V6, no se ha tocado
+`src/foto/ui/app.py` y la causa de § 3 continúa siendo **[hipótesis]**. Lo que ha
+cambiado es el procedimiento de la suite, no el diagnóstico: los 43 tests de
+`tests/test_ui_tags.py` están aislados temporalmente con el marker `quarantine`
+(commit `74e221a`, prompt `ejecutar-auditoria-tests-fase-a-2.md`). No son
+`skip`/`xfail`: siguen recolectados y ejecutables, y la Fase D los reincorpora.
+
+| Selección (offscreen) | Tests | Resultado del 9-dic |
+| --- | ---: | --- |
+| `-m "not ui"` (gate rápido) | 861 | exit 0, 19 s |
+| `-m "ui and not quarantine"` (UI habitual) | 458 | exit 0, 24 s |
+| `-m quarantine` (job separado) | 43 | **FALLA**: 139 en 5 de 5 intentos |
+| `-m "not quarantine"` | 1319 | — |
+| sin filtros (solo diagnóstico, no gate) | 1362 | exit 0, 45 s en esa corrida |
+
+El job separado usa `PYTHONFAULTHANDLER=1` y hasta 5 intentos; su comando está
+en `AGENT.md` § Tests. Cada corrida del job terminó en 139 y la pila coincide
+con E1: `sendPostedEvents` → `QObjectWrapper::~QObjectWrapper` →
+`Shiboken::Object::destroy` en un hilo `QThread`. Es el mismo fallo
+preexistente, no una regresión de la cuarentena; un reintento verde, si
+apareciera, no borraría los volcados. Que la suite sin filtros terminara en
+verde una vez no contradice E1: el fallo es intermitente y depende del reparto
+de tiempos entre hilos (§ 6).
+
+**Consecuencias para esta investigación:** la cuarentena hace medible el gate
+rápido, pero no estabiliza el módulo aislado, así que el reproducer y el
+prototipo del arreglo siguen siendo necesarios. El incumplimiento del umbral de
+duración del gate (19,27 s / 19,79 s frente a 15 s / 18 s) queda como tarea
+abierta en el prompt anterior y no se renegocia aquí. Anotación registrada sin
+commits ni pushes adicionales.

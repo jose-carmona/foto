@@ -26,6 +26,7 @@ _SLOW_NODEID = (
     "tests/test_media_library_terminology.py::"
     "test_retired_identifiers_are_absent_from_source_and_tests"
 )
+_QUARANTINE_PREFIX = "tests/test_ui_tags.py::"
 
 
 def _imports_pyside6(path: Path) -> bool:
@@ -43,7 +44,7 @@ def _imports_pyside6(path: Path) -> bool:
 
 
 def pytest_collection_modifyitems(config, items: list[pytest.Item]) -> None:
-    """Marca el tier de UI por AST y el guardrail lento por nodeid exacto.
+    """Marca la UI por AST, el guardrail lento y la cuarentena por nodeid.
 
     Solo añade markers a los items ya recolectados: no edita ningún módulo de
     tests ni cambia el conjunto de tests seleccionados.
@@ -58,6 +59,8 @@ def pytest_collection_modifyitems(config, items: list[pytest.Item]) -> None:
                 item.add_marker(pytest.mark.ui)
         if item.nodeid == _SLOW_NODEID:
             item.add_marker(pytest.mark.slow)
+        if item.nodeid.startswith(_QUARANTINE_PREFIX):
+            item.add_marker(pytest.mark.quarantine)
 
 
 @pytest.fixture(autouse=True)
