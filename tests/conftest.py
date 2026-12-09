@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import logging
 import sqlite3
 from collections.abc import Mapping, Sequence
@@ -20,6 +21,43 @@ from foto.storage.config import (
     MediaLibrary,
 )
 from foto.storage.media_library import FOTO_DIR_NAME
+
+_SLOW_NODEID = (
+    "tests/test_media_library_terminology.py::"
+    "test_retired_identifiers_are_absent_from_source_and_tests"
+)
+
+
+def _imports_pyside6(path: Path) -> bool:
+    """Detecta ``from PySide6 …`` en un módulo de tests leyendo su AST."""
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError):
+        return False
+    return any(
+        isinstance(node, ast.ImportFrom)
+        and node.module is not None
+        and node.module.startswith("PySide6")
+        for node in ast.walk(tree)
+    )
+
+
+def pytest_collection_modifyitems(config, items: list[pytest.Item]) -> None:
+    """Marca el tier de UI por AST y el guardrail lento por nodeid exacto.
+
+    Solo añade markers a los items ya recolectados: no edita ningún módulo de
+    tests ni cambia el conjunto de tests seleccionados.
+    """
+    ui_by_path: dict[Path, bool] = {}
+    for item in items:
+        path = getattr(item, "path", None)
+        if path is not None:
+            if path not in ui_by_path:
+                ui_by_path[path] = _imports_pyside6(path)
+            if ui_by_path[path]:
+                item.add_marker(pytest.mark.ui)
+        if item.nodeid == _SLOW_NODEID:
+            item.add_marker(pytest.mark.slow)
 
 
 @pytest.fixture(autouse=True)

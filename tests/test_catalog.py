@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -446,3 +447,41 @@ def test_v5_viewer_requires_migrated_catalog(tmp_path):
 
     with pytest.raises(CatalogError, match="foto-index"):
         Catalog.open_read_only(path)
+
+
+# ----------------------------------------------------------------------
+# Reloj de la etiqueta de sistema ``fav`` (Fase A.3)
+# ----------------------------------------------------------------------
+def test_open_in_memory_uses_fixed_clock_for_system_tag():
+    now = "2026-11-10T09:00:00+00:00"
+    catalog = Catalog.open_in_memory(now=now)
+    try:
+        rows = catalog._conn.execute(
+            "SELECT name, name_normalized, kind, created_at, updated_at "
+            "FROM tags WHERE kind = 'system'"
+        ).fetchall()
+        assert len(rows) == 1
+        row = rows[0]
+        assert (row["name"], row["name_normalized"], row["kind"]) == (
+            "fav",
+            "fav",
+            "system",
+        )
+        assert row["created_at"] == now
+        assert row["updated_at"] == now
+    finally:
+        catalog.close()
+
+
+def test_open_in_memory_default_clock_is_real_time():
+    antes = datetime.now(UTC) - timedelta(minutes=2)
+    catalog = Catalog.open_in_memory()
+    try:
+        row = catalog._conn.execute(
+            "SELECT created_at FROM tags WHERE kind = 'system'"
+        ).fetchone()
+        assert row is not None
+        stamp = datetime.fromisoformat(row["created_at"])
+        assert antes <= stamp <= datetime.now(UTC) + timedelta(minutes=2)
+    finally:
+        catalog.close()

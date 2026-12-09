@@ -30,6 +30,11 @@ target-version = "py312"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = [
+  "ui: tests que importan PySide6; se excluyen del gate rápido con -m 'not ui'",
+  "slow: guardrail terminológico de barrido de fuentes (> 5 s)",
+  "guardrail: comprobaciones de reglas no negociables (se aplica en B.2)",
+]
 
 [dependency-groups]
 dev = [

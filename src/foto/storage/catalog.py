@@ -529,12 +529,14 @@ class Catalog:
         memory: bool = False,
         read_only: bool = False,
         declared_media_libraries: Sequence[MediaLibrary] = (),
+        now: str | None = None,
     ) -> None:
         self._conn = connection
         self.path = path
         self.memory = memory
         self.read_only = read_only
         self._declared_media_libraries = tuple(declared_media_libraries)
+        self._tag_clock = now
         try:
             self._configure()
             self._migrate()
@@ -585,13 +587,17 @@ class Catalog:
         return cls(connection, path, read_only=True)
 
     @classmethod
-    def open_in_memory(cls) -> Catalog:
-        """Catálogo vacío en memoria, útil para tests y simulaciones."""
+    def open_in_memory(cls, now: str | None = None) -> Catalog:
+        """Catálogo vacío en memoria, útil para tests y simulaciones.
+
+        ``now`` fija la hora de la etiqueta de sistema sembrada en la v4;
+        ``None`` conserva la hora real de producción.
+        """
         try:
             connection = sqlite3.connect(":memory:")
         except sqlite3.Error as exc:
             raise CatalogError(f"No se pudo crear el catálogo en memoria: {exc}") from exc
-        return cls(connection, Path(":memory:"), memory=True)
+        return cls(connection, Path(":memory:"), memory=True, now=now)
 
     @classmethod
     def open_dry_run(
@@ -674,7 +680,7 @@ class Catalog:
             if version < 3:
                 self._migrate_to_v3()
             if version < 4:
-                self._migrate_to_v4()
+                self._migrate_to_v4(self._tag_clock)
             if version < 5:
                 self._migrate_to_v5()
             if version < 6:
@@ -722,7 +728,7 @@ class Catalog:
         self._ensure_columns("geocode_cells", CELL_COLUMNS_V3)
         self._ensure_columns("photos", PLACE_COLUMNS_V3)
 
-    def _migrate_to_v4(self) -> None:
+    def _migrate_to_v4(self, now: str | None = None) -> None:
         """Aplica la migración a v4: tablas de etiquetas y etiqueta ``fav``.
 
         Taxonomía plana (ADR 0006, revisión de 2026-11-11): sin jerarquía
@@ -730,10 +736,11 @@ class Catalog:
         columna ni persistencia—, así que solo se crean las tablas y se
         inserta la etiqueta de sistema ``fav``, que se resolverá siempre
         por ``kind='system'`` (los ``AUTOINCREMENT`` varían entre
-        bibliotecas) con la hora por parámetro.
+        bibliotecas) con la hora por parámetro. Si ``now`` es ``None`` se usa
+        la hora real; con valor se emplea tal cual, sin reformatearlo.
         """
         self._conn.executescript(SCHEMA_V4_TAGS)
-        now = datetime.now(UTC).replace(microsecond=0).isoformat()
+        now = now or datetime.now(UTC).replace(microsecond=0).isoformat()
         self._conn.execute(
             "INSERT OR IGNORE INTO tags (name, name_normalized, kind, "
             "created_at, updated_at) VALUES ('fav', 'fav', 'system', :now, :now)",

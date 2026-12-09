@@ -91,8 +91,8 @@ def _seed_places(connection) -> None:
         )
 
 
-def _seeded_catalog() -> Catalog:
-    catalog = Catalog.open_in_memory()
+def _seeded_catalog(now: str = NOW) -> Catalog:
+    catalog = Catalog.open_in_memory(now=now)
     connection = catalog.connection
     _seed_photos(connection)
     _seed_tags(connection)
@@ -145,8 +145,8 @@ def test_tags_file_header_and_counts(tmp_path):
 
 
 def test_export_is_deterministic_byte_to_byte(tmp_path):
-    first = _seeded_catalog()
-    second = _seeded_catalog()
+    first = _seeded_catalog(NOW)
+    second = _seeded_catalog(NOW)
     try:
         summary_a = _export(first.connection, tmp_path, out_name="a")
         summary_b = _export(second.connection, tmp_path, out_name="b")
