@@ -19,6 +19,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 #: Términos prohibidos, construidos por concatenación (ver docstring del
@@ -180,10 +182,10 @@ RETIRED_PATTERNS: tuple[str, ...] = (
     # Por concatenación (patrón del módulo): así el grep de verificación
     # de la fase sobre los identificadores retirados devuelve 0
     # líneas en tests/.
-    r"\blib" + "rary_path\b",
+    r"\blib" + r"rary_path\b",
     # Fase ADR 0002 (esquema v9): la columna de identidad de la tabla de
     # ítems y de las asignaciones, en Python y en SQL vivo.
-    r"\bph" + "oto_hash\b",
+    r"\bph" + r"oto_hash\b",
     # ``AppConfig.locations`` y sus lecturas (ADR 0010): el lookbehind
     #: excluye el literal TOML del formato antiguo ``[[library.locations]]``,
     #: que sigue leyéndose con aviso (ADR 0001) y no es un atributo.
@@ -194,6 +196,31 @@ RETIRED_PATTERNS: tuple[str, ...] = (
     # import ...`` (N8 renombró el fichero de test que lo ejercitaba).
     "foto\\.core\\.lib" + "rary\\b",
     "foto\\.core import lib" + "rary",
+)
+
+#: Regex compiladas una sola vez al importar (B.1). La de identificadores
+#: alterna todos los retirados entre límites de palabra; la de patrones usa
+#: grupos nombrados ``p0…pN`` para recuperar el patrón original por índice.
+_COMBINED_IDS = re.compile(r"\b(" + "|".join(RETIRED_IDENTIFIERS) + r")\b")
+_COMBINED_PATTERNS = re.compile(
+    "|".join(
+        f"(?P<p{index}>{pattern})"
+        for index, pattern in enumerate(RETIRED_PATTERNS)
+    )
+)
+
+#: Self-check de B.2: una muestra sintética por patrón retirado y una para la
+#: regex combinada de identificadores. Las muestras van por concatenación
+#: (docstring del módulo) y ninguna contiene el carácter de retroceso: si un
+#: fragmento vuelve a ser no-raw, ``\b`` deja de ser límite y la muestra falla.
+_PATTERN_SELF_CHECK: tuple[tuple[str, str], ...] = (
+    (RETIRED_PATTERNS[0], "lib" + "rary_path"),
+    (RETIRED_PATTERNS[1], "ph" + "oto_hash"),
+    (RETIRED_PATTERNS[2], "cfg" + ".locations"),
+    (RETIRED_PATTERNS[3], "declared " + "locations"),
+    (RETIRED_PATTERNS[4], "import " + "foto.core" + ".library"),
+    (RETIRED_PATTERNS[5], "foto.core import " + "library"),
+    (_COMBINED_IDS.pattern, "LIBRARY_" + "SECTION"),
 )
 
 #: SQL/DDL históricos que la vigilancia no alcanza (ADR 0010): los esquemas
@@ -216,7 +243,7 @@ _HISTORIC_SQL_PATTERN = r"(?<!library\.)\blocations\b"
 # La columna de identidad de la época (fase ADR 0002): el DDL y las
 # migraciones históricas de ``storage/catalog.py`` y los fixtures que
 # fabrican catálogos v1–v8 conservan ``photo_hash``.
-_HISTORIC_HASH_PATTERN = r"\bph" + "oto_hash\b"
+_HISTORIC_HASH_PATTERN = r"\bph" + r"oto_hash\b"
 _HISTORIC_SQL_FILES: tuple[str, ...] = (
     "src/foto/storage/catalog.py",
     "tests/test_catalog_v6.py",
@@ -309,6 +336,37 @@ def _watched_python_files() -> list[Path]:
     return files
 
 
+def _findings_for_line(
+    relative: str, historic: bool, line: str, number: int = 0
+) -> list[str]:
+    """Hallazgos de una línea, con las mismas excepciones y formato del test.
+
+    ``number`` se pasa como argumento opcional porque la firma pública de § 2
+    del prompt no lo incluía, pero el formato ``relative:number: token`` lo
+    exige; el test lo suministra desde su ``enumerate(..., start=1)``.
+    """
+    findings: list[str] = []
+    for match in _COMBINED_IDS.finditer(line):
+        identifier = match.group(1)
+        if historic and identifier in _HISTORIC_SQL_IDENTIFIERS:
+            continue
+        findings.append(f"{relative}:{number}: {identifier}")
+    for match in _COMBINED_PATTERNS.finditer(line):
+        pattern: str | None = None
+        for index in range(len(RETIRED_PATTERNS)):
+            if match.group(f"p{index}") is not None:
+                pattern = RETIRED_PATTERNS[index]
+                break
+        if pattern is None:
+            continue
+        if historic and pattern in (_HISTORIC_SQL_PATTERN, _HISTORIC_HASH_PATTERN):
+            continue
+        if pattern == _HISTORIC_SQL_PATTERN and relative in _LEGACY_READER_FILES:
+            continue
+        findings.append(f"{relative}:{number}: {pattern}")
+    return findings
+
+
 def test_retired_identifiers_are_absent_from_source_and_tests() -> None:
     r"""Los identificadores retirados (N3) no reaparecen en src/ ni tests/.
 
@@ -384,23 +442,7 @@ def test_retired_identifiers_are_absent_from_source_and_tests() -> None:
         historic = relative in _HISTORIC_SQL_FILES
         text = path.read_text(encoding="utf-8")
         for number, line in enumerate(text.splitlines(), start=1):
-            for identifier in RETIRED_IDENTIFIERS:
-                if historic and identifier in _HISTORIC_SQL_IDENTIFIERS:
-                    continue
-                if re.search(rf"\b{identifier}\b", line):
-                    findings.append(f"{relative}:{number}: {identifier}")
-            for pattern in RETIRED_PATTERNS:
-                if historic and pattern in (
-                    _HISTORIC_SQL_PATTERN,
-                    _HISTORIC_HASH_PATTERN,
-                ):
-                    continue
-                if pattern == _HISTORIC_SQL_PATTERN and relative in (
-                    _LEGACY_READER_FILES
-                ):
-                    continue
-                if re.search(pattern, line):
-                    findings.append(f"{relative}:{number}: {pattern}")
+            findings.extend(_findings_for_line(relative, historic, line, number=number))
     assert findings == []
 
 
@@ -421,3 +463,24 @@ def test_no_doc_file_carries_the_forbidden_term_in_its_name() -> None:
         if any(term in path.name.lower() for term in FORBIDDEN_TERMS)
     ]
     assert findings == []
+
+
+@pytest.mark.guardrail
+def test_retired_patterns_match_their_synthetic_samples() -> None:
+    r"""Los seis patrones retirados y la regex combinada siguen siendo activos.
+
+    Si cualquiera de los tres fragmentos reparados en B.2 vuelve a no-raw, el
+    ``\b`` final se convierte en retroceso y su muestra sintética deja de
+    coincidir: este test falla y el guardrail muerto no pasa desapercibido.
+    """
+    for pattern, sample in _PATTERN_SELF_CHECK:
+        assert re.search(pattern, sample) is not None, pattern
+        if pattern in RETIRED_PATTERNS:
+            assert _COMBINED_PATTERNS.search(sample) is not None, pattern
+        else:
+            assert _COMBINED_IDS.search(sample) is not None, pattern
+
+    # El patrón retirado y su excepción son el mismo string por valor: la
+    # excepción compara con `in`, no por identidad.
+    assert RETIRED_PATTERNS[1] == _HISTORIC_HASH_PATTERN
+    assert re.search(_HISTORIC_HASH_PATTERN, "ph" + "oto_hash") is not None
