@@ -869,7 +869,7 @@ class MainWindow(MediaWindow):
         thread = getattr(self, "_loader_thread", None)
         if loader is not None:
             loader.cancel()
-        if thread is not None and thread.isRunning():
+        if thread is not None:
             thread.quit()
             if not thread.wait(10_000):
                 logger.warning("el worker de carga no terminó en 10 s")
@@ -1003,17 +1003,21 @@ class MainWindow(MediaWindow):
 
         ``media_library_complete`` conecta a ``thread.quit`` con conexión automática
         y cruza de hilo: un ``wait()`` sin procesar eventos dejaría la señal
-        encolada y expiraría el plazo.
+        encolada y expiraría el plazo. ``isRunning()`` solo decide cuánto bombear:
+        Qt marca el hilo como ``Finishing`` antes de haber terminado su rutina de
+        cierre (emite ``finished`` y ejecuta los borrados diferidos), así que puede
+        devolver ``False`` mientras el worker todavía se está destruyendo. Por eso
+        la espera **siempre** termina con ``wait()``, que sí garantiza el fin del
+        hilo.
         """
-        if not thread.isRunning():
-            return
         app = QApplication.instance()
         limite = time.monotonic() + 10
         while thread.isRunning() and time.monotonic() < limite:
             if app is not None:
                 app.processEvents()
             time.sleep(0.001)
-        if thread.isRunning():
+        restante = max(1, int((limite - time.monotonic()) * 1000))
+        if not thread.wait(restante):
             logger.warning(aviso)
 
     def _reload_filter(self, expr: FilterExpr | None) -> None:
