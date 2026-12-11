@@ -178,7 +178,16 @@ def _bombear(qapp, condicion, intentos: int = 4000) -> bool:
 
 
 def _main_window(qapp, root) -> MainWindow:
-    """Ventana de la app real con el catálogo sembrado y ya cargada."""
+    """Ventana de la app real con el catálogo sembrado y ya cargada.
+
+    El arranque es en dos fases (ADR 0011): la fase 1 trae solo las favoritas
+    (``a.jpg``) y mantiene el token ``catalog`` abierto hasta que la fase 2
+    añade el resto (``b.jpg``). Esperar solo a ``window.photos`` devuelve la
+    ventana a mitad de arranque, con el token aún activo: las aserciones de
+    ``transition_count`` y las que buscan ``b.jpg`` fallan según cómo repartan
+    los hilos. Se espera al fin real: worker parado, sin populate en curso y
+    sin tokens de actividad.
+    """
     config = AppConfig(
         config_path=root / "config.toml",
         media_libraries=(MediaLibrary("default", root, "fast"),),
@@ -186,7 +195,14 @@ def _main_window(qapp, root) -> MainWindow:
     )
     window = MainWindow(root, config, root / ".foto")
     window.show()
-    assert _bombear(qapp, lambda: window.photos and not window._populate_active)
+    assert _bombear(
+        qapp,
+        lambda: (
+            not window._populate_active
+            and not window._loader_thread.isRunning()
+            and not window.activity.active
+        ),
+    ), "el arranque en dos fases no terminó"
     return window
 
 
