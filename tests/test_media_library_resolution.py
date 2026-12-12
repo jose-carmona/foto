@@ -278,6 +278,7 @@ def test_legacy_library_environment_with_declared_path_adds_nothing(tmp_path):
 
 
 def test_invalid_config_propagates_config_error(tmp_path, monkeypatch):
+    """Vía de bibliotecas: ``resolve_media_libraries`` rechaza la versión."""
     monkeypatch.delenv("FOTO_MEDIA_LIBRARY", raising=False)
     monkeypatch.delenv("FOTO_LIBRARY", raising=False)
     config = tmp_path / "config.toml"

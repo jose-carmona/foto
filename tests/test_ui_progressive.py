@@ -1437,10 +1437,15 @@ def test_activity_stops_on_cancel_and_shutdown(qapp, tmp_path, monkeypatch):
     root = tmp_path / "biblioteca"
     write_image(root / "2024" / "una.jpg", b"visibles")
     metadata = _seed_catalog(root, "sha256:" + "d" * 64)
-    compuerta = threading.Event()
+    entrado = threading.Event()
+    liberar = threading.Event()
+    terminado = threading.Event()
+    timeout = 5.0  # seguro de fallo del test, no sincronización ni espera fija
 
     def bloqueada(*args, **kwargs):
-        compuerta.wait(2.0)
+        entrado.set()
+        liberar.wait(timeout)
+        terminado.set()
         raise MediaLibraryLoadCancelled
 
     monkeypatch.setattr(app_module, "load_media_library_phases", bloqueada)
@@ -1454,9 +1459,15 @@ def test_activity_stops_on_cancel_and_shutdown(qapp, tmp_path, monkeypatch):
     # está cubierta por ``test_quit_mid_load_cancels_the_worker_about_to_quit``.
     window = app_module.MainWindow(root, _config(root), metadata)
     try:
+        assert entrado.wait(timeout), "el worker simulado no entró en 5 s"
+        assert entrado.is_set()
         qapp.processEvents()
         assert window.activity.active == frozenset({"catalog"})
         inicial = window.activity.transition_count
+        # Liberar antes del apagado: ``_shutdown_background_work`` espera al
+        # hilo con ``wait(10_000)`` (Fase D) y aquí no debe bloquear.
+        liberar.set()
+        assert terminado.wait(timeout), "el worker simulado no salió en 5 s"
         # Mismo handler que invocan ``closeEvent`` y ``aboutToQuit``.
         window._shutdown_background_work()
         assert window.activity.active == frozenset()
@@ -1466,7 +1477,7 @@ def test_activity_stops_on_cancel_and_shutdown(qapp, tmp_path, monkeypatch):
         assert window.activity.active == frozenset()
         assert window.activity.transition_count == inicial + 1
     finally:
-        compuerta.set()
+        liberar.set()
         window.close()
         qapp.processEvents()
 

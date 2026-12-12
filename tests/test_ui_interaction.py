@@ -328,16 +328,28 @@ def test_help_command_opens_the_overlay(qapp):
     assert not window.help_overlay.isVisible()
 
 
-def test_unknown_command_shows_an_error_without_raising(qapp):
+@pytest.mark.parametrize(
+    ("entrada", "comando"),
+    [
+        ("_run_command", "inventado"),
+        ("teclado", "cataclismo"),
+    ],
+    ids=["run-command-directo", "prompt-con-teclado"],
+)
+def test_unknown_command_shows_an_error_without_raising(qapp, entrada, comando):
+    """El comando inexistente falla igual por llamada directa y por el prompt."""
     window = _make_window(qapp)
 
-    window.keyPressEvent(_key_event(Qt.Key_Colon))
-    _type(window.status.prompt, "cataclismo")
-    window.status.prompt.keyPressEvent(_key_event(Qt.Key_Return))
-    qapp.processEvents()
+    if entrada == "_run_command":
+        window._run_command(comando)
+    else:
+        window.keyPressEvent(_key_event(Qt.Key_Colon))
+        _type(window.status.prompt, comando)
+        window.status.prompt.keyPressEvent(_key_event(Qt.Key_Return))
+        qapp.processEvents()
 
     assert window.status.error_text
-    assert "cataclismo" in window.status.message_label.text()
+    assert comando in window.status.message_label.text()
 
 
 def test_escape_closes_the_command_without_executing_it(qapp):

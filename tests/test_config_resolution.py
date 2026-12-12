@@ -51,6 +51,7 @@ def test_environment_supports_home_expansion(tmp_path, monkeypatch):
 
 
 def test_option_supports_home_expansion(tmp_path, monkeypatch):
+    """Opción ``--config``: ``resolve_config_path`` expande ``~`` (otro resolver)."""
     monkeypatch.setenv("HOME", str(tmp_path))
 
     resolved = resolve_config_path(Path("~/config-de-opcion.toml"))

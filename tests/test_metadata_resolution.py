@@ -127,6 +127,7 @@ def test_environment_injected_mapping_respected(tmp_path):
 
 
 def test_option_supports_home_expansion(tmp_path, monkeypatch):
+    """Opción ``--metadata``: ``resolve_metadata_dir`` expande ``~``."""
     monkeypatch.setenv("HOME", str(tmp_path))
 
     resolution = resolve_metadata_dir(
@@ -138,6 +139,7 @@ def test_option_supports_home_expansion(tmp_path, monkeypatch):
 
 
 def test_invalid_config_propagates_config_error(tmp_path):
+    """Vía de metainformación: ``resolve_metadata_dir`` rechaza la versión."""
     config = tmp_path / "config.toml"
     config.write_text("version = 99\n", encoding="utf-8")
 

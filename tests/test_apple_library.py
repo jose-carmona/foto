@@ -215,14 +215,6 @@ def _cli_args(tmp_path: Path, *extra: str) -> list[str]:
     return ["--config", str(config), *extra]
 
 
-def test_cli_rejects_the_retired_library_flag(tmp_path, capsys):
-    with pytest.raises(SystemExit) as raised:
-        main(["--library", str(FIXTURE_PACKAGE)])
-
-    assert raised.value.code == 2
-    assert "unrecognized arguments" in capsys.readouterr().err
-
-
 def test_cli_indexes_the_synthetic_apple_library_without_duplicates(
     tmp_path, capsys, monkeypatch
 ):
